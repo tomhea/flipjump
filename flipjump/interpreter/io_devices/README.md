@@ -17,6 +17,19 @@ so `fj --run game.fjm` needs no `--io` flag.
 
 ---
 
+## Standard
+
+The default device. It connects the two bit streams to the terminal, 8 bits to a byte:
+
+- **Output**: every 8 bits the program writes make one byte, the first bit being the lowest. The byte is written
+  to stdout at once.
+- **Input**: each byte from stdin is read as 8 bits, the lowest first. Reading past the end of the input ends the
+  run.
+
+So a program that writes the bits `1, 0, 0, 0, 0, 0, 1, 0` prints `A` (`0x41`).
+
+---
+
 ## Keyboard
 
 The program **polls**: it reads one status nibble per poll (`hex.input_hex`): `0x0` no event, `0x9` a key was
@@ -206,11 +219,20 @@ jump, end of input).
 
 ### Backends
 
-The headless backend (`InMemoryScreen`, the default in tests) keeps, per `present`, the RGB frame
-(`last_frame_rgb`), a PNG when given a `frames_dir`, and a `(time ns, sha256)` in `frame_hashes` (for golden tests);
-it never waits. The sha256 is of the picture's values, row-major (one byte each in formats 1-8, two little-endian
-in 9-16), then the RGB bytes of all `2^B` entries of the presented palette; in format 24, of its R, G, B bytes.
-The PC window shows a scaled frame, and `set_max_fps` makes `present` wait.
+The screen's commands can be shown by one of two backends:
 
-A subclass may claim an opcode that is not a command through `InMemoryScreen._extension_command` (not part of
-the wire API; a test harness multiplexes its own messages this way).
+- **The PC window** (`fj --io pc`) shows each frame, scaled up to the window's size. Here `set_max_fps` makes
+  `present` wait.
+- **The headless backend** (`InMemoryScreen`, the default in tests) opens no window and never waits. At each
+  `present` it:
+  - keeps the frame's RGB pixels in `last_frame_rgb` (the last frame only);
+  - writes the frame as a PNG, if it was given a `frames_dir`;
+  - adds a `(time in ns, sha256)` pair to `frame_hashes`, which golden tests compare.
+
+The frame's sha256 is taken over the picture's values in row-major order (one byte each in formats 1-8, two
+little-endian bytes in 9-16), and then over the RGB bytes of all `2^B` entries of the presented palette. In format
+24 it is taken over the picture's R, G, B bytes.
+
+For test harnesses: a subclass of `InMemoryScreen` can handle an opcode that is not a command, by overriding
+`_extension_command`. This is not part of the screen's protocol; a harness uses it to pass its own messages in
+the same output stream.
