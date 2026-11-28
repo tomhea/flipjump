@@ -492,20 +492,30 @@ def _validate_relocatable_table(preprocessor_data: PreprocessorData, macro: Macr
     return len(entries)
 
 
-class _TopLevelOps:
-    """The top level's ops, as the expansion passes them: reports the progress, and drops the ops already expanded
-    when the caller gave the macro tree away (consume_main). It keeps the last non-label op expanded and everything
-    after it: that is all a `pad` looks ahead to (relocatable_call)."""
+class TopLevelTracker:
+    """Follows the expansion along the program's top-level ops (the ops of the main macro).
+
+    Right before each top-level op is expanded, it does two things:
+      - It reports the progress: this op's index, out of all the top-level ops.
+      - If `release` is set, it frees the ops that were already expanded, by setting them to None in the list. So a
+        big program's macro tree is freed while it expands, and not only at the end. It keeps the last expanded op
+        that is not a label, and everything after it.
+    """
 
     def __init__(self, ops: List[Op], release: bool, on_progress: Optional[Callable[[float], None]]):
+        """
+        @param ops: the main macro's ops
+        @param release: free the ops as they expand. Set it only if nothing reads the main macro's ops again
+        @param on_progress: if given, called with the expansion's progress (a fraction in [0, 1))
+        """
         self.ops = ops
         self.release = release
         self.on_progress = on_progress
         self.released_up_to = 0  # ops[:released_up_to] are None
         self.last_non_label = 0
 
-    def passing(self, op_index: int, op: Op) -> None:
-        """Note that the expansion is about to expand `op`, the op at `op_index`."""
+    def about_to_expand(self, op_index: int, op: Op) -> None:
+        """Called right before `op`, the top-level op at `op_index`, is expanded."""
         if self.on_progress is not None:
             self.on_progress(op_index / len(self.ops))
         if not self.release:
@@ -609,7 +619,7 @@ def resolve_macro_aux(
     macro_name: MacroName,
     args: Iterable[Expr],
     labels_prefix: str,
-    top_level: Optional[_TopLevelOps] = None,
+    top_level: Optional[TopLevelTracker] = None,
 ) -> None:
     """
     recursively unwind the current macro into a serialized stream of ops and add them to the result_ops-queue.
@@ -618,7 +628,7 @@ def resolve_macro_aux(
     @param macro_name: the name of the macro to unwind
     @param args: the arguments for the macro to unwind
     @param labels_prefix: The prefix for all labels defined in this macro
-    @param top_level: given for the top-level macro only: it is told each op the expansion passes
+    @param top_level: given for the top-level macro only: it is told before each of its ops is expanded
     """
     init_curr_address = preprocessor_data.curr_address
     current_macro = preprocessor_data.macros[macro_name]
@@ -635,7 +645,7 @@ def resolve_macro_aux(
 
     for op_index, op in enumerate(ops):
         if top_level is not None:
-            top_level.passing(op_index, op)
+            top_level.about_to_expand(op_index, op)
 
         if isinstance(op, Label):
             preprocessor_data.insert_label(op.eval_name(params_dict), op.code_position)
@@ -702,13 +712,13 @@ def resolve_macros(
     @param table_pool: if given, move the declared tables (see relocatable_call, BlockPool)
     @param save_debug_labels: record the `...---:start:` macro-start labels (only the debugging file reads them)
     @param on_progress: if given, called with the expansion's progress (a fraction in [0, 1))
-    @param consume_main: the caller won't use `macros` again, so the top level's ops are dropped as they expand
+    @param consume_main: the caller won't use `macros` again, so the top-level ops are freed as they expand
     @return: tuple of the queue of ops, and the labels' dictionary
     """
     preprocessor_data = PreprocessorData(
         memory_width, macros, max_recursion_depth, save_debug_labels=save_debug_labels, table_pool=table_pool
     )
-    top_level = _TopLevelOps(macros[INITIAL_MACRO_NAME].ops, consume_main, on_progress)
+    top_level = TopLevelTracker(macros[INITIAL_MACRO_NAME].ops, consume_main, on_progress)
     resolve_macro_aux(preprocessor_data, INITIAL_MACRO_NAME, INITIAL_ARGS, INITIAL_LABELS_PREFIX, top_level)
 
     preprocessor_data.finish(show_statistics)
