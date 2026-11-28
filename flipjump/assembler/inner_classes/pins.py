@@ -1,5 +1,5 @@
 """
-The pins of a table pool: which jump words rest at their block's base (see "pin" in inner_classes/table_pool.py).
+The pins of a table pool: which jump words rest at their block's base (see "pin" in table_pool.py).
 
 The pool proposes the words (BlockPool.pinned_words). `pins_that_hold` resolves them to addresses and keeps only the
 pins that can hold: a pinned word holds `value ^ base`, so every use of the word must be one that a pin leaves right

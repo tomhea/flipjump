@@ -30,7 +30,7 @@ from flipjump.assembler.inner_classes.op_stream import OpStream
 from flipjump.assembler.preprocessor import resolve_macros
 from flipjump.assembler.inner_classes.offset_guard import OffsetGuard
 from flipjump.assembler.inner_classes.table_pool import BlockPool
-from flipjump.assembler.pins import pins_that_hold
+from flipjump.assembler.inner_classes.pins import pins_that_hold
 
 
 def assert_address_in_memory(memory_width: int, address: int) -> None:

@@ -18,7 +18,7 @@ import pytest
 import flipjump.assembler.preprocessor as preprocessor
 import flipjump.assembler.inner_classes.table_pool as table_pool
 from flipjump import assemble
-from flipjump.assembler.pins import resolve_pinned
+from flipjump.assembler.inner_classes.pins import resolve_pinned
 from flipjump.assembler.fj_parser import parse_macro_tree
 from flipjump.assembler.inner_classes.expr import Expr
 from flipjump.assembler.inner_classes.ops import MacroName, NewSegment
