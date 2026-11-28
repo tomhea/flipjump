@@ -53,8 +53,11 @@ jobs:
       - name: Mypy, Flake, Bandit, Black
         run: tox -e mypy,flake8,bandit,black
 
+  # Every .fj test, on the pure-python loops (the tox jobs above run the regular ones on the native engine).
   test_full:
     runs-on: ubuntu-latest
+    env:
+      FLIPJUMP_NO_NATIVE: 1
     steps:
       - uses: actions/checkout@v5
       - name: Set up Python ${{ matrix.python-version }}
@@ -80,8 +83,13 @@ jobs:
   # unrelated to the .fj compile/run tests, which lets it be parallelized with -n auto.
   # pytest imports flipjump from the checkout, so the native engine is built in place
   # (else every native-engine test is skipped), and the job fails if it is not active.
+  # The slow unit-tests (--slow) run on Linux only.
   unit_tests:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
     steps:
       - uses: actions/checkout@v5
       - name: Set up Python
@@ -99,11 +107,14 @@ jobs:
           python -c "import flipjump, sys; sys.exit(not flipjump.is_native_engine_active())"
       - name: Test pytest
         run: pytest tests/unit --unit-tests --junitxml=./unit-test-results.xml
+      - name: Test pytest (the slow unit-tests)
+        if: matrix.os == 'ubuntu-latest'
+        run: pytest tests/unit --unit-tests --slow -m slow -n auto --junitxml=./slow-unit-test-results.xml
       - name: Show tests results
-        if: always()
+        if: always() && matrix.os == 'ubuntu-latest'
         uses: pmeier/pytest-results-action@main
         with:
-          path: ./unit-test-results.xml
+          path: ./*unit-test-results.xml
 
   # The interactive screen-window tests (pygame). pygame is an optional dependency
   # (the `io` extra), so it isn't in the main test deps - the window tests
