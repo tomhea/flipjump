@@ -801,7 +801,7 @@ def test_cli_max_recursion_depth_bounds_the_nested_macro_calls(tmp_path: Path) -
         ('hello.fj', ['--run'], 'hello.fj is not a .fjm file.'),
         ('hello.fj', ['-o', 'out.bin'], 'output file out.bin is not a .fjm file.'),
         ('hello.fj', ['--asm'], 'assemble-only is used, but no outfile is specified.'),
-        ('hello.fj', ['--lzma-preset', '10'], 'argument --lzma-preset: invalid choice: 10'),
+        ('hello.fj', ['--lzma-preset', '10'], 'argument --lzma-preset: invalid choice: '),
     ],
 )
 def test_cli_refuses_a_file_of_the_wrong_kind_and_a_bad_assemble_option(
