@@ -121,8 +121,15 @@ jobs:
   # importorskip it everywhere else. This job installs it (on a python with prebuilt
   # pygame wheels, which bundle SDL) and runs those tests headless (the tests force
   # SDL's dummy video driver), so the window backend keeps CI coverage.
+  # It runs on the three systems, and there test_real_window.py also opens a real window (on Linux: under xvfb).
   screen_tests:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    env:
+      FLIPJUMP_REAL_WINDOW_TESTS: 1
     steps:
       - uses: actions/checkout@v5
       - name: Set up Python
@@ -134,9 +141,13 @@ jobs:
           python -m pip install --upgrade pip
           pip install .[tests,io]
       - name: Test pytest
-        run: pytest tests/unit/test_screen_window.py tests/unit/test_pygame_ce.py tests/unit/test_devices_e2e.py --unit-tests --junitxml=./screen-test-results.xml
+        shell: bash
+        run: >
+          ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }}
+          pytest tests/unit/test_screen_window.py tests/unit/test_real_window.py tests/unit/test_pygame_ce.py
+          tests/unit/test_devices_e2e.py --unit-tests --junitxml=./screen-test-results.xml
       - name: Show tests results
-        if: always()
+        if: always() && matrix.os == 'ubuntu-latest'
         uses: pmeier/pytest-results-action@main
         with:
           path: ./screen-test-results.xml
