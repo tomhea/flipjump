@@ -8,6 +8,7 @@ and checks get_version's defaulting/validation logic.
 import importlib
 import io
 import re
+import sys
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator, List, Optional, Tuple
@@ -22,8 +23,10 @@ from flipjump.fjm.fjm_reader import Reader, read_fjm_header
 from flipjump.interpreter import fjm_run
 from flipjump.flipjump_cli import add_arguments, get_argument_parser, get_version, parse_arguments
 from flipjump.interpreter.fjm_run import FLAT_MEMORY_AUTO_MAX_WORDS
+from tests.unit.test_cli_debugger import feed_answers
 from tests.unit.unit_utils import (
     HELLO_NO_STL,
+    MINIMAL_STARTUP,
     PROGRAMS_DIR,
     assemble_to_path,
     high_segment_program,
@@ -567,3 +570,243 @@ def test_cli_pool_summary_lists_what_stayed_as_it_was_and_why(
         '; 0 words pinned'
     )
     assert summary[1:] == ['    words not pinned: 1 - an op jumps through it without arming it']
+
+
+# ---- the debugging options: --trace, --profile, --debug-ops-list, --debug, --breakpoint[-contains] ----
+
+HELLO_OPS = 1 + 8 * len(HELLO_OUTPUT) + 1  # the startup's jump, 8 output ops for each character, the end loop
+# two jumps, then a jump to address 0: the run ends there, not by looping
+NULL_JUMP_PROGRAM = MINIMAL_STARTUP + '\nstartup\nfirst:\n;second\nsecond:\n;0\n'
+FIRST_ADDRESS, SECOND_ADDRESS = '0x100', '0x180'  # the third op and the fourth, at the default memory width
+WARNING_PROGRAM = MINIMAL_STARTUP.replace('@ code_start', '@ code_start, unused') + '\nstartup\nloop:\n;loop\n'
+BREAK = '==== Breakpoint ===='  # printed each time the run stops on a breakpoint
+BREAKPOINT_WARNING = 'Parser Warning - breakpoints are used but the debugging flag (-d) is not specified.'
+
+
+def _source(tmp_path: Path, source: str) -> str:
+    fj_path = tmp_path / 'p.fj'
+    fj_path.write_text(source)
+    return str(fj_path)
+
+
+def _fj(capsys: pytest.CaptureFixture[str], *cmd_line_args: str) -> str:
+    """run the command line; return what it printed"""
+    capsys.readouterr()
+    assemble_run_according_to_cmd_line_args(cmd_line_args=list(cmd_line_args))
+    return capsys.readouterr().out
+
+
+def _traced_ops(printed: str) -> List[Tuple[str, str, str]]:
+    """the (address, flip, jump) of every op that --trace printed"""
+    return re.findall(r'(?m)^ *([0-9a-f]+):   ([0-9a-f]+); ([0-9a-f]+)$', printed)
+
+
+@pytest.mark.parametrize('flag', ['-t', '--trace'])
+def test_cli_trace_prints_every_op_that_runs(
+    tmp_path: Path, flag: str, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stdout = _programs_stdout(monkeypatch)
+    ops = _traced_ops(_fj(capsys, str(_write_hello(tmp_path)), '--no-stl', flag))
+    assert len(ops) == HELLO_OPS
+    assert ops[0] == ('0', '0', '100')  # the startup, at address 0: flips nothing, jumps over IO
+    assert ops[-1][0] == ops[-1][2]  # the end loop jumps to itself
+    assert all(flip in ('80', '81') for _, flip, _ in ops[1:-1])  # the output ops flip IO or IO+1
+    assert stdout.getvalue() == HELLO_OUTPUT
+
+
+def test_cli_control_no_op_is_printed_without_trace(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    printed = _fj(capsys, str(_write_hello(tmp_path)), '--no-stl')
+    assert _traced_ops(printed) == [] and f'{HELLO_OPS} ops executed' in printed
+
+
+def test_cli_profile_reports_the_flips_and_the_jumps(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    hello = str(_write_hello(tmp_path))
+    # every output op flips, and only the first op and the last jump
+    flips, jumps = (HELLO_OPS - 2) / HELLO_OPS, 2 / HELLO_OPS
+    assert f'({HELLO_OPS} ops executed; {flips:.2%} flips, {jumps:.2%} jumps).' in _fj(
+        capsys, hello, '--no-stl', '--profile'
+    )
+    assert f'({HELLO_OPS} ops executed).' in _fj(capsys, hello, '--no-stl')
+
+
+def test_cli_debug_ops_list_shows_the_last_ops_of_a_run_that_did_not_end_by_looping(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    program = _source(tmp_path, NULL_JUMP_PROGRAM)
+    printed = _fj(capsys, program, '--no-stl', '--debug-ops-list', '2')
+    assert 'Finished by ip<2w' in printed and '(3 ops executed)' in printed
+    assert 'Last 2 ops were at these addresses (The most-recent op, the one that failed, is first):\n' in printed
+    assert printed.rstrip().endswith(f'{SECOND_ADDRESS}\n  {FIRST_ADDRESS}')
+
+    printed = _fj(capsys, program, '--no-stl')
+    assert 'Finished by ip<2w' in printed and 'Re-run with --debug-ops-list N' in printed
+    assert 'ops were at these addresses' not in printed
+
+
+def test_cli_debug_ops_list_is_not_shown_for_a_run_that_ends_by_looping(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    printed = _fj(capsys, str(_write_hello(tmp_path)), '--no-stl', '--debug-ops-list', '2')
+    assert 'Finished by looping' in printed and 'ops were at these addresses' not in printed
+
+
+@pytest.mark.parametrize(
+    'length, message',
+    [('0', '0 is an invalid positive int value'), ('x', "invalid _check_int_positive value: 'x'")],
+)
+def test_cli_debug_ops_list_refuses_a_bad_length(
+    tmp_path: Path, length: str, message: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with _exits_saying(capsys, message):
+        assemble_run_according_to_cmd_line_args(
+            cmd_line_args=[_source(tmp_path, NULL_JUMP_PROGRAM), '--no-stl', '--debug-ops-list', length]
+        )
+
+
+def test_cli_debug_saves_the_labels_and_a_run_breaks_on_one(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fjm_path, debug_path = str(tmp_path / 'p.fjm'), tmp_path / 'p.fjd'
+    _fj(capsys, _source(tmp_path, NULL_JUMP_PROGRAM), '--no-stl', '--asm', '-s', '-o', fjm_path, '-d', str(debug_path))
+    assert debug_path.stat().st_size > 0
+
+    feed_answers(monkeypatch, ['continue'])
+    printed = _fj(capsys, fjm_path, '--run', '-d', str(debug_path), '-b', 'second')
+    assert BREAKPOINT_WARNING not in printed
+    # it stopped once, before the op at `second`; then the last ops are named by their labels
+    assert printed.count(BREAK) == 1 and f'Address {SECOND_ADDRESS}:\n    second.' in printed
+    assert f'{SECOND_ADDRESS}:\n    second\n  {FIRST_ADDRESS}:\n    first\n' in printed
+
+
+@pytest.mark.parametrize('flag, breakpoint_name', [('-b', 'second'), ('--breakpoint', 'second'), ('-B', 'sec')])
+def test_cli_debug_without_a_path_uses_a_temporary_file(
+    tmp_path: Path,
+    flag: str,
+    breakpoint_name: str,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    feed_answers(monkeypatch, ['continue'])
+    printed = _fj(capsys, _source(tmp_path, NULL_JUMP_PROGRAM), '--no-stl', '-s', '-d', flag, breakpoint_name)
+    assert printed.count(BREAK) == 1 and f'Address {SECOND_ADDRESS}:\n    second.' in printed
+    assert list(tmp_path.iterdir()) == [tmp_path / 'p.fj']  # no debug file is left by the source
+
+
+def test_cli_breakpoint_contains_breaks_on_every_label_that_holds_the_text(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    feed_answers(monkeypatch, ['continue', 'continue'])
+    printed = _fj(capsys, _source(tmp_path, NULL_JUMP_PROGRAM), '--no-stl', '-s', '-d', '-B', 'first', 'sec')
+    assert printed.count(BREAK) == 2
+    assert f'Address {FIRST_ADDRESS}:\n    first.' in printed
+    assert f'Address {SECOND_ADDRESS}:\n    second.' in printed
+
+
+def test_cli_breakpoint_on_a_label_that_does_not_exist_only_warns(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    printed = _fj(capsys, _source(tmp_path, NULL_JUMP_PROGRAM), '--no-stl', '-d', '-b', 'no_such_label')
+    assert "Warning:  Breakpoint label no_such_label can't be found!" in printed
+    assert BREAK not in printed and 'Finished by ip<2w' in printed
+
+
+def test_cli_breakpoint_without_debug_warns_and_still_breaks(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    program = _source(tmp_path, NULL_JUMP_PROGRAM)
+    feed_answers(monkeypatch, ['continue'])
+    printed = _fj(capsys, program, '--no-stl', '-b', 'second')
+    assert f'{BREAKPOINT_WARNING} Debugging data will be saved.' in printed
+    assert printed.count(BREAK) == 1
+
+    feed_answers(monkeypatch, ['continue'])
+    printed = _fj(capsys, program, '--no-stl', '-s', '-b', 'second')  # silent: no warning
+    assert BREAKPOINT_WARNING not in printed and printed.count(BREAK) == 1
+
+    with _exits_saying(capsys, BREAKPOINT_WARNING):  # --werror: the warning is an error
+        assemble_run_according_to_cmd_line_args(cmd_line_args=[program, '--no-stl', '--werror', '-b', 'second'])
+
+
+@pytest.mark.parametrize(
+    'options, message',
+    [
+        (
+            ['--asm', '-o', 'out.fjm', '-d'],
+            'assemble-only is used with the debug flag, but no debug file is specified.',
+        ),
+        (['--run', '-d'], 'run-only is used with the debug flag, but no debug file is specified.'),
+        (['--run', '-d', 'missing.fjd'], 'missing.fjd does not exist.'),
+    ],
+)
+def test_cli_debug_refuses_a_bad_use(
+    tmp_path: Path, options: List[str], message: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    file = (
+        _source(tmp_path, NULL_JUMP_PROGRAM)
+        if '--asm' in options
+        else str(assemble_to_path(NULL_JUMP_PROGRAM, tmp_path))
+    )
+    with _exits_saying(capsys, message):
+        assemble_run_according_to_cmd_line_args(cmd_line_args=[file, '--no-stl', *options])
+
+
+# ---- the assemble options: --werror, --stats, --max-recursion-depth, --lzma-preset, and the files' suffixes ----
+
+
+def test_cli_a_syntax_warning_is_printed_and_werror_makes_it_an_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    program, out_path = _source(tmp_path, WARNING_PROGRAM), tmp_path / 'out.fjm'
+    printed = _fj(capsys, program, '--no-stl', '--asm', '-s', '-o', str(out_path))
+    assert 'Syntax Warning in file' in printed and 'In macro startup:  unused labels: unused.' in printed
+    assert Reader(out_path).memory_width == 64  # it was assembled
+
+    out_path.unlink()
+    with pytest.raises(FlipJumpParsingException, match='In macro startup:  unused labels: unused.'):
+        assemble_run_according_to_cmd_line_args(
+            cmd_line_args=[program, '--no-stl', '--asm', '-s', '--werror', '-o', str(out_path)]
+        )
+    assert not out_path.exists()
+
+
+def test_cli_stats_lists_the_macros_that_take_the_most_code(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(sys.modules, 'plotly.graph_objects', None)  # as if plotly is not installed: no browser tab
+    arguments = [str(_write_hello(tmp_path)), '--no-stl', '--asm', '-s', '-o', str(tmp_path / 'out.fjm')]
+    printed = _fj(capsys, *arguments, '--stats')
+    assert 'The most used macros are:' in printed
+    # each `output` call is 8 of the program's ops: the ops that run, and the IO op that the startup jumps over
+    shares = re.findall(r'(?m)^  f1:l\d+:output\(1\):  [\d,]+ ops \((\d+\.\d\d)%\)$', printed)
+    assert shares == [f'{8 / (HELLO_OPS + 1):.2%}'[:-1]] * len(HELLO_OUTPUT)
+
+    assert 'The most used macros are:' not in _fj(capsys, *arguments)
+
+
+def test_cli_max_recursion_depth_bounds_the_nested_macro_calls(tmp_path: Path) -> None:
+    hello, out_path = str(_write_hello(tmp_path)), str(tmp_path / 'out.fjm')  # output calls output_bit: depth 2
+    assemble_run_according_to_cmd_line_args(
+        cmd_line_args=[hello, '--no-stl', '--asm', '-s', '-o', out_path, '--max-recursion-depth', '2']
+    )
+    with pytest.raises(FlipJumpException, match='maximal macro-expansion recursive depth was reached'):
+        assemble_run_according_to_cmd_line_args(
+            cmd_line_args=[hello, '--no-stl', '--asm', '-s', '-o', out_path, '--max-recursion-depth', '1']
+        )
+
+
+@pytest.mark.parametrize(
+    'file, options, message',
+    [
+        ('hello.txt', [], 'hello.txt is not a .fj file.'),
+        ('hello.fj', ['--run'], 'hello.fj is not a .fjm file.'),
+        ('hello.fj', ['-o', 'out.bin'], 'output file out.bin is not a .fjm file.'),
+        ('hello.fj', ['--asm'], 'assemble-only is used, but no outfile is specified.'),
+        ('hello.fj', ['--lzma-preset', '10'], 'argument --lzma-preset: invalid choice: 10'),
+    ],
+)
+def test_cli_refuses_a_file_of_the_wrong_kind_and_a_bad_assemble_option(
+    tmp_path: Path, file: str, options: List[str], message: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / file).write_text(HELLO_NO_STL.read_text())
+    with _exits_saying(capsys, message):
+        assemble_run_according_to_cmd_line_args(cmd_line_args=[str(tmp_path / file), '--no-stl', *options])
