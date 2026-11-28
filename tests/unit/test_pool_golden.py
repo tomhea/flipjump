@@ -152,7 +152,7 @@ def _assemble(tmp_path: Path, name: str, pool: Optional[BlockPool]) -> Tuple[byt
     source = tmp_path / f'{name}.fj'
     source.write_text(PROGRAM)
     fjm, debug = tmp_path / f'{name}.fjm', tmp_path / f'{name}.fjd'
-    assemble([source], fjm, memory_width=W, print_time=False, table_pool=pool, debugging_file_path=debug)
+    assemble([source], fjm, memory_width=W, show_progress=False, table_pool=pool, debugging_file_path=debug)
     return fjm.read_bytes(), load_debugging_labels(debug)
 
 
@@ -380,7 +380,7 @@ def test_golden_program_runs_as_without_the_pool(tmp_path: Path, heat: Heat) -> 
     for name, pool in (('plain', None), ('pooled', _pool(heat))):
         _assemble(tmp_path, name, pool)
         io_device = FixedIO(b'')
-        fjm_run.run(tmp_path / f'{name}.fjm', io_device=io_device, print_time=False)
+        fjm_run.run(tmp_path / f'{name}.fjm', io_device=io_device, show_progress=False)
         outputs.append(io_device.get_output(allow_incomplete_output=True))
     assert outputs[0] == outputs[1] and outputs[0]
 

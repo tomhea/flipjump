@@ -340,10 +340,10 @@ def test_a_declared_table_that_breaks_a_rule_is_refused_with_a_pool_on(tmp_path:
     fj_path.write_text(_declared(**{part: text}))
     with pytest.raises(FlipJumpPreprocessorException, match=re.escape(message)):
         assemble(
-            [fj_path], tmp_path / 'pooled.fjm', memory_width=W, print_time=False, table_pool=BlockPool(W, POOL_BASE)
+            [fj_path], tmp_path / 'pooled.fjm', memory_width=W, show_progress=False, table_pool=BlockPool(W, POOL_BASE)
         )
     # with the pool off nothing is checked and nothing changes
-    assemble([fj_path], tmp_path / 'plain.fjm', memory_width=W, print_time=False)
+    assemble([fj_path], tmp_path / 'plain.fjm', memory_width=W, show_progress=False)
 
 
 # --- resolve_pinned ---
@@ -696,13 +696,15 @@ def test_a_pin_all_but_label_the_program_does_not_define_is_an_error_or_a_warnin
     source = tmp_path / 'p.fj'
     source.write_text(POINTER_PROGRAM)
     with pytest.raises(FlipJumpException, match='does not define: dd'):  # warnings are errors: the default
-        assemble([source], tmp_path / 'e.fjm', memory_width=W, print_time=False, table_pool=_pin_all_but('dd'))
+        assemble([source], tmp_path / 'e.fjm', memory_width=W, show_progress=False, table_pool=_pin_all_but('dd'))
     pool = _pin_all_but('dd')
-    assemble([source], tmp_path / 'w.fjm', memory_width=W, print_time=False, table_pool=pool, warning_as_errors=False)
+    assemble(
+        [source], tmp_path / 'w.fjm', memory_width=W, show_progress=False, table_pool=pool, warning_as_errors=False
+    )
     assert 'Warning: pin_all_but names labels the program does not define: dd' in capsys.readouterr().out
     # the control: a label the program defines is no warning
     pool = _pin_all_but('d')
-    assemble([source], tmp_path / 'd.fjm', memory_width=W, print_time=False, table_pool=pool)
+    assemble([source], tmp_path / 'd.fjm', memory_width=W, show_progress=False, table_pool=pool)
     assert 'Warning' not in capsys.readouterr().out
 
 
@@ -718,7 +720,7 @@ def test_the_pool_holds_the_words_it_pinned(tmp_path: Path) -> None:
             [source],
             tmp_path / f'{name}.fjm',
             memory_width=W,
-            print_time=False,
+            show_progress=False,
             table_pool=pool,
             debugging_file_path=debug,
         )
@@ -984,7 +986,7 @@ def test_a_cell_named_by_its_label_runs_to_the_next_label_of_the_source(tmp_path
         [source],
         fjm,
         memory_width=W,
-        print_time=False,
+        show_progress=False,
         table_pool=pool,
         debugging_file_path=debug if debugging_file else None,
     )
@@ -994,7 +996,7 @@ def test_a_cell_named_by_its_label_runs_to_the_next_label_of_the_source(tmp_path
 
 def _run_fjm(fjm_path: Path) -> bytes:
     io_device = FixedIO(b'')
-    fjm_run.run(fjm_path, io_device=io_device, print_time=False)
+    fjm_run.run(fjm_path, io_device=io_device, show_progress=False)
     return io_device.get_output()
 
 
@@ -1127,7 +1129,7 @@ def test_a_table_the_op_before_it_falls_through_to_stays_inline(tmp_path: Path) 
     fj_path = tmp_path / 'fall.fj'
     fj_path.write_text(FALL_THROUGH_TO_A_TABLE)
     pool = BlockPool(W, POOL_BASE)
-    assemble([fj_path], tmp_path / 'fall.fjm', memory_width=W, print_time=False, use_stl=False, table_pool=pool)
+    assemble([fj_path], tmp_path / 'fall.fjm', memory_width=W, show_progress=False, use_stl=False, table_pool=pool)
     assert pool.moved == 0 and pool.kept_inline == {'the op before it falls through to it': 1}
 
 
@@ -1163,14 +1165,14 @@ def test_a_wflip_area_that_does_not_fit_after_the_pool_says_where_it_is(tmp_path
     fj_path = tmp_path / 'area.fj'
     fj_path.write_text(WFLIP_AREA_OVERFLOW)
     with pytest.raises(FlipJumpException, match='Not enough space with the 16-bits memory-width') as plain:
-        assemble([fj_path], tmp_path / 'plain.fjm', memory_width=16, print_time=False, use_stl=False)
+        assemble([fj_path], tmp_path / 'plain.fjm', memory_width=16, show_progress=False, use_stl=False)
     assert 'after the table pool' not in str(plain.value)
     with pytest.raises(FlipJumpException, match='The wflip areas come after the table pool'):
         assemble(
             [fj_path],
             tmp_path / 'pooled.fjm',
             memory_width=16,
-            print_time=False,
+            show_progress=False,
             use_stl=False,
             table_pool=BlockPool(16),
         )
@@ -1233,7 +1235,7 @@ def test_an_operand_the_guard_refuses_says_why(tmp_path: Path, case: str) -> Non
             [fj_path],
             tmp_path / 'p.fjm',
             memory_width=W,
-            print_time=False,
+            show_progress=False,
             use_stl=False,
             table_pool=BlockPool(W, POOL_BASE),
         )
@@ -1272,10 +1274,10 @@ end:
 def test_a_pool_after_a_program_that_fills_the_memory_says_to_move_fewer_tables(tmp_path: Path) -> None:
     fj_path = tmp_path / 'full.fj'
     fj_path.write_text(NO_ROOM_AFTER_THE_PROGRAM)
-    assemble([fj_path], tmp_path / 'plain.fjm', memory_width=8, print_time=False, use_stl=False)
+    assemble([fj_path], tmp_path / 'plain.fjm', memory_width=8, show_progress=False, use_stl=False)
     with pytest.raises(FlipJumpPreprocessorException, match=r'move fewer tables \(max_slot_ops\)'):
         assemble(
-            [fj_path], tmp_path / 'p.fjm', memory_width=8, print_time=False, use_stl=False, table_pool=BlockPool(8)
+            [fj_path], tmp_path / 'p.fjm', memory_width=8, show_progress=False, use_stl=False, table_pool=BlockPool(8)
         )
 
 
@@ -1285,7 +1287,7 @@ def test_a_program_that_outgrows_the_memory_is_told_so_with_a_pool_too(tmp_path:
     fj_path.write_text('def nop {\n    ;$\n}\n    rep(2049, i) nop\n')
     with pytest.raises(FlipJumpException, match='Not enough space with the 16-bits memory-width'):
         assemble(
-            [fj_path], tmp_path / 'p.fjm', memory_width=16, print_time=False, use_stl=False, table_pool=BlockPool(16)
+            [fj_path], tmp_path / 'p.fjm', memory_width=16, show_progress=False, use_stl=False, table_pool=BlockPool(16)
         )
 
 
@@ -1294,5 +1296,5 @@ def test_a_segment_that_starts_past_the_memory_is_told_so_with_a_pool_too(tmp_pa
     fj_path.write_text('    ;0\nsegment 0x10000\n    ;0\n')
     with pytest.raises(FlipJumpException, match='Not enough space with the 16-bits memory-width'):
         assemble(
-            [fj_path], tmp_path / 'p.fjm', memory_width=16, print_time=False, use_stl=False, table_pool=BlockPool(16)
+            [fj_path], tmp_path / 'p.fjm', memory_width=16, show_progress=False, use_stl=False, table_pool=BlockPool(16)
         )

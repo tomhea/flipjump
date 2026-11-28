@@ -569,7 +569,6 @@ def assemble(
     max_recursion_depth: int = DEFAULT_MAX_MACRO_RECURSION_DEPTH,
     defines: Optional[Mapping[str, Union[int, str]]] = None,
     table_pool: Optional[BlockPool] = None,
-    print_time: Optional[bool] = None,
 ) -> Dict[str, int]:
     """
     runs the assembly pipeline. assembles the input files to a .fjm.
@@ -580,7 +579,6 @@ def assemble(
     :param debugging_file_path:[out]: is specified, save debug information in this file
     :param show_statistics: if true shows macro-usage statistics
     :param show_progress: if true, show each stage's time (and, on a terminal, a progress bar)
-    :param print_time: flipjump 1.5's name for show_progress. If given, it is used as show_progress.
     :param max_recursion_depth: The compiler supports macros that recursively uses other macros,
     up to the specified recursion depth.
     :param defines: constants that override the program's own declarations (`fj -D NAME=VALUE`), as {full name:
@@ -590,7 +588,6 @@ def assemble(
     :return: the labels, {full name: address in bits}. With debugging_file_path, also the labels only the debugging
     file needs (`...---:start:` for each macro use, `:wflips:N` for each wflip-chain op).
     """
-    show_progress = show_progress if print_time is None else print_time
     fjm_writer = _validated_writer(fjm_writer, memory_width)
     memory_width = fjm_writer.word_size
     debugging = debugging_file_path is not None  # then, also make the labels that only the debugging file reads

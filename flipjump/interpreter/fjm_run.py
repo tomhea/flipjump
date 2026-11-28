@@ -268,7 +268,6 @@ def run(
     profile: bool = False,
     flat_max_words: Optional[int] = None,
     flat_required: bool = False,
-    print_time: Optional[bool] = None,
 ) -> TerminationStatistics:
     """
     run / debug a .fjm file (a FlipJump interpreter)
@@ -277,7 +276,6 @@ def run(
     @param io_device:[in,out]: the device handling input/output
     @param show_trace: if true print every opcode executed
     @param show_progress: if true, show the run's times (and on a terminal, the loading's progress bar)
-    @param print_time: the old name (flipjump 1.5) of show_progress: if given, it overrides show_progress
     @param last_ops_debugging_list_length: The length of the last-ops list
     @param profile: if true use the featured loop and collect the full per-op statistics
     (flip/jump counters). by default the fast loop is used (which skips them).
@@ -289,7 +287,6 @@ def run(
     FlipJumpFlatMemoryException instead of falling back to the slower paged memory (native engine only)
     @return: the run's termination-statistics
     """
-    show_progress = show_progress if print_time is None else print_time
     if io_device is None:
         io_device = BrokenIO()
 

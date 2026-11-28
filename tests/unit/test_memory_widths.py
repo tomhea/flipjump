@@ -127,7 +127,7 @@ def _address_id(value: object) -> str:
 
 def _output(fjm_path: Path) -> bytes:
     io_device = FixedIO(b'')
-    fjm_run.run(fjm_path, io_device=io_device, print_time=False)
+    fjm_run.run(fjm_path, io_device=io_device, show_progress=False)
     return io_device.get_output()
 
 
@@ -135,7 +135,7 @@ def _assemble(tmp_path: Path, source: str, memory_width: int, use_stl: bool = Tr
     fj_path, fjm_path = tmp_path / 'p.fj', tmp_path / 'p.fjm'
     fj_path.write_text(source)
     options: Any = kwargs
-    assemble([fj_path], fjm_path, memory_width=memory_width, print_time=False, use_stl=use_stl, **options)
+    assemble([fj_path], fjm_path, memory_width=memory_width, show_progress=False, use_stl=use_stl, **options)
     return fjm_path
 
 
@@ -153,7 +153,7 @@ def test_the_smallest_program_assembles_and_runs_at_every_width(tmp_path: Path, 
     # jump over the io word (the second op), to an op that jumps to itself
     fjm_path = _assemble(tmp_path, '    ;start\n    ;0\nstart:\n    ;start\n', memory_width, use_stl=False)
     assert read_fjm_header(fjm_path).memory_width == memory_width
-    statistics = fjm_run.run(fjm_path, io_device=FixedIO(b''), print_time=False)
+    statistics = fjm_run.run(fjm_path, io_device=FixedIO(b''), show_progress=False)
     assert statistics.termination_cause == TerminationCause.Looping and statistics.op_counter == 2
 
 
@@ -176,7 +176,7 @@ def test_every_fjm_version_holds_every_width(tmp_path: Path, memory_width: int, 
 def test_the_native_engine_runs_the_widths_up_to_64_and_the_python_loops_the_rest(tmp_path: Path) -> None:
     for memory_width in WIDE:
         fjm_path = _assemble(tmp_path, XOR_PROGRAM, memory_width)
-        statistics = run(fjm_path, io_device=FixedIO(b''), print_time=False, print_termination=False)
+        statistics = run(fjm_path, io_device=FixedIO(b''), show_progress=False, print_termination=False)
         native = fjm_run.is_native_engine_active() and memory_width <= fjm_run.NATIVE_MAX_MEMORY_WIDTH
         assert (statistics.storage_mode is not None) == native
 
@@ -185,7 +185,7 @@ def test_a_python_loop_run_ignores_a_request_for_flat_memory(tmp_path: Path) -> 
     """flat memory is the native engine's: a wider program runs on the python loops, whatever was asked"""
     fjm_path = _assemble(tmp_path, XOR_PROGRAM, 128)
     io_device = FixedIO(b'')
-    fjm_run.run(fjm_path, io_device=io_device, print_time=False, flat_required=True)
+    fjm_run.run(fjm_path, io_device=io_device, show_progress=False, flat_required=True)
     assert io_device.get_output() == b'5f'
 
 

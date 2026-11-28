@@ -163,7 +163,7 @@ def test_a_crafted_program_runs_the_same_with_the_pool_or_is_refused(
 ) -> None:
     source = GAPS / f'{name}.fj'
     plain = tmp_path / 'plain.fjm'
-    assemble([source], plain, memory_width=memory_width, print_time=False)
+    assemble([source], plain, memory_width=memory_width, show_progress=False)
     pooled = tmp_path / 'pooled.fjm'
     if refusal is not None:
         with pytest.raises(FlipJumpException, match=refusal):
@@ -171,12 +171,12 @@ def test_a_crafted_program_runs_the_same_with_the_pool_or_is_refused(
                 [source],
                 pooled,
                 memory_width=memory_width,
-                print_time=False,
+                show_progress=False,
                 table_pool=_pool(pool, memory_width),
             )
         return
     table_pool = _pool(pool, memory_width)
-    assemble([source], pooled, memory_width=memory_width, print_time=False, table_pool=table_pool)
+    assemble([source], pooled, memory_width=memory_width, show_progress=False, table_pool=table_pool)
     expected = run(plain, 30)
     assert expected[1] != 'TIMEOUT' and run(pooled, 30) == expected  # two timeouts are not the same run
     assert (kept_by_the_guard(table_pool), table_pool.unpins) == FALLBACKS.get((name, pool), ({}, {}))
@@ -192,19 +192,19 @@ def test_without_the_offset_guard_a_reach_into_a_moved_table_miscompiles(
     no_refusals(monkeypatch)
     source = GAPS / f'{name}.fj'
     plain = tmp_path / 'plain.fjm'
-    assemble([source], plain, memory_width=W, print_time=False)
+    assemble([source], plain, memory_width=W, show_progress=False)
     pooled = tmp_path / 'pooled.fjm'
     table_pool = _pool(pool, W)
-    assemble([source], pooled, memory_width=W, print_time=False, table_pool=table_pool)
+    assemble([source], pooled, memory_width=W, show_progress=False, table_pool=table_pool)
     assert table_pool.moved and run(pooled, 30) != run(plain, 30)
 
 
 def _differs(source: Path, tmp_path: Path, pool: str) -> bool:
     """does `source` run differently with the pool than without it?"""
     plain = tmp_path / 'plain.fjm'
-    assemble([source], plain, memory_width=W, print_time=False)
+    assemble([source], plain, memory_width=W, show_progress=False)
     pooled = tmp_path / 'pooled.fjm'
-    assemble([source], pooled, memory_width=W, print_time=False, table_pool=_pool(pool, W))
+    assemble([source], pooled, memory_width=W, show_progress=False, table_pool=_pool(pool, W))
     expected = run(plain, 30)
     assert expected[1] != 'TIMEOUT'  # two timeouts would be no difference, and no sameness either
     return run(pooled, 30) != expected
@@ -250,7 +250,7 @@ def test_a_program_that_reaches_the_pool_says_so(tmp_path: Path) -> None:
             [GAPS / 'c31_program_reaches_the_pool.fj'],
             tmp_path / 'a.fjm',
             memory_width=16,
-            print_time=False,
+            show_progress=False,
             table_pool=BlockPool(16, 1 << 12),
         )
 
@@ -262,7 +262,7 @@ def test_count_bits_keeps_its_pin(tmp_path: Path) -> None:
     # to dst's op (as C32's arm by a number does), it would not
     source = GAPS / 'c30_count_bits_stays_pinned.fj'
     pool = BlockPool(W)
-    assemble([source], tmp_path / 'pooled.fjm', memory_width=W, print_time=False, table_pool=pool)
+    assemble([source], tmp_path / 'pooled.fjm', memory_width=W, show_progress=False, table_pool=pool)
     assert pool.pinned_words() and pool.unpins == {}
     # count_switch, behind a `pad 16`, a value dst's flips can make
     assert pool.offset_guard is not None and pool.offset_guard.pads[0x400] == 10
@@ -332,7 +332,7 @@ def test_a_wide_inline_arm_alone_does_not_widen_the_window(tmp_path: Path, monke
     # over the numeric arm (0x4000), and - with the jump through the unarmed word let through too - miscompile.
     source = GAPS / 'c34_numeric_arm_wide_window.fj'
     pool = _pool('cli', W)
-    assemble([source], tmp_path / 'pooled.fjm', memory_width=W, print_time=False, table_pool=pool)
+    assemble([source], tmp_path / 'pooled.fjm', memory_width=W, show_progress=False, table_pool=pool)
     assert pool.unpins == {NO_TABLE: 1}
     assert not _differs(source, tmp_path, 'cli')
     monkeypatch.setattr(OffsetGuard, 'alignment', _address_alignment)
@@ -432,9 +432,9 @@ def _source(tmp_path: Path, text: str = _XOR) -> Path:
 
 def test_a_pool_lays_out_one_assembly(tmp_path: Path) -> None:
     for pool in (BlockPool(W, POOL_BASE), BlockPool(W)):
-        assemble([_source(tmp_path)], tmp_path / 'a.fjm', memory_width=W, print_time=False, table_pool=pool)
+        assemble([_source(tmp_path)], tmp_path / 'a.fjm', memory_width=W, show_progress=False, table_pool=pool)
         with pytest.raises(FlipJumpException, match='already laid out'):
-            assemble([_source(tmp_path)], tmp_path / 'b.fjm', memory_width=W, print_time=False, table_pool=pool)
+            assemble([_source(tmp_path)], tmp_path / 'b.fjm', memory_width=W, show_progress=False, table_pool=pool)
 
 
 def test_a_w64_pooled_program_runs_flat(tmp_path: Path) -> None:
@@ -448,7 +448,7 @@ def test_a_w64_pooled_program_runs_flat(tmp_path: Path) -> None:
     outputs = []
     for name in ('plain', 'pooled'):
         io_device = FixedIO(b'')
-        flipjump_quickstart.run(tmp_path / f'{name}.fjm', io_device=io_device, print_time=False, flat_memory=True)
+        flipjump_quickstart.run(tmp_path / f'{name}.fjm', io_device=io_device, show_progress=False, flat_memory=True)
         outputs.append(io_device.get_output())
     assert outputs[0] == outputs[1] == b'6'
 
@@ -458,13 +458,13 @@ def test_a_wflip_area_past_the_memory_says_so(tmp_path: Path) -> None:
     wflips = ''.join(f'    wflip z+w, {(i * 4999 + 0x0F0F) & 0xFFFE}\n' for i in range(600))
     source = _source(tmp_path, f'stl.startup\n{wflips}    stl.loop\nz: hex.hex\n')
     with pytest.raises(FlipJumpException, match='Not enough space with the 16-bits memory-width: the wflip area'):
-        assemble([source], tmp_path / 'a.fjm', memory_width=16, print_time=False)
+        assemble([source], tmp_path / 'a.fjm', memory_width=16, show_progress=False)
 
 
 def _ops(fjm: Path, stdin: bytes = b'') -> Tuple[bytes, int]:
     """(the output, the ops run) of a program that halts"""
     io_device = FixedIO(stdin)
-    statistics = fjm_run.run(fjm, io_device=io_device, print_time=False)
+    statistics = fjm_run.run(fjm, io_device=io_device, show_progress=False)
     return io_device.get_output(), statistics.op_counter
 
 
@@ -474,10 +474,10 @@ def test_a_program_that_reads_words_raw_runs_fewer_ops_with_the_pool(tmp_path: P
     # (pointer_setters: 15137 plain, 11431 cheapest-first)
     source = [PROGRAMS_DIR / 'hexlib_tests' / 'basics2' / 'pointer_setters.fj']
     plain_fjd = tmp_path / 'plain.fjd'
-    assemble(source, tmp_path / 'plain.fjm', memory_width=64, print_time=False, debugging_file_path=plain_fjd)
+    assemble(source, tmp_path / 'plain.fjm', memory_width=64, show_progress=False, debugging_file_path=plain_fjd)
     plain = _ops(tmp_path / 'plain.fjm')
     pool = BlockPool(64)
-    assemble(source, tmp_path / 'pooled.fjm', memory_width=64, print_time=False, table_pool=pool)
+    assemble(source, tmp_path / 'pooled.fjm', memory_width=64, show_progress=False, table_pool=pool)
     pooled = _ops(tmp_path / 'pooled.fjm')
     assert pool.reads_words_raw and pool.moved and not pool.blocks and pool.pinned_words() == {}
     assert list(pool.unpins) == ['the pointer runtime'] and pooled[0] == plain[0] and pooled[1] < plain[1]
@@ -488,7 +488,7 @@ def test_a_program_that_reads_words_raw_runs_fewer_ops_with_the_pool(tmp_path: P
         source,
         tmp_path / 'blocked.fjm',
         memory_width=64,
-        print_time=False,
+        show_progress=False,
         table_pool=blocked_pool,
         warning_as_errors=False,
     )
@@ -519,13 +519,13 @@ def _flat(tmp_path: Path, text: str, memory_width: int) -> Tuple[BlockPool, Tupl
     """(the pool, the run, the .fjm's span in words) of `text` assembled with BlockPool(memory_width)"""
     source = _source(tmp_path, text)
     table_pool = BlockPool(memory_width)
-    assemble([source], tmp_path / 'flat.fjm', memory_width=memory_width, print_time=False, table_pool=table_pool)
+    assemble([source], tmp_path / 'flat.fjm', memory_width=memory_width, show_progress=False, table_pool=table_pool)
     return table_pool, run(tmp_path / 'flat.fjm', 30), read_fjm_header(tmp_path / 'flat.fjm').span_words
 
 
 def _plain(tmp_path: Path, text: str, memory_width: int) -> Tuple[Tuple[str, str], int]:
     """(the run, the span in words) of `text` without a pool"""
-    assemble([_source(tmp_path, text)], tmp_path / 'plain.fjm', memory_width=memory_width, print_time=False)
+    assemble([_source(tmp_path, text)], tmp_path / 'plain.fjm', memory_width=memory_width, show_progress=False)
     return run(tmp_path / 'plain.fjm', 30), read_fjm_header(tmp_path / 'plain.fjm').span_words
 
 
@@ -580,9 +580,9 @@ def test_a_flat_pool_that_places_no_table_is_no_pool(tmp_path: Path) -> None:
     # hello_world_with_str moves no table: its base above the code would sit inside its wflip area, so a pool with
     # no table has no start - the binary is the plain one, byte for byte
     source = [PROGRAMS_DIR / 'print_tests' / 'hello_world_with_str.fj']
-    assemble(source, tmp_path / 'plain.fjm', memory_width=64, print_time=False)
+    assemble(source, tmp_path / 'plain.fjm', memory_width=64, show_progress=False)
     pool = BlockPool(64)
-    assemble(source, tmp_path / 'pooled.fjm', memory_width=64, print_time=False, table_pool=pool)
+    assemble(source, tmp_path / 'pooled.fjm', memory_width=64, show_progress=False, table_pool=pool)
     assert pool.end == 0 and pool.pool_start() == 1 << 64
     assert (tmp_path / 'pooled.fjm').read_bytes() == (tmp_path / 'plain.fjm').read_bytes()
 
@@ -592,7 +592,7 @@ def test_a_program_that_leaves_its_tables_no_room_is_refused(tmp_path: Path) -> 
     # memory: no room for them above the program
     source = [PROGRAMS_DIR / 'prime_sieve.fj']
     with pytest.raises(FlipJumpException, match='has no room for its tables'):
-        assemble(source, tmp_path / 'pooled.fjm', memory_width=64, print_time=False, table_pool=BlockPool(64))
+        assemble(source, tmp_path / 'pooled.fjm', memory_width=64, show_progress=False, table_pool=BlockPool(64))
 
 
 # --- the D cases: programs that reviews of the pool crafted, most of them without the stl ---
@@ -682,8 +682,8 @@ def _build_both(tmp_path: Path, name: str, pool: BlockPool) -> Tuple[Path, Path]
     memory_width, use_stl, _ = D_CASES[name]
     plain, pooled = tmp_path / 'plain.fjm', tmp_path / 'pooled.fjm'
     sources = ([GAPS / D_SCAFFOLD] if name in D_SCAFFOLD_USERS else []) + [GAPS / f'{name}.fj']
-    assemble(sources, plain, memory_width=memory_width, print_time=False, use_stl=use_stl)
-    assemble(sources, pooled, memory_width=memory_width, print_time=False, use_stl=use_stl, table_pool=pool)
+    assemble(sources, plain, memory_width=memory_width, show_progress=False, use_stl=use_stl)
+    assemble(sources, pooled, memory_width=memory_width, show_progress=False, use_stl=use_stl, table_pool=pool)
     return plain, pooled
 
 
@@ -716,7 +716,7 @@ def test_an_undefined_relocatable_macro_says_so_with_a_pool_too(tmp_path: Path) 
     source = GAPS / 'd11_undefined_relocatable.fj'
     for pool in (None, BlockPool(W)):
         with pytest.raises(FlipJumpException, match=r"macro my.__relocatable__.table\(3\) is used but isn't defined"):
-            assemble([source], tmp_path / 'p.fjm', memory_width=W, print_time=False, use_stl=False, table_pool=pool)
+            assemble([source], tmp_path / 'p.fjm', memory_width=W, show_progress=False, use_stl=False, table_pool=pool)
 
 
 def test_a_word_a_wflip_returns_through_without_arming_it_is_unpinned_with_pin_all_but_too(tmp_path: Path) -> None:

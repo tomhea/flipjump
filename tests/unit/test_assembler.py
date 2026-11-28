@@ -177,7 +177,7 @@ def test_endless_macro_recursion_is_refused_at_the_default_depth(tmp_path: Path,
     fj_path = tmp_path / 'loop.fj'
     fj_path.write_text(source)
     with pytest.raises(FlipJumpPreprocessorException, match='maximal macro-expansion recursive depth'):
-        assemble([fj_path], tmp_path / 'loop.fjm', memory_width=64, print_time=False, use_stl=False)
+        assemble([fj_path], tmp_path / 'loop.fjm', memory_width=64, show_progress=False, use_stl=False)
 
 
 @pytest.mark.parametrize(
@@ -188,7 +188,7 @@ def test_a_pad_of_too_many_ops_is_refused_by_name(tmp_path: Path, memory_width: 
     fj_path = tmp_path / 'pad.fj'
     fj_path.write_text(';\n;\n;\npad 1 << 70\n;0\n')
     with pytest.raises(FlipJumpPreprocessorException, match=message):
-        assemble([fj_path], tmp_path / 'pad.fjm', memory_width=memory_width, print_time=False, use_stl=False)
+        assemble([fj_path], tmp_path / 'pad.fjm', memory_width=memory_width, show_progress=False, use_stl=False)
 
 
 # a program whose constant N a define may override
@@ -211,7 +211,7 @@ def test_an_error_in_a_define_names_the_define_and_never_the_defines_file(
     fj_path = tmp_path / 'p.fj'
     fj_path.write_text(DEFINABLE_PROGRAM)
     with pytest.raises(FlipJumpException) as raised:
-        assemble([fj_path], tmp_path / 'p.fjm', memory_width=64, print_time=False, use_stl=False, defines=defines)
+        assemble([fj_path], tmp_path / 'p.fjm', memory_width=64, show_progress=False, use_stl=False, defines=defines)
     message = str(raised.value)
     assert error in message and 'Errors found in the -D defines.' in message
     assert '_defines.fj' not in message and str(tmp_path) not in message
@@ -229,7 +229,7 @@ def test_a_pooled_assembly_leaves_none_of_its_data_to_the_cyclic_collector(tmp_p
     gc.collect()
     gc.set_debug(gc.DEBUG_SAVEALL)  # keep what a collection finds, in gc.garbage
     try:
-        assemble([fj_path], tmp_path / 'p.fjm', memory_width=64, print_time=False, table_pool=BlockPool(64))
+        assemble([fj_path], tmp_path / 'p.fjm', memory_width=64, show_progress=False, table_pool=BlockPool(64))
         gc.collect()
         left = {type(found).__name__ for found in gc.garbage}
     finally:

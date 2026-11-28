@@ -47,7 +47,6 @@ def assemble(
     table_pool: Optional[BlockPool] = None,
     flat_memory: bool = False,
     io_mode: Union[int, str] = 0,
-    print_time: Optional[bool] = None,
 ) -> Dict[str, int]:
     """
     runs the assembly pipeline. assembles the input files to a .fjm.
@@ -60,7 +59,6 @@ def assemble(
     :param debugging_file_path:[out]: is specified, save debug information in this file
     :param show_statistics: if true shows macro-usage statistics
     :param show_progress: if true, show each assemble stage's time (and on a terminal, its progress bar)
-    :param print_time: the old name (flipjump 1.5) of show_progress: if given, it overrides show_progress
     :param max_recursion_depth: The compiler supports macros that recursively uses other macros,
     up to the specified recursion depth.
     :param lzma_preset: the preset used to compress a version-3 or version-4 .fjm (0-9, faster->smaller).
@@ -79,7 +77,6 @@ def assemble(
 
     :note: This is a wrapper function to the assembler.assemble() function.
     """
-    show_progress = show_progress if print_time is None else print_time
     file_tuples = get_file_tuples([str(fj_file.absolute()) for fj_file in fj_file_paths], no_stl=not use_stl)
     fjm_writer = Writer(
         output_fjm_path,
@@ -114,7 +111,6 @@ def run(
     profile: bool = False,
     flat_memory: Optional[bool] = None,
     flat_max_words: Optional[int] = None,
-    print_time: Optional[bool] = None,
 ) -> TerminationStatistics:
     """
     runs a .fjm file (with the FlipJump interpreter)
@@ -124,7 +120,6 @@ def run(
     .fjm (`fj --io-mode`; Standard IO unless it was set).
     @param show_trace: if true print every opcode executed
     @param show_progress: if true, show the run's times (and on a terminal, the loading's progress bar)
-    @param print_time: the old name (flipjump 1.5) of show_progress: if given, it overrides show_progress
     @param print_termination: if true print the termination statistics
     @param last_ops_debugging_list_length: The length of the last-ops list
     @param profile: if true collect the full per-op statistics (uses the slower featured run-loop)
@@ -141,7 +136,6 @@ def run(
 
     :note: This is a wrapper function to the fjm_run.run() function.
     """
-    show_progress = show_progress if print_time is None else print_time
     return debug(
         fjm_path,
         debugging_file,
@@ -174,7 +168,6 @@ def debug(
     profile: bool = False,
     flat_memory: Optional[bool] = None,
     flat_max_words: Optional[int] = None,
-    print_time: Optional[bool] = None,
 ) -> TerminationStatistics:
     """
     debugs a .fjm file (with the FlipJump interpreter+debugger)
@@ -189,7 +182,6 @@ def debug(
     .fjm (`fj --io-mode`; Standard IO unless it was set).
     @param show_trace: if true print every opcode executed
     @param show_progress: if true, show the run's times (and on a terminal, the loading's progress bar)
-    @param print_time: the old name (flipjump 1.5) of show_progress: if given, it overrides show_progress
     @param print_termination: if true print the termination statistics
     @param last_ops_debugging_list_length: The length of the last-ops list
     @param profile, flat_memory, flat_max_words: as in run()
@@ -197,7 +189,6 @@ def debug(
 
     :note: This is a wrapper function to the fjm_run.run() function.
     """
-    show_progress = show_progress if print_time is None else print_time
     header = read_fjm_header(fjm_path)
     created_device = io_device is None
     if io_device is None:
@@ -251,7 +242,6 @@ def run_test_output(
     profile: bool = False,
     flat_memory: Optional[bool] = None,
     flat_max_words: Optional[int] = None,
-    print_time: Optional[bool] = None,
 ) -> bool:
     """
     runs a .fjm file (with the FlipJump interpreter) with the given input, and checks that it finished successfuly and
@@ -266,7 +256,6 @@ def run_test_output(
     @param debugging_file:[in]: the path to the debugging file
     @param show_trace: if true print every opcode executed
     @param show_progress: if true, show the run's times (and on a terminal, the loading's progress bar)
-    @param print_time: the old name (flipjump 1.5) of show_progress: if given, it overrides show_progress
     @param print_termination: if true print the termination statistics
     @param last_ops_debugging_list_length: The length of the last-ops list
     @param profile, flat_memory, flat_max_words: as in run()
@@ -282,7 +271,6 @@ def run_test_output(
                import pytest
                pytest.register_assert_rewrite("flipjump.flipjump_quickstart")
     """
-    show_progress = show_progress if print_time is None else print_time
     io_device = FixedIO(fixed_input)
     termination_statistics = run(
         fjm_path,
@@ -330,7 +318,6 @@ def assemble_and_run(
     table_pool: Optional[BlockPool] = None,
     profile: bool = False,
     flat_max_words: Optional[int] = None,
-    print_time: Optional[bool] = None,
 ) -> TerminationStatistics:
     """
     assembles the .fj files into a temporary .fjm file, then runs it.
@@ -339,7 +326,6 @@ def assemble_and_run(
 
     @return: the run's termination-statistics.
     """
-    show_progress = show_progress if print_time is None else print_time
     return assemble_and_debug(
         fj_file_paths,
         memory_width=memory_width,
@@ -387,7 +373,6 @@ def assemble_and_debug(
     table_pool: Optional[BlockPool] = None,
     profile: bool = False,
     flat_max_words: Optional[int] = None,
-    print_time: Optional[bool] = None,
 ) -> TerminationStatistics:
     """
     assembles the .fj files into a temporary .fjm file, then runs and debugs it.
@@ -396,7 +381,6 @@ def assemble_and_debug(
 
     @return: the run's termination-statistics.
     """
-    show_progress = show_progress if print_time is None else print_time
     with TemporaryDirectory(suffix=get_temp_directory_suffix(fj_file_paths)) as temp_dir_name:
         fjm_file = Path(temp_dir_name) / 'out.fjm'
         debug_file = Path(temp_dir_name) / 'debug.fjd'
@@ -462,7 +446,6 @@ def assemble_and_run_test_output(
     table_pool: Optional[BlockPool] = None,
     profile: bool = False,
     flat_max_words: Optional[int] = None,
-    print_time: Optional[bool] = None,
 ) -> bool:
     """
     assembles the .fj files into a temporary .fjm file, then runs it with the given input, and checks that
@@ -480,7 +463,6 @@ def assemble_and_run_test_output(
                import pytest
                pytest.register_assert_rewrite("flipjump.flipjump_quickstart")
     """
-    show_progress = show_progress if print_time is None else print_time
     with TemporaryDirectory(suffix=get_temp_directory_suffix(fj_file_paths)) as temp_dir_name:
         fjm_file = Path(temp_dir_name) / 'out.fjm'
         debug_file = Path(temp_dir_name) / 'debug.fjd'

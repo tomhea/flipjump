@@ -37,7 +37,7 @@ from flipjump.interpreter import fjm_run
 from flipjump.interpreter.io_devices.FixedIO import FixedIO
 io = FixedIO(b'')
 try:
-    cause = str(fjm_run.run(Path(sys.argv[1]), io_device=io, print_time=False).termination_cause)
+    cause = str(fjm_run.run(Path(sys.argv[1]), io_device=io, show_progress=False).termination_cause)
 except Exception as e:
     cause = 'EXC ' + type(e).__name__
 print(io.get_output(allow_incomplete_output=True).hex(), cause)
@@ -225,7 +225,7 @@ def fuzz_case(seed: int, memory_width: int, scratch: Path, timeout: float = 30.0
     source = scratch / f'case_{seed}.fj'
     source.write_text(Generator(rng, memory_width).program())
     plain = scratch / 'plain.fjm'
-    assemble([source], plain, memory_width=memory_width, print_time=False)
+    assemble([source], plain, memory_width=memory_width, show_progress=False)
     expected = run(plain, timeout)
     if expected[1] == 'TIMEOUT':  # a generated program always halts: a loaded machine, not a pool's finding
         pytest.skip(f'{seed} w={memory_width}: the plain run timed out - inconclusive')
@@ -234,7 +234,7 @@ def fuzz_case(seed: int, memory_width: int, scratch: Path, timeout: float = 30.0
     for name, make in pools(memory_width, rng).items():
         pooled = scratch / f'{name}.fjm'
         try:
-            assemble([source], pooled, memory_width=memory_width, print_time=False, table_pool=make())
+            assemble([source], pooled, memory_width=memory_width, show_progress=False, table_pool=make())
         except Exception as refused:  # noqa: BLE001 - a refusal must say why
             if not any(reason in str(refused) for reason in KNOWN_REFUSALS):
                 findings.append(f'{seed} w={memory_width} {name}: refused with no reason: {str(refused)[:200]}')

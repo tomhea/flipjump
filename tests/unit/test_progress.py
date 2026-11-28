@@ -12,7 +12,7 @@ import os
 import re
 import shutil
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, List
 
 import pytest
 
@@ -203,7 +203,7 @@ def test_the_loading_bar_moves_forward(tmp_path: Path, monkeypatch: pytest.Monke
     assert recorder.values[-1] == 1.0
 
 
-# the functions that took print_time in flipjump 1.5: they take it still, as their show_progress
+# the functions that took print_time in flipjump 1.5: they take show_progress, and print_time no more
 _TOOK_PRINT_TIME = [
     ('flipjump_quickstart', name)
     for name in (
@@ -219,29 +219,24 @@ _TOOK_PRINT_TIME = [
 
 
 @pytest.mark.parametrize('module_name, function_name', _TOOK_PRINT_TIME)
-def test_print_time_is_still_taken_where_flipjump_1_5_took_it(module_name: str, function_name: str) -> None:
+def test_show_progress_replaced_print_time(module_name: str, function_name: str) -> None:
     from flipjump.assembler import assembler
 
     module = {'flipjump_quickstart': flipjump_quickstart, 'assembler': assembler, 'fjm_run': fjm_run}[module_name]
     parameters = inspect.signature(getattr(module, function_name)).parameters
-    assert parameters['print_time'].default is None and 'show_progress' in parameters
+    assert 'print_time' not in parameters and 'show_progress' in parameters
 
 
-def test_print_time_is_show_progress(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_show_progress_shows_the_stages(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     fjm_path = tmp_path / 'cat.fjm'
-    cases: List[Tuple[Dict[str, Any], bool]] = [
-        ({'show_progress': False}, False),  # the control: show_progress=False is silent
-        ({'show_progress': True}, True),
-        ({'print_time': True}, True),
-        ({'print_time': False}, False),
-        ({'show_progress': False, 'print_time': True}, True),  # print_time, when given, is show_progress
-    ]
-    for kwargs, shown in cases:
-        flipjump_quickstart.assemble([CAT_PROGRAM], fjm_path, **kwargs)
-        fjm_run.run(fjm_path, io_device=FixedIO(b''), **kwargs)
+    for shown in (False, True):
+        flipjump_quickstart.assemble([CAT_PROGRAM], fjm_path, show_progress=shown)
+        fjm_run.run(fjm_path, io_device=FixedIO(b''), show_progress=shown)
         out = capsys.readouterr().out
-        assert ('  parsing:' in out and '  loading memory:' in out) == shown, kwargs
-        assert ('  parsing:' in out or '  loading memory:' in out) == shown, kwargs
+        assert ('  parsing:' in out and '  loading memory:' in out) == shown
+        assert ('  parsing:' in out or '  loading memory:' in out) == shown
+    with pytest.raises(TypeError):
+        fjm_run.run(fjm_path, io_device=FixedIO(b''), print_time=False)  # type: ignore[call-arg]
 
 
 def test_the_progress_bar_is_shown_by_show_progress_only() -> None:
