@@ -2,6 +2,10 @@
 The flat memory of a run: which flat window the native engine gets when a .fjm runs, and what chose it.
 Used by flipjump_quickstart.run / debug, and so by the `fj` command line, which runs through them.
 
+The flat window is a part of the program's memory, not a window on the screen: the engine keeps the words at
+addresses 0 .. window-1 in one array (fast), and the memory above it in pages (slower). Every run has one, with
+any io device.
+
 A .fjm's header can ask for flat memory (the run flag fjm_consts.RUN_FLAG_FLAT_MEMORY), set at assembly by
 `fj --asm --flat-memory` or `flipjump_quickstart.assemble(flat_memory=)`. A choice made at run time always wins
 over the header: a window (`--flat-max-words`), or `--flat-memory` / `--no-flat-memory`.
