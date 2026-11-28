@@ -90,73 +90,16 @@ class Reader:
 
         try:
             with open(input_file, 'rb') as fjm_file:
-                self._init_header_fields(fjm_file)
-                self._validate_header()
-                segments = self._init_segments(fjm_file)
+                header = _read_header(fjm_file, input_file)
+                self.magic, self.reserved = FJ_MAGIC, 0  # (_read_header checked both)
+                self.memory_width, self.version = header.memory_width, header.version
+                self.run_flags, self.io_mode = header.run_flags, header.io_mode
+                self.segment_num = len(header.segments)
                 data = self._read_decompressed_data(fjm_file)
-                self._init_memory(segments, data)
+                self._init_memory(header.segments, data)
         except struct.error as se:
             exception_message = f"Bad file {input_file}, can't unpack. Maybe it's not a .fjm file?"
             raise FlipJumpReadFjmException(exception_message) from se
-
-    def _init_header_fields(self, fjm_file: BinaryIO) -> None:
-        self.magic, self.memory_width, version, self.segment_num = unpack(
-            HEADER_BASE_FORMAT, fjm_file.read(HEADER_BASE_SIZE)
-        )
-        try:
-            self.version = FJMVersion(version)
-        except ValueError:
-            raise FlipJumpReadFjmException(
-                f'Error: unsupported version ({version}, this program supports {str(SUPPORTED_VERSIONS_NAMES)}).'
-            ) from None
-        if FJMVersion.BaseVersion == self.version:
-            self.run_flags, self.io_mode, self.reserved = 0, 0, 0
-        else:
-            self.run_flags, self.io_mode, self.reserved = unpack(
-                HEADER_EXTENSION_FORMAT, fjm_file.read(HEADER_EXTENSION_SIZE)
-            )
-
-    def _init_segments(self, fjm_file: BinaryIO) -> List[Tuple[int, int, int, int]]:
-        # read the whole table at once (a read per segment is slow on some file systems), but never more than the rest
-        # of the file, so a damaged segment_num can't make it allocate more memory than the file's size.
-        segment_size = SEGMENT_FIELDS * segment_field_size(self.memory_width)
-        table_size = self.segment_num * segment_size
-        stored_size = table_size
-        if FJMVersion.CompressedSegmentsVersion == self.version:
-            (stored_size,) = unpack(SEGMENTS_SIZE_FORMAT, fjm_file.read(SEGMENTS_SIZE_SIZE))
-        try:
-            remaining = max(0, os.fstat(fjm_file.fileno()).st_size - fjm_file.tell())
-        except (OSError, ValueError):  # not a regular file (a pipe, an in-memory buffer): read what is asked
-            remaining = stored_size
-        table = fjm_file.read(min(stored_size, remaining))
-        if len(table) != stored_size:
-            raise struct.error(f'the segment table needs {stored_size} bytes, the file has {len(table)} left')
-        if FJMVersion.CompressedSegmentsVersion == self.version:
-            table = bytes(_decompress_in_chunks(table, None, table_size, 'segment table', max_size=table_size))
-            if len(table) != table_size:
-                actual = len(table) if len(table) < table_size else f'more than {table_size}'
-                raise FlipJumpReadFjmException(
-                    f'Error: the segment table is {actual} bytes; {self.segment_num} segments take {table_size}.'
-                )
-        return unpack_segments(table, self.memory_width)
-
-    def _validate_header(self) -> None:
-        if self.magic != FJ_MAGIC:
-            raise FlipJumpReadFjmException(f'Error: bad magic code ({hex(self.magic)}, should be {hex(FJ_MAGIC)}).')
-        if self.version not in SUPPORTED_VERSIONS_NAMES:
-            raise FlipJumpReadFjmException(
-                f'Error: unsupported version ({self.version}, this program supports {str(SUPPORTED_VERSIONS_NAMES)}).'
-            )
-        if not is_supported_memory_width(self.memory_width):
-            raise FlipJumpReadFjmException(
-                f'Error: unsupported memory width ({self.memory_width},'
-                f' this program supports {SUPPORTED_MEMORY_WIDTHS_TEXT}).'
-            )
-        if self.reserved != 0:
-            raise FlipJumpReadFjmException(f'Error: bad reserved value ({self.reserved}, should be 0).')
-        for bad_flags in (bad_run_flags_message(self.run_flags), bad_io_mode_message(self.io_mode)):
-            if bad_flags is not None:
-                raise FlipJumpReadFjmException(f'Error: bad flags in the .fjm header - {bad_flags}.')
 
     @staticmethod
     def _decompress_data(compressed_data: bytes) -> bytes:
@@ -355,15 +298,73 @@ class FjmHeader:
         _assert_first_op((start, length) for start, length, _, _ in self.segments)
 
 
-def _read_header(fjm_file: BinaryIO, input_file: Path) -> FjmHeader:
-    reader = Reader.__new__(Reader)
+def _validate_header(
+    magic: int, memory_width: int, version: FJMVersion, run_flags: int, io_mode: int, reserved: int
+) -> None:
+    if magic != FJ_MAGIC:
+        raise FlipJumpReadFjmException(f'Error: bad magic code ({hex(magic)}, should be {hex(FJ_MAGIC)}).')
+    if version not in SUPPORTED_VERSIONS_NAMES:
+        raise FlipJumpReadFjmException(
+            f'Error: unsupported version ({version}, this program supports {str(SUPPORTED_VERSIONS_NAMES)}).'
+        )
+    if not is_supported_memory_width(memory_width):
+        raise FlipJumpReadFjmException(
+            f'Error: unsupported memory width ({memory_width},'
+            f' this program supports {SUPPORTED_MEMORY_WIDTHS_TEXT}).'
+        )
+    if reserved != 0:
+        raise FlipJumpReadFjmException(f'Error: bad reserved value ({reserved}, should be 0).')
+    for bad_flags in (bad_run_flags_message(run_flags), bad_io_mode_message(io_mode)):
+        if bad_flags is not None:
+            raise FlipJumpReadFjmException(f'Error: bad flags in the .fjm header - {bad_flags}.')
+
+
+def _read_segments(
+    fjm_file: BinaryIO, memory_width: int, version: FJMVersion, segment_num: int
+) -> List[Tuple[int, int, int, int]]:
+    # read the whole table at once (a read per segment is slow on some file systems), but never more than the rest
+    # of the file, so a damaged segment_num can't make it allocate more memory than the file's size.
+    segment_size = SEGMENT_FIELDS * segment_field_size(memory_width)
+    table_size = segment_num * segment_size
+    stored_size = table_size
+    if FJMVersion.CompressedSegmentsVersion == version:
+        (stored_size,) = unpack(SEGMENTS_SIZE_FORMAT, fjm_file.read(SEGMENTS_SIZE_SIZE))
     try:
-        reader._init_header_fields(fjm_file)
-        reader._validate_header()
-        segments = reader._init_segments(fjm_file)
+        remaining = max(0, os.fstat(fjm_file.fileno()).st_size - fjm_file.tell())
+    except (OSError, ValueError):  # not a regular file (a pipe, an in-memory buffer): read what is asked
+        remaining = stored_size
+    table = fjm_file.read(min(stored_size, remaining))
+    if len(table) != stored_size:
+        raise struct.error(f'the segment table needs {stored_size} bytes, the file has {len(table)} left')
+    if FJMVersion.CompressedSegmentsVersion == version:
+        table = bytes(_decompress_in_chunks(table, None, table_size, 'segment table', max_size=table_size))
+        if len(table) != table_size:
+            actual = len(table) if len(table) < table_size else f'more than {table_size}'
+            raise FlipJumpReadFjmException(
+                f'Error: the segment table is {actual} bytes; {segment_num} segments take {table_size}.'
+            )
+    return unpack_segments(table, memory_width)
+
+
+def _read_header(fjm_file: BinaryIO, input_file: Path) -> FjmHeader:
+    """Read and check the .fjm's header and segment table. The file is left at the start of the data."""
+    try:
+        magic, memory_width, version_number, segment_num = unpack(HEADER_BASE_FORMAT, fjm_file.read(HEADER_BASE_SIZE))
+        try:
+            version = FJMVersion(version_number)
+        except ValueError:
+            raise FlipJumpReadFjmException(
+                f'Error: unsupported version ({version_number}, this program supports {str(SUPPORTED_VERSIONS_NAMES)}).'
+            ) from None
+        if FJMVersion.BaseVersion == version:
+            run_flags, io_mode, reserved = 0, 0, 0
+        else:
+            run_flags, io_mode, reserved = unpack(HEADER_EXTENSION_FORMAT, fjm_file.read(HEADER_EXTENSION_SIZE))
+        _validate_header(magic, memory_width, version, run_flags, io_mode, reserved)
+        segments = _read_segments(fjm_file, memory_width, version, segment_num)
     except struct.error as se:
         raise FlipJumpReadFjmException(f"Bad file {input_file}, can't unpack. Maybe it's not a .fjm file?") from se
-    return FjmHeader(reader.memory_width, reader.version, reader.run_flags, reader.io_mode, segments)
+    return FjmHeader(memory_width, version, run_flags, io_mode, segments)
 
 
 def read_fjm_header(input_file: Path) -> FjmHeader:
