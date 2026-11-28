@@ -127,9 +127,12 @@ RGB565), and each channel is scaled to 0-255 by `round(level × 255 / (2^bits �
 
 ### `draw_collines` — the picture as column runs
 
-Each column is a list of **runs** from the top down; the program has already resolved what is in front, so the
-device only fills. **Field widths** (fixed by `init_screen`, a multiple of 4 bits) and their **top values, which
-are tokens**:
+A column is drawn from the top down, as a list of **runs**. A run is a range of rows that gets one colour (or is
+kept, or copied from the column to the left).
+
+Rows and columns are written as fields of a fixed width (a multiple of 4 bits, set by `init_screen`). The highest
+values of a field are not rows or columns: they are **tokens**, special values that mean END, KEEP, COPY or
+END_CMD.
 
 | Field | Width | Tokens (at `R = 8` / `C = 8`) | Limit |
 |---|---|---|---|
