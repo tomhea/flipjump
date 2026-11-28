@@ -564,8 +564,8 @@ def test_the_cli_pool_gets_only_its_intended_arguments(tmp_path: Path, monkeypat
 
 
 def test_the_cli_pool_flags_reach_the_pool(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    flags = ['--pool-base', '0x40000000', '--pool-end', '0x80000000', '--pool-max-slot-ops', '64']
-    flags += ['--pool-spread-factor', '2', '--pool-spread-min-tables', '4', '--pool-pin-incomplete-groups']
+    options = 'pool-base=0x40000000,pool-end=0x80000000,max-slot-ops=64'
+    flags = ['--pool-options', options + ',spread-factor=2, spread-min-tables=4,pin-incomplete-groups=1']
     (pool,) = _cli_pools(tmp_path, monkeypatch, *flags)
     assert not pool.after_program and (pool.pool_base, pool.pool_end) == (0x40000000, 0x80000000)
     assert (pool.max_slot_ops, pool.spread_factor, pool.spread_min_tables, pool.pin_incomplete_groups) == (

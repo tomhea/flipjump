@@ -473,13 +473,17 @@ def test_cli_pin_all_but_names_the_pointed_cells_and_the_pool_pins_the_rest(tmp_
     'options',
     [
         ['--pin-all-but', 'd0'],
-        ['--pool-end', '0x1000'],
-        ['--pool-pin-incomplete-groups'],
+        ['--pool-options', 'pool-end=0x1000'],
         ['--pool-tables', '--pin-all-but', 'd0:x'],
+        ['--pool-tables', '--pool-options', 'max-slot-ops'],
+        ['--pool-tables', '--pool-options', 'max-slot-ops=x'],
+        ['--pool-tables', '--pool-options', 'max_slot_ops=8'],
+        ['--pool-tables', '--pool-options', 'heat=1'],
+        ['--pool-tables', '--pool-options', ''],
     ],
 )
 def test_cli_pin_all_but_refuses_a_bad_use(tmp_path: Path, options: List[str]) -> None:
-    # a pool flag without --pool-tables, or an OPS that is no positive number
+    # a pool flag without --pool-tables, an OPS that is no positive number, or a pool option that is not NAME=NUMBER
     with pytest.raises(SystemExit):
         _cli_assemble(tmp_path, 'bad', [PROGRAMS_DIR / 'concept_checks' / 'hex_ptr.fj'], *options)
 
@@ -526,7 +530,7 @@ def test_cli_pool_summary_lists_what_stayed_as_it_was_and_why(
     source = (
         'stl.startup\n    hex.zero ret\n    stl.fcall func, ret\n    stl.loop\nfunc:\n    stl.fret ret\nret: hex.hex\n'
     )
-    summary = _pool_summary(tmp_path, capsys, source, '--pool-max-slot-ops', '8')
+    summary = _pool_summary(tmp_path, capsys, source, '--pool-options', 'max-slot-ops=8')
     assert summary[0].startswith('  table pool:      no table moved; 0 words pinned')
     assert summary[1:] == ['    tables kept in place: 1 - it is wider than any slot']
     summary = _pool_summary(tmp_path, capsys, source)

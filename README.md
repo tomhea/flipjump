@@ -175,13 +175,14 @@ through while no table is armed in it is raw too. Leaving such a cell out makes 
 The `table pool:` line says how many tables moved and how many words were pinned; the lines under it say what stayed
 as it was, and why.
 
-The pool's layout, each flag with `--pool-tables`:
-- `--pool-base ADDRESS`, `--pool-end ADDRESS`: where the pool lies (default: from the first power of two above the
+The pool's layout is set by `--pool-options NAME=NUMBER,...` (with `--pool-tables`), for example
+`--pool-options max-slot-ops=64,spread-factor=2`. The names:
+- `pool-base`, `pool-end`: the bit addresses the pool lies between (default: from the first power of two above the
   program to the top of memory).
-- `--pool-max-slot-ops N`: the widest table it moves, in ops (default 32).
-- `--pool-spread-factor N`, `--pool-spread-min-tables M`: a group of at least M tables gets N times the slots, so its
-  tables take the cheapest ones (defaults 1, 256).
-- `--pool-pin-incomplete-groups`: pin a group's dispatch word even when some of its tables stayed in place.
+- `max-slot-ops`: the widest table it moves, in ops (default 32).
+- `spread-factor`, `spread-min-tables`: a group of at least `spread-min-tables` tables gets `spread-factor` times the
+  slots, so its tables take the cheapest ones (defaults 1, 256).
+- `pin-incomplete-groups=1`: pin a group's dispatch word even when some of its tables stayed in place.
 
 <details>
 <summary><b>Make it fast 🚀</b> — the three interpreter engines (native C is the default, ~300M fj-ops/s).</summary>

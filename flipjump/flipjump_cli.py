@@ -10,12 +10,11 @@ import os
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Dict, Tuple, List, Callable, Optional
+from typing import Any, Dict, Tuple, List, Callable, Optional
 
 from flipjump import flipjump_quickstart
 from flipjump.assembler import assembler
 from flipjump.assembler.inner_classes.table_pool import (
-    AFTER_PROGRAM,
     DEFAULT_MAX_SLOT_OPS,
     BlockPool,
     UnpinnedCell,
@@ -172,33 +171,36 @@ def _parse_unpinned_cell(item: str) -> Optional[UnpinnedCell]:
     return None
 
 
-# the pool's flags: {argparse dest: BlockPool's keyword}
-POOL_OPTIONS = {
-    'pool_end': 'pool_end',
-    'pool_max_slot_ops': 'max_slot_ops',
-    'pool_spread_factor': 'spread_factor',
-    'pool_spread_min_tables': 'spread_min_tables',
-}
+# --pool-options' names: BlockPool's keywords, written with hyphens
+POOL_OPTIONS = ('pool-base', 'pool-end', 'max-slot-ops', 'spread-factor', 'spread-min-tables', 'pin-incomplete-groups')
+
+
+def parse_pool_options(text: str, error_func: ErrorFunc) -> Dict[str, Any]:
+    """Parse --pool-options' value: `max-slot-ops=64,spread-factor=2` -> {'max_slot_ops': 64, 'spread_factor': 2}."""
+    options: Dict[str, Any] = {}
+    for item in text.split(','):
+        name, _, number = item.strip().partition('=')
+        try:
+            if name not in POOL_OPTIONS:
+                raise ValueError
+            options[name.replace('-', '_')] = int(number, 0)
+        except ValueError:
+            names = ', '.join(POOL_OPTIONS)
+            error_func(f'--pool-options expects NAME=NUMBER,... (NAME: {names}), got {item.strip()!r}')
+    return options
 
 
 def make_table_pool(args: argparse.Namespace, error_func: ErrorFunc) -> Optional[BlockPool]:
     """Return the BlockPool that --pool-tables and its flags ask for, or None without --pool-tables."""
-    given = [dest for dest in ('pool_base', 'pin_all_but', *POOL_OPTIONS) if getattr(args, dest) is not None]
-    if args.pool_pin_incomplete_groups:
-        given.append('pool_pin_incomplete_groups')
+    given = [dest for dest in ('pool_options', 'pin_all_but') if getattr(args, dest) is not None]
     if not args.pool_tables:
         if given:
             error_func(f"--{given[0].replace('_', '-')} needs --pool-tables.")
         return None
-    options = {
-        keyword: getattr(args, dest) for dest, keyword in POOL_OPTIONS.items() if getattr(args, dest) is not None
-    }
     return BlockPool(
         args.width,
-        AFTER_PROGRAM if args.pool_base is None else args.pool_base,
-        pin_incomplete_groups=args.pool_pin_incomplete_groups,
         pin_all_but=None if args.pin_all_but is None else parse_unpinned_cells(args.pin_all_but, error_func),
-        **options,
+        **({} if args.pool_options is None else parse_pool_options(args.pool_options, error_func)),
     )
 
 
@@ -418,43 +420,14 @@ def add_table_pool_arguments(group: argparse._ArgumentGroup) -> None:
     )
 
     group.add_argument(
-        '--pool-base',
-        type=lambda text: int(text, 0),
-        metavar='ADDRESS',
-        help="with --pool-tables: the bit address of the pool's first block (default: the first power of two above "
-        "the program)",
-    )
-    group.add_argument(
-        '--pool-end',
-        type=lambda text: int(text, 0),
-        metavar='ADDRESS',
-        help="with --pool-tables: the pool ends below this bit address (default: the top of memory)",
-    )
-    group.add_argument(
-        '--pool-max-slot-ops',
-        type=int,
-        metavar='N',
-        help=f"with --pool-tables: the widest table, in ops, the pool moves (default {DEFAULT_MAX_SLOT_OPS}); "
-        f"wider ones stay in place",
-    )
-    group.add_argument(
-        '--pool-spread-factor',
-        type=int,
-        metavar='N',
-        help="with --pool-tables: give each big group of tables N times the slots it needs, so its tables take the "
-        "cheapest ones (default 1)",
-    )
-    group.add_argument(
-        '--pool-spread-min-tables',
-        type=int,
-        metavar='N',
-        help="with --pool-tables: a group of at least N tables is big, for --pool-spread-factor (default 256)",
-    )
-    group.add_argument(
-        '--pool-pin-incomplete-groups',
-        action='store_true',
-        help="with --pool-tables: pin a group's dispatch word even when some of its tables stayed in place (cheaper "
-        "for the moved ones, dearer for the others)",
+        '--pool-options',
+        metavar='NAME=NUMBER,...',
+        help="with --pool-tables: the pool's layout. pool-base, pool-end: the bit addresses it lies between (default: "
+        "from the first power of two above the program to the top of memory). max-slot-ops: the widest table it "
+        f"moves, in ops (default {DEFAULT_MAX_SLOT_OPS}). spread-factor, spread-min-tables: a group of at least "
+        "spread-min-tables tables gets spread-factor times the slots it needs, so its tables take the cheapest ones "
+        "(defaults 1, 256). pin-incomplete-groups=1: pin a group's dispatch word even when some of its tables "
+        "stayed in place",
     )
 
     group.add_argument(
