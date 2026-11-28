@@ -9,6 +9,7 @@ paths - the windowed `pc` device is in test_screen_window.py).
 
 import importlib
 import io
+import os
 import subprocess  # nosec B404 - a test drives the fj CLI
 import sys
 from typing import Tuple
@@ -126,23 +127,23 @@ def _standard_io(
 
 
 def test_standard_io_reads_stdin_bits_lsb_first(monkeypatch: pytest.MonkeyPatch) -> None:
-    device, _ = _standard_io(monkeypatch, 'A\x80')
+    device, _ = _standard_io(monkeypatch, 'Az')
     bits = [device.read_bit() for _ in range(16)]
-    assert bits == [bool((0x8041 >> i) & 1) for i in range(16)]  # 'A' = 0x41 first, each byte lsb first
+    assert bits == [bool((0x7A41 >> i) & 1) for i in range(16)]  # 'A' = 0x41 first, each byte lsb first
     with pytest.raises(IOReadOnEOF):
         device.read_bit()
 
 
 def test_standard_io_reads_whole_bytes(monkeypatch: pytest.MonkeyPatch) -> None:
-    device, _ = _standard_io(monkeypatch, 'hi\xff')
-    assert [device.read_byte() for _ in range(3)] == [ord('h'), ord('i'), 0xFF]
+    device, _ = _standard_io(monkeypatch, 'hi\x7f')
+    assert [device.read_byte() for _ in range(3)] == [ord('h'), ord('i'), 0x7F]
     with pytest.raises(IOReadOnEOF):
         device.read_byte()
 
 
 def test_standard_io_a_byte_read_mid_byte_continues_the_bit_stream(monkeypatch: pytest.MonkeyPatch) -> None:
-    first, second, third = 0b10110101, 0b01100110, 0x5A
-    device, _ = _standard_io(monkeypatch, bytes([first, second, third]).decode('latin-1'))
+    first, second, third = 0b00110101, 0b01100110, 0x5A
+    device, _ = _standard_io(monkeypatch, bytes([first, second, third]).decode('ascii'))
     assert [device.read_bit() for _ in range(3)] == [True, False, True]  # the low 3 bits of `first`
     # the next 8 bits of the stream: the high 5 bits of `first`, then the low 3 bits of `second`
     assert device.read_byte() == (first >> 3) | ((second & 0b111) << 5)
@@ -180,14 +181,69 @@ def test_standard_io_not_verbose_keeps_the_output_off_stdout(monkeypatch: pytest
     assert not device.outputs_live
 
 
-def test_fj_reads_a_piped_stdin() -> None:
+ALEF = '\u05d0'  # a Hebrew letter: the UTF-8 bytes D7 90
+SAMPLE_TEXT = 'a' + ALEF + '\xe9\u20ac\U0001f600'  # characters of 1, 2, 2, 3 and 4 UTF-8 bytes
+
+
+def test_standard_io_reads_a_character_as_its_utf8_bytes(monkeypatch: pytest.MonkeyPatch) -> None:
+    device, _ = _standard_io(monkeypatch, SAMPLE_TEXT)
+    assert bytes(device.read_byte() for _ in range(12)) == SAMPLE_TEXT.encode('utf-8')
+    with pytest.raises(IOReadOnEOF):
+        device.read_byte()
+
+
+def test_standard_io_a_hebrew_letter_is_16_bits_of_input(monkeypatch: pytest.MonkeyPatch) -> None:
+    device, _ = _standard_io(monkeypatch, ALEF)
+    assert [device.read_bit() for _ in range(16)] == [bool((0x90D7 >> i) & 1) for i in range(16)]
+    with pytest.raises(IOReadOnEOF):
+        device.read_bit()
+
+
+def test_standard_io_bits_and_bytes_share_a_characters_bytes(monkeypatch: pytest.MonkeyPatch) -> None:
+    device, _ = _standard_io(monkeypatch, ALEF + 'b')
+    assert [device.read_bit() for _ in range(8)] == [bool((0xD7 >> i) & 1) for i in range(8)]
+    assert [device.read_byte(), device.read_byte()] == [0x90, ord('b')]
+
+
+def test_standard_io_a_stdin_byte_that_python_could_not_decode_is_read_as_itself(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # how python hands over such a byte, when stdin's error handler is surrogateescape (python -X utf8)
+    device, _ = _standard_io(monkeypatch, b'a\xe9\xff'.decode('utf-8', 'surrogateescape'))
+    assert [device.read_byte() for _ in range(3)] == [ord('a'), 0xE9, 0xFF]
+
+
+def test_standard_io_shows_utf8_output_bytes_as_their_character(monkeypatch: pytest.MonkeyPatch) -> None:
+    device, stdout = _standard_io(monkeypatch)
+    device.write_byte(0xD7)
+    assert stdout.getvalue() == ''  # half a letter
+    for i in range(8):
+        device.write_bit(bool((0x90 >> i) & 1))
+    assert stdout.getvalue() == ALEF and device.get_output() == b'\xd7\x90'
+    for byte in SAMPLE_TEXT.encode('utf-8'):
+        device.write_byte(byte)
+    assert stdout.getvalue() == ALEF + SAMPLE_TEXT
+
+
+def test_standard_io_shows_an_output_byte_that_is_not_utf8_as_the_replacement_character(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    device, stdout = _standard_io(monkeypatch)
+    for byte in b'\xe9a\xffb':
+        device.write_byte(byte)
+    assert stdout.getvalue() == '\ufffda\ufffdb' and device.get_output() == b'\xe9a\xffb'
+
+
+@pytest.mark.parametrize('text', ['piped input', 'a ' + SAMPLE_TEXT])
+def test_fj_reads_a_piped_stdin(text: str) -> None:
     """the whole path, in a real process: `fj cat.fj < input` echoes the input's first line."""
     result = subprocess.run(  # nosec B603: our own interpreter, on our own program
         [sys.executable, '-m', 'flipjump.flipjump_cli', '-s', str(CAT_PROGRAM)],
-        input=b'piped input\nnot echoed',
+        input=(text + '\nnot echoed').encode('utf-8'),
         capture_output=True,
         cwd=REPO_ROOT,
+        env={**os.environ, 'PYTHONUTF8': '1'},  # stdin and stdout are UTF-8 on every system
         timeout=120,
     )
     assert result.returncode == 0, result.stderr
-    assert result.stdout == b'piped input'
+    assert result.stdout == text.encode('utf-8')
