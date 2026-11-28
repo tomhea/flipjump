@@ -27,8 +27,8 @@ from flipjump.assembler.inner_classes.table_pool import (
     reserved_below,
 )
 
-if TYPE_CHECKING:
-    from flipjump.assembler.preprocessor import PreprocessorData  # for types only: it imports us
+if TYPE_CHECKING:  # only for type hints: preprocessor.py imports this module, so a real import would be circular
+    from flipjump.assembler.preprocessor import PreprocessorData
 
 
 def _dollar_ops(macro: Macro) -> Dict[int, bool]:
