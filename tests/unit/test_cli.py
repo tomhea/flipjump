@@ -18,7 +18,7 @@ from flipjump.fjm.fjm_consts import FJMVersion
 from flipjump.fjm.fjm_reader import Reader, read_fjm_header
 from flipjump.interpreter import fjm_run
 from flipjump.flipjump_cli import HIDDEN_ALIASES, add_arguments, get_argument_parser, get_version, parse_arguments
-from flipjump.interpreter.run_defaults import FLAT_MEMORY_AUTO_MAX_WORDS
+from flipjump.interpreter.flat_memory import FLAT_MEMORY_AUTO_MAX_WORDS
 from tests.unit.unit_utils import (
     HELLO_NO_STL,
     PROGRAMS_DIR,

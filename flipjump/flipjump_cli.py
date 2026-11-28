@@ -154,12 +154,12 @@ def run(in_fjm_path: Path, debug_file: Optional[Path], args: argparse.Namespace,
             print_termination=not args.silent,
             last_ops_debugging_list_length=args.debug_ops_list,
             profile=args.profile,
-            # the flat window: --flat-max-words, --[no-]flat-memory, else what the program asks for (see run_defaults)
+            # the flat window: --flat-max-words, --[no-]flat-memory, else what the program asks for (see flat_memory.py)
             flat_memory=args.flat_memory,
             flat_max_words=args.flat_max_words,
         )
     except FlipJumpFlatMemoryException as flat_error:
-        sys.exit(str(flat_error))  # what failed, and how to run it anyway (run_defaults.flat_memory_failure_message)
+        sys.exit(str(flat_error))  # what failed, and how to run it anyway (flat_memory.flat_memory_failure_message)
     finally:
         io_device.close()  # release the device this run created (e.g. the pc window), also when the run raised
 

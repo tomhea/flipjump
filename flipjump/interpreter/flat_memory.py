@@ -1,11 +1,10 @@
 """
-How a .fjm runs when its caller doesn't say: with the io device and the flat memory its header asks for.
-Shared by the `fj` command line and the python API (flipjump_quickstart.run / debug).
+The flat memory of a run: which flat window the native engine gets when a .fjm runs, and what chose it.
+Used by flipjump_quickstart.run / debug, and so by the `fj` command line, which runs through them.
 
-The header holds `io_mode` (fjm_consts.IO_MODE_*) and the flat-memory run flag (fjm_consts.RUN_FLAG_FLAT_MEMORY),
-set at assembly by `fj --asm --io-mode MODE --flat-memory` or `flipjump_quickstart.assemble(io_mode=, flat_memory=)`.
-A choice made at run time always wins over them: an io device or `--io`, a window or `--flat-max-words`, and
-`--flat-memory` / `--no-flat-memory`.
+A .fjm's header can ask for flat memory (the run flag fjm_consts.RUN_FLAG_FLAT_MEMORY), set at assembly by
+`fj --asm --flat-memory` or `flipjump_quickstart.assemble(flat_memory=)`. A choice made at run time always wins
+over the header: a window (`--flat-max-words`), or `--flat-memory` / `--no-flat-memory`.
 """
 
 import os

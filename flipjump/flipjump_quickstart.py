@@ -20,7 +20,7 @@ from flipjump.interpreter.io_devices.FixedIO import FixedIO
 from flipjump.interpreter.io_devices.IODevice import IODevice
 from flipjump.fjm.fjm_reader import read_fjm_header
 from flipjump.interpreter.io_devices.cli_devices import make_io_device
-from flipjump.interpreter.run_defaults import flat_memory_failure_message, flat_window
+from flipjump.interpreter.flat_memory import flat_memory_failure_message, flat_window
 from flipjump.utils.classes import TerminationCause
 from flipjump.utils.constants import (
     IO_BYTES_ENCODING,
@@ -133,7 +133,7 @@ def run(
     (`fj --flat-memory`): raise FlipJumpFlatMemoryException if it cannot be allocated. If False, ignore the .fjm's
     request for that (`fj --no-flat-memory`). If None, do what the .fjm says (`assemble(flat_memory=)`).
     The FLIPJUMP_FLAT_MAX_WORDS environment variable wins over the .fjm, but not over True. When nothing asks for
-    flat memory, a program spanning at most 2^24 words still runs flat if it can (see run_defaults.flat_window).
+    flat memory, a program spanning at most 2^24 words still runs flat if it can (see flat_memory.flat_window).
     @param flat_max_words: the native engine's flat-storage window, in words (`fj --flat-max-words`): memory below it
     runs in the fast flat array, memory above it paged. Give it or flat_memory=True, not both.
     flat_memory and flat_max_words only affect native-engine runs - not a pure-python loop (e.g. when
