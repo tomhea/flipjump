@@ -11,26 +11,13 @@ import zlib
 from functools import lru_cache
 from itertools import chain
 from pathlib import Path
-from typing import Callable, Generator, List, Literal, Optional, Tuple, Union
+from typing import Callable, Dict, Generator, List, Literal, Optional, Tuple, Union
 
 from flipjump.interpreter.io_devices.IODevice import IODevice
 from flipjump.utils.exceptions import IODeviceException, IOReadOnEOF
 
 RGB = Tuple[int, int, int]
 
-# opcode -> command; each is parsed by the `_scr_cmd_<name>` method
-COMMAND_NAMES = {
-    0x01: 'init_screen',
-    0x02: 'define_palette',
-    0x03: 'set_max_fps',
-    0x04: 'set_window_title',
-    0x05: 'set_window_icon',
-    0x06: 'select_palette',
-    0x07: 'builtin_palette',
-    0x10: 'draw_raw',
-    0x11: 'draw_collines',
-    0x1F: 'present',
-}
 PALETTE_COMMANDS = ('define_palette', 'select_palette', 'builtin_palette')
 
 FORMAT_RGB = 24
@@ -256,13 +243,26 @@ class InMemoryScreen(IODevice):
 
     def _scr_parse(self) -> Parser:
         """the command parser: a generator sent one output byte at a time."""
-        handlers = {opcode: getattr(self, f'_scr_cmd_{name}') for opcode, name in COMMAND_NAMES.items()}
+        # opcode -> (the command's name, the method that parses its fields)
+        commands: Dict[int, Tuple[str, Callable[[], Parser]]] = {
+            0x01: ('init_screen', self._scr_cmd_init_screen),
+            0x02: ('define_palette', self._scr_cmd_define_palette),
+            0x03: ('set_max_fps', self._scr_cmd_set_max_fps),
+            0x04: ('set_window_title', self._scr_cmd_set_window_title),
+            0x05: ('set_window_icon', self._scr_cmd_set_window_icon),
+            0x06: ('select_palette', self._scr_cmd_select_palette),
+            0x07: ('builtin_palette', self._scr_cmd_builtin_palette),
+            0x10: ('draw_raw', self._scr_cmd_draw_raw),
+            0x11: ('draw_collines', self._scr_cmd_draw_collines),
+            0x1F: ('present', self._scr_cmd_present),
+        }
         try:
             while True:
                 assert self._scr_nacc == 0  # every command starts on a byte boundary
                 opcode = yield from self._scr_bits(8)
                 offset = self._scr_bytes_in - 1
-                name = COMMAND_NAMES.get(opcode, 'unknown' if opcode else 'reserved')
+                command = commands.get(opcode)
+                name = command[0] if command is not None else 'unknown' if opcode else 'reserved'
                 extension = self._extension_command(opcode) if name == 'unknown' else None
                 if extension is not None:  # the subclass's command: its payload bytes are its own
                     self._scr_in_extension = True
@@ -271,7 +271,7 @@ class InMemoryScreen(IODevice):
                     self._scr_in_extension = False
                     continue
                 self._scr_command = (name, opcode, offset)
-                if opcode not in COMMAND_NAMES:
+                if command is None:
                     raise self._scr_exception(
                         f'opcode 0x{opcode:02X} is not a command (commands: 0x01-0x07, 0x10, 0x11, 0x1F)'
                         if opcode
@@ -286,7 +286,7 @@ class InMemoryScreen(IODevice):
                         f'{name} (0x{opcode:02X}) in format 24 (direct RGB): palettes exist only in formats 1-16'
                     )
                 try:
-                    yield from handlers[opcode]()
+                    yield from command[1]()
                 except _OutputEnded:
                     raise self._scr_exception() from None
 
