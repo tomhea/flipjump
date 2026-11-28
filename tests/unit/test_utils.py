@@ -85,6 +85,16 @@ def test_register_op_address_disabled() -> None:
     assert statistics.last_ops_addresses is None
 
 
+def test_the_run_time_is_the_time_that_was_not_paused_and_never_negative() -> None:
+    statistics = RunStatistics(8, None)
+    statistics._start_time -= 10  # the run started 10 seconds ago
+    statistics.pause_timer.paused_time = 4
+    assert 6 <= statistics.get_run_time() < 7
+    # the native engine times its pauses with its own clock: it can count a little more than the whole run took
+    statistics.pause_timer.paused_time = 11
+    assert statistics.get_run_time() == 0
+
+
 @pytest.mark.parametrize(
     'cause, text',
     [
