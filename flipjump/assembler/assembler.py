@@ -635,8 +635,8 @@ def assemble(
                 save_debugging_labels(debugging_file_path, labels)
 
             return labels
-        except FlipJumpException as fj_exception:
-            raise fj_exception
+        except FlipJumpException:
+            raise
         except Exception as unknown_exception:
             raise FlipJumpAssemblerException(
                 "Unknown exception during assembling the .fj files, please report this bug"

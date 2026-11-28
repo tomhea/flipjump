@@ -497,8 +497,9 @@ def validate_segments(segments: List[Tuple[int, int, int, int]], data_words: Opt
                 f"{readable_int(segment_length)}."
             )
     ordered = sorted((start, start + length) for start, length, _, _ in segments)
-    for (start, end), (next_start, _next_end) in zip(ordered, ordered[1:]):
+    for (start, end), (next_start, next_end) in zip(ordered, ordered[1:]):
         if next_start < end:
             raise FlipJumpReadFjmException(
-                f"Bad .fjm file: segments [{hex(start)}, {hex(end)}) and [{hex(next_start)}, ...) overlap (in words)."
+                f"Bad .fjm file: segments [{hex(start)}, {hex(end)}) and [{hex(next_start)}, {hex(next_end)}) "
+                "overlap (in words)."
             )
