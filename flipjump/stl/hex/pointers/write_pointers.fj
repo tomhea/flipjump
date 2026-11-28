@@ -218,13 +218,17 @@ ns hex {
         // @Assumes: .ret_after_read_byte holds to_flip (see write_cells).
         // @requires stl.ptr_init (or stl.startup_and_init_all).
         def write_cell h, src @ read, cleanup < .read_byte, .to_flip, .to_jump {
+            // 1. to_flip flips the cell's table bit: the cell now jumps into the read table.
             ..zero h, .read_byte
             wflip .to_flip, dbit+.PTR_CELL_BITS
             wflip .to_flip+w, read, .to_flip
             pad 4
           read:
+            // 2. Jump to the cell (to_jump): the table xors the cell's value into read_byte, and returns to to_flip.
+            // 3. to_flip flips the table bit back, and returns to cleanup.
             wflip .to_flip+w, read ^ cleanup, .to_jump
           cleanup:
+            // 4. Restore to_flip. Then read_byte ^= src, and those bits are flipped in the cell: it now holds src.
             wflip .to_flip, dbit+.PTR_CELL_BITS
             wflip .to_flip+w, cleanup
             ..xor h, .read_byte, src
