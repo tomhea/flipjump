@@ -5,9 +5,12 @@ drives the public assemble_run_according_to_cmd_line_args entry-point with argum
 and checks get_version's defaulting/validation logic.
 """
 
+import importlib
+import io
 import re
+from contextlib import contextmanager
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Iterator, List, Optional, Tuple
 
 import pytest
 
@@ -32,6 +35,26 @@ def _write_hello(tmp_path: Path) -> Path:
     fj_path = tmp_path / 'hello.fj'
     fj_path.write_text(HELLO_NO_STL.read_text())
     return fj_path
+
+
+@contextmanager
+def _exits_saying(capsys: pytest.CaptureFixture[str], message: str) -> Iterator[None]:
+    """the command line stops with a usage error (exit code 2) that holds `message`"""
+    capsys.readouterr()
+    with pytest.raises(SystemExit) as exit_info:
+        yield
+    assert exit_info.value.code == 2
+    assert message in capsys.readouterr().err
+
+
+HELLO_OUTPUT = 'Hello, World!'
+
+
+def _programs_stdout(monkeypatch: pytest.MonkeyPatch) -> io.StringIO:
+    """the stream that the standard io device writes the program's output to, from now on"""
+    stdout = io.StringIO()
+    monkeypatch.setattr(importlib.import_module('flipjump.interpreter.io_devices.StandardIO'), 'stdout', stdout)
+    return stdout
 
 
 def test_cli_assemble_only(tmp_path: Path) -> None:
@@ -61,14 +84,18 @@ def test_cli_fjm_version_flag(tmp_path: Path, flags: List[str], version: FJMVers
     assert Reader(out_path).version == version
 
 
-def test_cli_run_only(tmp_path: Path) -> None:
+def test_cli_run_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     fjm_path = assemble_to_path(HELLO_NO_STL.read_text(), tmp_path)
+    stdout = _programs_stdout(monkeypatch)
     assemble_run_according_to_cmd_line_args(cmd_line_args=['--run', '-s', str(fjm_path)])
+    assert stdout.getvalue() == HELLO_OUTPUT
 
 
-def test_cli_assemble_and_run(tmp_path: Path) -> None:
+def test_cli_assemble_and_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     fj_path = _write_hello(tmp_path)
+    stdout = _programs_stdout(monkeypatch)
     assemble_run_according_to_cmd_line_args(cmd_line_args=['--no-stl', '-s', str(fj_path)])
+    assert stdout.getvalue() == HELLO_OUTPUT
 
 
 from tests.unit.unit_utils import native_engine_required  # noqa: E402
@@ -94,24 +121,24 @@ def test_cli_non_silent_run_reports_run_statistics(tmp_path: Path, capsys: pytes
     assert 'ops executed' in out
 
 
-def test_cli_mutually_exclusive_asm_run(tmp_path: Path) -> None:
+def test_cli_mutually_exclusive_asm_run(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     fj_path = _write_hello(tmp_path)
-    with pytest.raises(SystemExit):
+    with _exits_saying(capsys, 'not allowed with argument'):
         assemble_run_according_to_cmd_line_args(cmd_line_args=['-a', '-r', str(fj_path)])
 
 
-def test_cli_invalid_width(tmp_path: Path) -> None:
+def test_cli_invalid_width(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     fj_path = _write_hello(tmp_path)
     out_path = tmp_path / 'out.fjm'
-    with pytest.raises(SystemExit):
+    with _exits_saying(capsys, '7 is not a memory-width'):
         assemble_run_according_to_cmd_line_args(
             cmd_line_args=['--asm', '-o', str(out_path), '--no-stl', '-w', '7', str(fj_path)]
         )
 
 
-def test_cli_missing_file(tmp_path: Path) -> None:
+def test_cli_missing_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     out_path = tmp_path / 'out.fjm'
-    with pytest.raises(SystemExit):
+    with _exits_saying(capsys, 'does_not_exist.fj does not exist'):
         assemble_run_according_to_cmd_line_args(
             cmd_line_args=['--asm', '-o', str(out_path), '--no-stl', str(tmp_path / 'does_not_exist.fj')]
         )
@@ -209,20 +236,20 @@ def test_cli_define_is_repeatable_and_may_use_an_earlier_define(tmp_path: Path) 
     assert chained == literal
 
 
-def test_cli_define_without_a_value_is_refused(tmp_path: Path) -> None:
+def test_cli_define_without_a_value_is_refused(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     # a bare -D NAME is a typo, not an empty definition
     fj_path = tmp_path / 'defines.fj'
     fj_path.write_text(DEFINE_PROG)
-    with pytest.raises(SystemExit):
+    with _exits_saying(capsys, "-D expects NAME=VALUE, got 'GREET'"):
         assemble_run_according_to_cmd_line_args(
             cmd_line_args=['--asm', '-o', str(tmp_path / 'out.fjm'), '-w', '32', '-D', 'GREET', str(fj_path)]
         )
 
 
-def test_cli_define_with_a_malformed_name_is_refused(tmp_path: Path) -> None:
+def test_cli_define_with_a_malformed_name_is_refused(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     # the name must be a (possibly dotted) identifier: else the error would point at the generated defines file
     for bad in ('2GREET', 'a..b', 'a.', 'GREET GREET'):
-        with pytest.raises(SystemExit):
+        with _exits_saying(capsys, 'a define needs a (possibly dotted) name'):
             _assemble_with(tmp_path, 'bad', DEFINE_PROG, bad + ' = 1')
 
 
@@ -273,13 +300,13 @@ def test_get_version_invalid_calls_error() -> None:
     def raise_error(message: str) -> None:
         raise SystemExit(message)
 
-    with pytest.raises(SystemExit):
+    with pytest.raises(SystemExit, match='version 99'):
         get_version(99, False, raise_error)
 
 
-def test_cli_invalid_flat_max_words_rejected(tmp_path: Path) -> None:
+def test_cli_invalid_flat_max_words_rejected(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     fjm_path = assemble_to_path(HELLO_NO_STL.read_text(), tmp_path)
-    with pytest.raises(SystemExit):
+    with _exits_saying(capsys, '0 is an invalid positive int value'):
         assemble_run_according_to_cmd_line_args(cmd_line_args=['--run', '-s', '--flat-max-words', '0', str(fjm_path)])
 
 
@@ -305,10 +332,10 @@ def test_cli_io_default_is_the_programs_io_mode() -> None:
     assert args.io is None
 
 
-def test_cli_no_output_flag_is_gone(tmp_path: Path) -> None:
+def test_cli_no_output_flag_is_gone(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     # --no_output was dropped: the standard device is built only by make_io_device()
     fjm_path = assemble_to_path(HELLO_NO_STL.read_text(), tmp_path)
-    with pytest.raises(SystemExit):
+    with _exits_saying(capsys, 'unrecognized arguments: --no_output'):
         assemble_run_according_to_cmd_line_args(cmd_line_args=['--run', '-s', '--no_output', str(fjm_path)])
 
 
@@ -377,10 +404,10 @@ def test_the_header_span_is_the_highest_segment_end(tmp_path: Path) -> None:
     assert read_fjm_header(fjm_path).span_words == expected == _SMALL_TOP + 4
 
 
-def test_cli_flat_memory_flag_parses_and_excludes_flat_max_words() -> None:
+def test_cli_flat_memory_flag_parses_and_excludes_flat_max_words(capsys: pytest.CaptureFixture[str]) -> None:
     args, _ = parse_arguments(cmd_line_args=['--run', '--flat-memory', 'x.fjm'])
     assert args.flat_memory and args.flat_max_words is None
-    with pytest.raises(SystemExit):
+    with _exits_saying(capsys, '--flat-memory'):
         parse_arguments(cmd_line_args=['--run', '--flat-memory', '--flat-max-words', '4', 'x.fjm'])
     # the control: --no-flat-memory sets no window, so --flat-max-words may come with it
     args, _ = parse_arguments(cmd_line_args=['--run', '--no-flat-memory', '--flat-max-words', '4', 'x.fjm'])
@@ -470,21 +497,23 @@ def test_cli_pin_all_but_names_the_pointed_cells_and_the_pool_pins_the_rest(tmp_
 
 
 @pytest.mark.parametrize(
-    'options',
+    'options, message',
     [
-        ['--pin-all-but', 'd0'],
-        ['--pool-options', 'pool-end=0x1000'],
-        ['--pool-tables', '--pin-all-but', 'd0:x'],
-        ['--pool-tables', '--pool-options', 'max-slot-ops'],
-        ['--pool-tables', '--pool-options', 'max-slot-ops=x'],
-        ['--pool-tables', '--pool-options', 'max_slot_ops=8'],
-        ['--pool-tables', '--pool-options', 'heat=1'],
-        ['--pool-tables', '--pool-options', ''],
+        (['--pin-all-but', 'd0'], '--pin-all-but needs --pool-tables.'),
+        (['--pool-options', 'pool-end=0x1000'], '--pool-options needs --pool-tables.'),
+        (['--pool-tables', '--pin-all-but', 'd0:x'], "--pin-all-but expects LABEL or LABEL:OPS"),
+        (['--pool-tables', '--pool-options', 'max-slot-ops'], "pin-incomplete-groups), got 'max-slot-ops'"),
+        (['--pool-tables', '--pool-options', 'max-slot-ops=x'], "pin-incomplete-groups), got 'max-slot-ops=x'"),
+        (['--pool-tables', '--pool-options', 'max_slot_ops=8'], "pin-incomplete-groups), got 'max_slot_ops=8'"),
+        (['--pool-tables', '--pool-options', 'heat=1'], "pin-incomplete-groups), got 'heat=1'"),
+        (['--pool-tables', '--pool-options', ''], "pin-incomplete-groups), got ''"),
     ],
 )
-def test_cli_pin_all_but_refuses_a_bad_use(tmp_path: Path, options: List[str]) -> None:
+def test_cli_pin_all_but_refuses_a_bad_use(
+    tmp_path: Path, options: List[str], message: str, capsys: pytest.CaptureFixture[str]
+) -> None:
     # a pool flag without --pool-tables, an OPS that is no positive number, or a pool option that is not NAME=NUMBER
-    with pytest.raises(SystemExit):
+    with _exits_saying(capsys, message):
         _cli_assemble(tmp_path, 'bad', [PROGRAMS_DIR / 'concept_checks' / 'hex_ptr.fj'], *options)
 
 

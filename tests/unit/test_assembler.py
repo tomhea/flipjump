@@ -7,10 +7,12 @@ so the first user op always lands at word-index 4 (flip-word) / 5 (jump-word).
 """
 
 from pathlib import Path
+from typing import List, Tuple
 
 import pytest
 
 from flipjump import assemble
+from flipjump.fjm.fjm_reader import Reader
 from flipjump.utils.exceptions import (
     FlipJumpException,
     FlipJumpAssemblerException,
@@ -22,6 +24,15 @@ from tests.unit.unit_utils import MINIMAL_STARTUP, assemble_to_path, compile_and
 # the word-indices of the first user op (right after the 2-op MINIMAL_STARTUP).
 FIRST_OP_FLIP_WORD = 4
 FIRST_OP_JUMP_WORD = 5
+OP = 2 * 64  # an op's size in bits, at the default memory width
+FIRST_OP = 2 * OP  # the first user op's address
+
+
+def _user_ops(reader: Reader) -> List[Tuple[int, int]]:
+    """the (flip word, jump word) of every op after MINIMAL_STARTUP's two"""
+    memory = reader.get_memory()
+    return [(memory[i], memory[i + 1]) for i in range(FIRST_OP_FLIP_WORD, max(memory) + 1, 2)]
+
 
 # --- language rules: each program should assemble into a valid .fjm ---
 
@@ -36,15 +47,18 @@ def test_flip_jump_op(tmp_path: Path) -> None:
 
 
 def test_jump_only_op(tmp_path: Path) -> None:
-    compile_and_get_reader(_program('loop:\n;loop\n'), tmp_path)
+    reader = compile_and_get_reader(_program('loop:\n;loop\n'), tmp_path)
+    assert _user_ops(reader) == [(0, FIRST_OP)]
 
 
 def test_flip_only_op(tmp_path: Path) -> None:
-    compile_and_get_reader(_program('here:\n8;\nloop:\n;loop\n'), tmp_path)
+    reader = compile_and_get_reader(_program('here:\n8;\nloop:\n;loop\n'), tmp_path)
+    assert _user_ops(reader) == [(8, FIRST_OP + OP), (0, FIRST_OP + OP)]
 
 
 def test_forward_and_backward_label_reference(tmp_path: Path) -> None:
-    compile_and_get_reader(_program(';forward\nback:\n;back\nforward:\n;back\n'), tmp_path)
+    reader = compile_and_get_reader(_program(';forward\nback:\n;back\nforward:\n;back\n'), tmp_path)
+    assert _user_ops(reader) == [(0, FIRST_OP + 2 * OP), (0, FIRST_OP + OP), (0, FIRST_OP + OP)]
 
 
 def test_constant_definition_and_use(tmp_path: Path) -> None:
@@ -54,22 +68,28 @@ def test_constant_definition_and_use(tmp_path: Path) -> None:
 
 
 def test_expression_in_address(tmp_path: Path) -> None:
-    compile_and_get_reader(_program('here:\n;(here + 2*w)\nl:\n;l\n'), tmp_path)
+    reader = compile_and_get_reader(_program('here:\n;(here + 2*w)\nl:\n;l\n'), tmp_path)
+    assert _user_ops(reader) == [(0, FIRST_OP + OP), (0, FIRST_OP + OP)]
 
 
 def test_rep_macro_call(tmp_path: Path) -> None:
     source = MINIMAL_STARTUP + '\ndef m a < IO {\n a+IO;\n}\nstartup\nrep(4, i) m i\nl:\n;l\n'
-    compile_and_get_reader(source, tmp_path)
+    reader = compile_and_get_reader(source, tmp_path)
+    # IO is the second startup op, at address OP: op i flips IO + i and goes on to the next op
+    flips = [(OP + i, FIRST_OP + (i + 1) * OP) for i in range(4)]
+    assert _user_ops(reader) == flips + [(0, FIRST_OP + 4 * OP)]
 
 
 def test_macro_definition_and_call(tmp_path: Path) -> None:
     source = MINIMAL_STARTUP + '\ndef m a {\n a;a\n}\nstartup\nm 8\nl:\n;l\n'
-    compile_and_get_reader(source, tmp_path)
+    reader = compile_and_get_reader(source, tmp_path)
+    assert _user_ops(reader) == [(8, 8), (0, FIRST_OP + OP)]
 
 
 def test_nested_macro_call(tmp_path: Path) -> None:
     source = MINIMAL_STARTUP + '\ndef inner a {\n a;a\n}\ndef outer b {\n inner b\n}\nstartup\nouter 8\nl:\n;l\n'
-    compile_and_get_reader(source, tmp_path)
+    reader = compile_and_get_reader(source, tmp_path)
+    assert _user_ops(reader) == [(8, 8), (0, FIRST_OP + OP)]
 
 
 def test_wflip_op(tmp_path: Path) -> None:
@@ -79,19 +99,29 @@ def test_wflip_op(tmp_path: Path) -> None:
 
 
 def test_wflip_zero_value(tmp_path: Path) -> None:
-    compile_and_get_reader(_program('wflip 0x100, 0, l\nl:\n;l\n'), tmp_path)
+    reader = compile_and_get_reader(_program('wflip 0x100, 0, l\nl:\n;l\n'), tmp_path)
+    # nothing to flip: one op that only jumps on
+    assert _user_ops(reader) == [(0, FIRST_OP + OP), (0, FIRST_OP + OP)]
 
 
 def test_pad_directive(tmp_path: Path) -> None:
-    compile_and_get_reader(_program('pad 4\nl:\n;l\n'), tmp_path)
+    reader = compile_and_get_reader(_program('pad 4\nl:\n;l\n'), tmp_path)
+    # two ops came before it: two zero ops pad to the 4-op boundary
+    assert _user_ops(reader) == [(0, 0), (0, 0), (0, FIRST_OP + 2 * OP)]
 
 
 def test_reserve_directive(tmp_path: Path) -> None:
-    compile_and_get_reader(_program('reserve 2*w\nl:\n;l\n'), tmp_path)
+    reader = compile_and_get_reader(_program('reserve 2*w\nl:\n;l\n'), tmp_path)
+    # one op of zeros, kept out of the stored data
+    assert _user_ops(reader) == [(0, 0), (0, FIRST_OP + OP)]
+    assert [(s.segment_start, s.segment_length) for s in reader.memory_segments] == [(0, 6), (6, 2)]
 
 
 def test_segment_directive(tmp_path: Path) -> None:
-    compile_and_get_reader(_program('segment 0x400\nl:\n;l\n'), tmp_path)
+    reader = compile_and_get_reader(_program('segment 0x400\nl:\n;l\n'), tmp_path)
+    # the op is alone in a segment at bit 0x400 (word 16); nothing lies between the startup and it
+    memory = reader.get_memory()
+    assert sorted(memory) == [0, 1, 2, 3, 16, 17] and (memory[16], memory[17]) == (0, 0x400)
 
 
 def test_namespace(tmp_path: Path) -> None:
