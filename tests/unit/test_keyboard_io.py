@@ -11,6 +11,8 @@ import re
 from pathlib import Path
 from typing import List, Set, Tuple
 
+import pytest
+
 from flipjump.interpreter.io_devices.KeyboardIO import (
     KeyEvent,
     KeyboardIO,
@@ -32,6 +34,7 @@ from flipjump.interpreter.io_devices.pygame_window import (
     KEYCODE_UP,
     KEYCODES,
 )
+from flipjump.utils.exceptions import IODeviceException
 
 
 def read_byte(device: KeyboardIO) -> int:
@@ -57,6 +60,44 @@ class TestScriptedKeyEventSource:
     def test_accepts_numeric_down_up(self) -> None:
         source = ScriptedKeyEventSource.from_text('3, 1, 10\n4, 0, 11\n')
         assert source.events == [KeyEvent(3, True, 10), KeyEvent(4, False, 11)]
+
+    def test_accepts_any_case_any_spaces_and_the_two_ends_of_a_byte(self) -> None:
+        source = ScriptedKeyEventSource.from_text('  0x10 ,DOWN,0\n17,Up,  0xFF  \n')
+        assert source.events == [KeyEvent(16, True, 0), KeyEvent(17, False, 0xFF)]
+
+    def test_events_are_ordered_by_their_tic_and_a_tic_keeps_its_lines_order(self) -> None:
+        source = ScriptedKeyEventSource.from_text('7, down, 3\n2, down, 1\n7, up, 3\n2, up, 2\n')
+        assert source.events == [
+            KeyEvent(2, True, 1),
+            KeyEvent(2, False, 2),
+            KeyEvent(7, True, 3),
+            KeyEvent(7, False, 3),
+        ]
+
+    def test_reads_an_events_file(self, tmp_path: Path) -> None:
+        events_file = tmp_path / 'keys.txt'
+        events_file.write_text('# the h key\n0, down, 72\n\n2, up, 72\n')
+        assert ScriptedKeyEventSource.from_file(events_file).events == [KeyEvent(0, True, 72), KeyEvent(2, False, 72)]
+
+    @pytest.mark.parametrize(
+        'line, message',
+        [
+            ('5, down', "bad scripted-keyboard line 3: '5, down'"),
+            ('5, down, 72, 1', "bad scripted-keyboard line 3: '5, down, 72, 1'"),
+            ('5 down 72', "bad scripted-keyboard line 3: '5 down 72'"),
+            ('5, press, 72', "bad down/up value on scripted-keyboard line 3: 'press'"),
+            ('5, 2, 72', "bad down/up value on scripted-keyboard line 3: '2'"),
+            ('five, down, 72', "bad number on scripted-keyboard line 3: 'five, down, 72'"),
+            ('5, down, h', "bad number on scripted-keyboard line 3: '5, down, h'"),
+            ('5, down, 7.5', "bad number on scripted-keyboard line 3: '5, down, 7.5'"),
+            ('5, down, 256', "keycode on scripted-keyboard line 3 is not a byte: '256'"),
+            ('5, down, -1', "keycode on scripted-keyboard line 3 is not a byte: '-1'"),
+        ],
+    )
+    def test_a_bad_line_is_refused_with_its_line_number(self, line: str, message: str) -> None:
+        # the comment line counts: the number is the line's place in the text
+        with pytest.raises(IODeviceException, match=re.escape(message)):
+            ScriptedKeyEventSource.from_text(f'# keys\n0, down, 72\n{line}\n9, up, 72\n')
 
 
 class TestKeyboard:
