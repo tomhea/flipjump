@@ -93,7 +93,8 @@ class OffsetGuard:
     program, so it must be the same number as in the plain program (validate_number).
     `$` counts as a label at the next op, and an op that falls through (`a;`) reaches the next op.
 
-    Not checked - a program that depends on these is not kept the same:
+    By design, these are not checked (the README lists them too). A program that depends on one of them may run
+    differently with the pool:
     - an address used as a number: what an operand computes from an address beyond its sums (`2 * L`, `(L >> 6) & 15`,
       `a ^ b`). The stl stores pointers and retargets jumps this way, and those stay right: every use of the address
       is of the pooled one.

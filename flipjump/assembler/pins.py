@@ -101,7 +101,8 @@ def unpin(stream: OpStream, labels: Dict[str, int], pinned: Dict[int, int], pool
       unarmed, holding its base too. With pin_all_but, an `a;b` op may jump through it as well: pin_all_but names
       the cells that are jumped through at rest, so such a jump comes after an arm (as `stl.fret` after `stl.fcall`).
 
-    Not checked - a program that depends on these is not kept the same:
+    By design, these are not checked (the README lists them too). A program that depends on one of them may run
+    differently with the pool:
     - which wflips arm a word and which disarm it: `wflip word, table, word's op` is taken as an arm, as the stl's
       dispatches are. A program that arms a word without jumping, and then jumps with the wflip that disarms it,
       must name the word's cell in pin_all_but.
