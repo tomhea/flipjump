@@ -4,7 +4,7 @@
 ns hex {
     // Space Complexity: 6500   (6464+@)
     //                   It is 50/100KB (for w=32/64 bits)
-    //                   It is 5KB in --version 3 (for both w=32/64 bits)
+    //                   It is 5KB in --fjm-version 3 (for both w=32/64 bits)
     // This macro initializes all truth tables for the hex-macros.
     // Use this macro exactly once, and don't use it alongside any other hex.*.init macros, as it will declare those twice.
     // @output-param ret: The return address. Jumps to it after finishing going through a table.

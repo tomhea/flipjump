@@ -5,13 +5,12 @@ assemble and/or run flows according to the chosen --asm / --run options.
 """
 
 import argparse
-import copy
 import lzma
 import os
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Dict, FrozenSet, Tuple, List, Callable, Optional
+from typing import Dict, Tuple, List, Callable, Optional
 
 from flipjump import flipjump_quickstart
 from flipjump.assembler import assembler
@@ -46,23 +45,6 @@ from flipjump.utils.exceptions import FlipJumpFlatMemoryException, FlipJumpReadF
 from flipjump.utils.functions import bad_define_message, get_file_tuples, get_temp_directory_suffix
 
 ErrorFunc = Callable[[str], None]
-
-# option spellings that parse but are not listed in the help: the underscore spellings of the hyphenated options,
-# and --version, which names the fjm version (-v / --fjm-version), not the tool's (-V)
-HIDDEN_ALIASES: FrozenSet[str] = frozenset(
-    {'--breakpoint_contains', '--lzma_preset', '--max_recursion_depth', '--no_stl', '--flipjump_version', '--version'}
-)
-
-
-class HelpFormatter(argparse.HelpFormatter):
-    """An argparse help formatter that hides the HIDDEN_ALIASES spellings."""
-
-    def _format_action_invocation(self, action: argparse.Action) -> str:
-        if not HIDDEN_ALIASES.intersection(action.option_strings):
-            return super()._format_action_invocation(action)
-        shown = copy.copy(action)
-        shown.option_strings = [option for option in action.option_strings if option not in HIDDEN_ALIASES]
-        return super()._format_action_invocation(shown)
 
 
 def verify_file_exists(error_func: ErrorFunc, path: Path) -> None:
@@ -416,7 +398,6 @@ def add_run_only_arguments(parser: argparse.ArgumentParser) -> None:
     run_arguments.add_argument(
         '-B',
         '--breakpoint-contains',
-        '--breakpoint_contains',
         metavar='NAME',
         default=[],
         nargs="+",
@@ -516,7 +497,6 @@ def add_assemble_only_arguments(parser: argparse.ArgumentParser) -> None:
     asm_arguments.add_argument(
         '-v',
         '--fjm-version',
-        '--version',
         metavar='VERSION',
         type=int,
         default=None,  # default enforced in get_version()
@@ -536,7 +516,6 @@ def add_assemble_only_arguments(parser: argparse.ArgumentParser) -> None:
 
     asm_arguments.add_argument(
         '--lzma-preset',
-        '--lzma_preset',
         type=int,
         default=lzma.PRESET_DEFAULT,
         choices=list(range(10)),
@@ -550,14 +529,11 @@ def add_assemble_only_arguments(parser: argparse.ArgumentParser) -> None:
     asm_arguments.add_argument('--werror', help="treat all assemble warnings as errors", action='store_true')
     asm_arguments.add_argument(
         '--max-recursion-depth',
-        '--max_recursion_depth',
         type=int,
         default=DEFAULT_MAX_MACRO_RECURSION_DEPTH,
         help='The compiler supports macros that recursively uses other macros, ' 'up to the this specified depth',
     )
-    asm_arguments.add_argument(
-        '--no-stl', '--no_stl', help="don't assemble/link the standard library files", action='store_true'
-    )
+    asm_arguments.add_argument('--no-stl', help="don't assemble/link the standard library files", action='store_true')
 
     asm_arguments.add_argument(
         '-D',
@@ -589,7 +565,6 @@ def add_universal_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         '-V',
         '--flipjump-version',
-        '--flipjump_version',
         action='version',
         version=f'flipjump {FLIPJUMP_VERSION}',
         help="show the installed flipjump version and exit",
@@ -636,7 +611,6 @@ def get_argument_parser() -> argparse.ArgumentParser:
     @return: the argument parser
     """
     return argparse.ArgumentParser(
-        formatter_class=HelpFormatter,
         description='Assemble and Run FlipJump programs.',
         usage='fj [--asm | --run] [arguments] files [files ...]\n'
         'example usage:\n'
