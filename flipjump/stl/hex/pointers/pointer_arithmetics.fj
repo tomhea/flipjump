@@ -84,6 +84,8 @@ ns hex {
         //  Time Complexity: sw(7@+23) + w(0.5@)
         // Space Complexity: sw(5.5@+137) + w(0.875@+9.25)
         //   dst[:w/4] = ptr + index*2w    (index*2w fits sw hexes)
+        // ptr_index_narrow and ptr_index_wide give the same dst; there are two only for speed.
+        //   This one is the faster for a short index (sw <= w/8).
         // @requires hex.add.init (or hex.init)
         def ptr_index_narrow n, sw, dst, ptr, index @ scaled, end {
             ..zero sw, scaled
@@ -99,6 +101,8 @@ ns hex {
         //  Time Complexity: sw(3@+9) + w(@+3.5)
         // Space Complexity: sw(3@+84) + w(@+16.5)
         //   dst[:w/4] = ptr + index*2w    (index*2w fits sw hexes)
+        // ptr_index_narrow and ptr_index_wide give the same dst; there are two only for speed.
+        //   This one is the faster for a long index (sw > w/8).
         // @requires hex.add.init (or hex.init)
         def ptr_index_wide n, sw, dst, ptr, index {
             ..zero w/4-n, dst+n*dw
