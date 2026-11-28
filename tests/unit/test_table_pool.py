@@ -333,17 +333,49 @@ def test_a_moved_table_holds_the_ops_its_declaration_counts(tmp_path: Path, monk
         expand_labels(_declared(), tmp_path, BlockPool(W, POOL_BASE))
 
 
-@pytest.mark.parametrize('case', sorted(DECLARED_ERRORS))
-def test_a_declared_table_that_breaks_a_rule_is_refused_with_a_pool_on(tmp_path: Path, case: str) -> None:
-    part, text, message = DECLARED_ERRORS[case]
+def _refused_with_a_pool_on_only(tmp_path: Path, source: str, message: str) -> None:
     fj_path = tmp_path / 'p.fj'
-    fj_path.write_text(_declared(**{part: text}))
+    fj_path.write_text(source)
     with pytest.raises(FlipJumpPreprocessorException, match=re.escape(message)):
         assemble(
             [fj_path], tmp_path / 'pooled.fjm', memory_width=W, show_progress=False, table_pool=BlockPool(W, POOL_BASE)
         )
     # with the pool off nothing is checked and nothing changes
     assemble([fj_path], tmp_path / 'plain.fjm', memory_width=W, show_progress=False)
+
+
+@pytest.mark.parametrize('case', sorted(DECLARED_ERRORS))
+def test_a_declared_table_that_breaks_a_rule_is_refused_with_a_pool_on(tmp_path: Path, case: str) -> None:
+    part, text, message = DECLARED_ERRORS[case]
+    _refused_with_a_pool_on_only(tmp_path, _declared(**{part: text}), message)
+
+
+# {case: (the parts it changes, the error it is refused with when a pool is on)}
+DECLARED_ERRORS_IN_TWO_PARTS = {
+    'no start label': (
+        {
+            '{CALL}': '  switch:\n    go.__relocatable__.table',
+            '{TABLE}': 'ns go {\n    ns __relocatable__ {\n        def table {\n'
+            + '    ;0\n' * 4
+            + '        }\n    }\n}\n',
+        },
+        'needs its start label as its first argument',
+    ),
+    'no op': (
+        {'{CALL}': '    go.__relocatable__.table switch', '{TABLE}': relocatable('go', 'switch', 'switch', '')},
+        'holds no op',
+    ),
+    'mixed labels': (
+        {'{TABLE}': relocatable('go', 'switch, end', 'switch', '    ;end\n' * 3 + '    ;end+switch-switch\n')},
+        'mixes its own labels with others',
+    ),
+}
+
+
+@pytest.mark.parametrize('case', sorted(DECLARED_ERRORS_IN_TWO_PARTS))
+def test_a_declared_table_with_no_start_label_no_op_or_mixed_labels_is_refused(tmp_path: Path, case: str) -> None:
+    changes, message = DECLARED_ERRORS_IN_TWO_PARTS[case]
+    _refused_with_a_pool_on_only(tmp_path, _declared(**changes), message)
 
 
 # --- resolve_pinned ---
