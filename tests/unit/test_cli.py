@@ -777,7 +777,7 @@ def test_cli_stats_lists_the_macros_that_take_the_most_code(
     printed = _fj(capsys, *arguments, '--stats')
     assert 'The most used macros are:' in printed
     # each `output` call is 8 of the program's ops: the ops that run, and the IO op that the startup jumps over
-    shares = re.findall(r'(?m)^  f1:l\d+:output\(1\):  [\d,]+ ops \((\d+\.\d\d)%\)$', printed)
+    shares = re.findall(r'(?m)^  f1:l\d+:output\(1\):  8 ops \((\d+\.\d\d)%\)$', printed)
     assert shares == [f'{8 / (HELLO_OPS + 1):.2%}'[:-1]] * len(HELLO_OUTPUT)
 
     assert 'The most used macros are:' not in _fj(capsys, *arguments)

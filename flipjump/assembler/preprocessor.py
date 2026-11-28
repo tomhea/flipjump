@@ -176,7 +176,9 @@ class PreprocessorData:
             self.mover.place_tables()
         self.insert_macro_start_labels_if_their_address_not_used()
         if show_statistics:
-            show_macro_usage_pie_graph(dict(self.macro_code_size), self.curr_address)
+            op_size = 2 * self.memory_width  # the sizes are counted in bits, and shown in ops
+            ops = {macro: size // op_size for macro, size in self.macro_code_size.items()}
+            show_macro_usage_pie_graph(ops, self.curr_address // op_size)
 
     def prepare_macro_call(self, calling_op: Union[MacroCall, RepCall]) -> PreprocessorData._PrepareMacroCall:
         return PreprocessorData._PrepareMacroCall(self.curr_tree, calling_op, self.macros, self.max_recursion_depth)
