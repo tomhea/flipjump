@@ -24,6 +24,7 @@ FORMAT_RGB = 24
 PALETTE_SLOTS = 256
 MAX_WIDTH = 65_534  # C = 16 needs w < 2^16 - 1
 MAX_HEIGHT = 65_531  # R = 16 needs h < 2^16 - 4
+MAX_PIXELS = 1 << 25  # w * h. An 8K screen (7,680 x 4,320) fits; a wrong size can't take gigabytes of memory
 FIELD_WIDTHS = (4, 8, 12, 16)
 
 
@@ -312,6 +313,8 @@ class InMemoryScreen(IODevice):
             raise self._scr_exception(f'w = {width:,}: must be 1..{MAX_WIDTH:,}')
         if not 1 <= height <= MAX_HEIGHT:
             raise self._scr_exception(f'h = {height:,}: must be 1..{MAX_HEIGHT:,}')
+        if width * height > MAX_PIXELS:
+            raise self._scr_exception(f'w * h = {width * height:,} pixels: must be at most {MAX_PIXELS:,}')
         if not 1 <= bpp <= 16 and bpp != FORMAT_RGB:
             raise self._scr_exception(f'format = {bpp}: must be 1-16 or 24')
         self._init_screen(width, height, bpp)

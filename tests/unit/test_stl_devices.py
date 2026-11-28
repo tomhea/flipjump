@@ -191,6 +191,7 @@ OUT_OF_RANGE = [
     ('screen.init_screen 65535, 1, 8', 'init_screen__width_must_be_1_to_65534'),
     ('screen.init_screen 1, 0, 8', 'init_screen__height_must_be_1_to_65531'),
     ('screen.init_screen 1, 65532, 8', 'init_screen__height_must_be_1_to_65531'),
+    ('screen.init_screen 4097, 8192, 8', 'init_screen__width_times_height_must_be_at_most_2_pow_25'),
     ('screen.init_screen 1, 1, 0', 'init_screen__format_must_be_1_to_16_or_24'),
     ('screen.init_screen 1, 1, 17', 'init_screen__format_must_be_1_to_16_or_24'),
     ('screen.define_palette 8, 256, 0, 0, 0', 'define_palette__slot_must_be_0_to_255'),
@@ -218,7 +219,9 @@ def test_the_range_edges_assemble(tmp_path: Path) -> None:
     """the negative control: every guard's in-range edge assembles, and outputs its command."""
     program = '''
 stl.startup
-screen.init_screen 65534, 65531, 24
+screen.init_screen 65534, 1, 24
+screen.init_screen 1, 65531, 24
+screen.init_screen 4096, 8192, 24
 screen.init_screen 1, 1, 16
 screen.define_palette 4, 255, 15, 15, 0
 screen.select_palette 255
@@ -228,7 +231,9 @@ screen.set_window_icon_header 255, 255
 stl.loop
 '''
     expected = (
-        ss.init_screen(65534, 65531, 24)
+        ss.init_screen(65534, 1, 24)
+        + ss.init_screen(1, 65531, 24)
+        + ss.init_screen(4096, 8192, 24)
         + ss.init_screen(1, 1, 16)
         + ss.define_palette(255, 15, [(0, 0, 0)], 4)
         + ss.select_palette(255)

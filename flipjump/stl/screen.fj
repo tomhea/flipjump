@@ -16,10 +16,11 @@ ns screen {
     //   init_screen: [0x01] [width:16] [height:16] [format:8]. The screen shows black at once; every palette slot
     //   holds the format's default, and slot 0 is selected.
     // width (1..65534), height (1..65531) and format (the bits per colour: 1-16 for indexed colours, 24 for RGB)
-    //   are constants.
+    //   are constants. The screen has at most 2^25 pixels (width * height).
     def init_screen width, height, format {
         rep(width < 1 || width > 65534, i) .init_screen__width_must_be_1_to_65534
         rep(height < 1 || height > 65531, i) .init_screen__height_must_be_1_to_65531
+        rep(width * height > (1<<25), i) .init_screen__width_times_height_must_be_at_most_2_pow_25
         rep((format < 1 || format > 16) && format != 24, i) .init_screen__format_must_be_1_to_16_or_24
         stl.output_char 0x01
         .output_bits 16, width
