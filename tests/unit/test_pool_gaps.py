@@ -13,7 +13,7 @@ import pytest
 
 from flipjump import assemble, assemble_run_according_to_cmd_line_args, flipjump_cli, flipjump_quickstart
 from flipjump.fjm.fjm_reader import read_fjm_header
-from flipjump.interpreter.flat_memory import FLAT_MEMORY_AUTO_MAX_WORDS
+from flipjump.interpreter.fjm_run import FLAT_MEMORY_AUTO_MAX_WORDS
 from flipjump.assembler.inner_classes import pins
 from flipjump.assembler.inner_classes import op_stream
 from flipjump.assembler.fj_parser import parse_macro_tree

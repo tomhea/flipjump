@@ -30,7 +30,7 @@ from flipjump.fjm.fjm_consts import (
 )
 from flipjump.fjm.fjm_reader import Reader, read_fjm_header
 from flipjump.fjm.fjm_writer import Writer
-from flipjump.interpreter import fjm_run, flat_memory
+from flipjump.interpreter import fjm_run
 from flipjump.interpreter.io_devices.StandardIO import StandardIO
 from flipjump.utils.exceptions import FlipJumpReadFjmException, FlipJumpWriteFjmException
 from flipjump.utils.progress import ProgressBar
@@ -186,7 +186,7 @@ def test_the_compiled_io_mode_picks_the_device_and_io_overrides_it(
         assert modes == [expected], (io_mode, extra)
 
 
-_BIG_TOP = flat_memory.FLAT_MEMORY_AUTO_MAX_WORDS
+_BIG_TOP = fjm_run.FLAT_MEMORY_AUTO_MAX_WORDS
 
 
 def _run_and_spy(

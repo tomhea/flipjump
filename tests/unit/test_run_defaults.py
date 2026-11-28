@@ -1,5 +1,5 @@
 """
-unit-tests for the program's own run defaults in the python API (flipjump/interpreter/flat_memory.py, used by
+unit-tests for the program's own run defaults in the python API (fjm_run.flat_window, used by
 flipjump_quickstart.run / debug and by the `fj` command line alike): the io device and the flat-memory window
 the .fjm's header asks for, the assemble_and_* helpers compiling them in, and the package's exports.
 """
@@ -15,7 +15,7 @@ from flipjump.fjm.fjm_consts import IO_MODE_NAMES, IO_MODE_PC, RUN_FLAG_FLAT_MEM
 from flipjump.fjm.fjm_reader import read_fjm_header
 from flipjump.interpreter.io_devices.cli_devices import IO_MODES
 from flipjump.interpreter.io_devices.StandardIO import StandardIO
-from flipjump.interpreter.flat_memory import FLAT_MEMORY_AUTO_MAX_WORDS
+from flipjump.interpreter.fjm_run import FLAT_MEMORY_AUTO_MAX_WORDS
 from flipjump.utils.exceptions import FlipJumpFlatMemoryException
 from tests.unit.unit_utils import (
     MINIMAL_STARTUP,
