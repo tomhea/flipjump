@@ -99,7 +99,7 @@ def builtin_palette(builtin_id: int, bits: int) -> Tuple[RGB, ...]:
         red_bits, green_bits, blue_bits = rgb_cube_split(bits)
         colours = tuple(
             (
-                scale_level(value >> (green_bits + blue_bits), red_bits),
+                scale_level((value >> (green_bits + blue_bits)) & ((1 << red_bits) - 1), red_bits),
                 scale_level((value >> blue_bits) & ((1 << green_bits) - 1), green_bits),
                 scale_level(value & ((1 << blue_bits) - 1), blue_bits),
             )
@@ -119,7 +119,7 @@ def default_palette(screen_format: int) -> Tuple[RGB, ...]:
 
 def rgb_of(value: int) -> RGB:
     """a format-24 colour value (R in the low byte) as an RGB tuple."""
-    return value & 0xFF, (value >> 8) & 0xFF, value >> 16
+    return value & 0xFF, (value >> 8) & 0xFF, (value >> 16) & 0xFF
 
 
 def to_rgb(values: Union[List[int], Tuple[int, ...]], palette: List[RGB]) -> List[RGB]:

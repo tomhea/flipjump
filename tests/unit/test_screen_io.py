@@ -22,6 +22,7 @@ from flipjump.interpreter.io_devices.ScreenIO import (
     builtin_palette,
     default_palette,
     rgb_cube_split,
+    rgb_of,
 )
 from flipjump.utils.exceptions import IODeviceException
 from tests.unit import screen_stream as ss
@@ -273,6 +274,11 @@ def test_draw_raw_in_format_24_is_r_g_b_bytes() -> None:
     assert device.palette == []
 
 
+def test_rgb_of_takes_one_byte_for_each_channel() -> None:
+    assert rgb_of(0x563412) == (0x12, 0x34, 0x56)
+    assert rgb_of(0x7563412) == (0x12, 0x34, 0x56)  # bits above the 24 are not part of blue
+
+
 def test_draw_raw_is_row_major() -> None:
     device = screen_after(ss.init_screen(3, 2, 8) + ss.draw_raw([1, 2, 3, 4, 5, 6], 8) + ss.PRESENT)
     assert device.pixel_indices == [1, 2, 3, 4, 5, 6]
@@ -287,7 +293,7 @@ def test_the_icon_packs_its_colours_like_draw_raw(bits: int) -> None:
     width, height, rgb = device.window_icon
     assert (width, height) == (3, 2)
     if bits == 24:
-        assert rgb == [(c & 0xFF, (c >> 8) & 0xFF, c >> 16) for c in colours]
+        assert rgb == [(c & 0xFF, (c >> 8) & 0xFF, (c >> 16) & 0xFF) for c in colours]
     else:
         assert rgb == [default_palette(bits)[c] for c in colours]
 
