@@ -186,7 +186,8 @@ def test_resolve_macros_keeps_the_tree_unless_told_to_consume_it(tmp_path: Path)
 
     assert [ref_key(ref) for ref in first.refs] == [ref_key(ref) for ref in second.refs]
     main_ops = macros[INITIAL_MACRO_NAME].ops
-    assert main_ops[0] is None and main_ops[-1] is not None  # consumed as it was expanded
+    # consumed as it was expanded: each op is freed when the next one starts to expand, so only the last one is left
+    assert all(op is None for op in main_ops[:-1]) and main_ops[-1] is not None
 
 
 def test_sly_keeps_one_position_not_one_per_reduction(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

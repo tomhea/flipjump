@@ -497,9 +497,9 @@ class TopLevelTracker:
 
     Right before each top-level op is expanded, it does two things:
       - It reports the progress: this op's index, out of all the top-level ops.
-      - If `release` is set, it frees the ops that were already expanded, by setting them to None in the list. So a
-        big program's macro tree is freed while it expands, and not only at the end. It keeps the last expanded op
-        that is not a label, and everything after it.
+      - If `release` is set, it frees the op before it (the one that was just expanded), by setting it to None in
+        the list. So a big program's macro tree is freed while it expands, and not only at the end. An expanded op
+        is not read again: a `pad` reads only the ops after it (relocatable_call).
     """
 
     def __init__(self, ops: List[Op], release: bool, on_progress: Optional[Callable[[float], None]]):
@@ -511,21 +511,13 @@ class TopLevelTracker:
         self.ops = ops
         self.release = release
         self.on_progress = on_progress
-        self.released_up_to = 0  # ops[:released_up_to] are None
-        self.last_non_label = 0
 
-    def about_to_expand(self, op_index: int, op: Op) -> None:
-        """Called right before `op`, the top-level op at `op_index`, is expanded."""
+    def about_to_expand(self, op_index: int) -> None:
+        """Called right before the top-level op at `op_index` is expanded: for every top-level op, in order."""
         if self.on_progress is not None:
             self.on_progress(op_index / len(self.ops))
-        if not self.release:
-            return
-        if self.last_non_label > self.released_up_to:
-            for index in range(self.released_up_to, self.last_non_label):
-                self.ops[index] = None  # type: ignore[call-overload]
-            self.released_up_to = self.last_non_label
-        if not isinstance(op, Label):
-            self.last_non_label = op_index
+        if self.release and op_index > 0:
+            self.ops[op_index - 1] = None  # type: ignore[call-overload]
 
 
 def _sub_path(labels_prefix: str, part: str) -> str:
@@ -645,7 +637,7 @@ def resolve_macro_aux(
 
     for op_index, op in enumerate(ops):
         if top_level is not None:
-            top_level.about_to_expand(op_index, op)
+            top_level.about_to_expand(op_index)
 
         if isinstance(op, Label):
             preprocessor_data.insert_label(op.eval_name(params_dict), op.code_position)
