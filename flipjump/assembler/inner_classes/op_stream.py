@@ -25,8 +25,8 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, Iterator, List, Optional,
 from flipjump.assembler.inner_classes.expr import Expr
 from flipjump.assembler.inner_classes.ops import CodePosition, FlipJump, NewSegment, Padding, ReserveBits, WordFlip
 
-if TYPE_CHECKING:
-    from flipjump.assembler.inner_classes.offset_guard import OffsetGuard  # for types only: it imports us
+if TYPE_CHECKING:  # only for type hints: offset_guard.py imports this module, so a real import would be circular
+    from flipjump.assembler.inner_classes.offset_guard import OffsetGuard
 
 # op kinds. Slots per kind:
 FJ = 0  # flip, jump - both literal
