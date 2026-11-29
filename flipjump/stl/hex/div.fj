@@ -1,6 +1,6 @@
 ns hex {
-    //  Time Complexity: n^2(2@+8) + n*nb(30@+100)   so if nb==n:  n^2(32@+108)
-    // Space Complexity: n(4@+81)  + nb(15@+245)    so if nb==n:  n(19@+326)
+    //  Time Complexity: n*nb(30@+100) + n^2(2@+8)   so if nb==n:  n^2(32@+108)
+    // Space Complexity: nb(15@+245) + n(4@+81)     so if nb==n:  n(19@+326)
     //   if b==0: goto div0
     //   q = a/b  (unsigned division)
     //   r = a%b  (unsigned modulo)
@@ -70,8 +70,8 @@ ns hex {
       end:
     }
 
-    //  Time Complexity: n^2(2@+8) + n*nb(30@+100)   so if nb==n:  n^2(32@+108)
-    // Space Complexity: n(11.5@+158)  + nb(26.5@+419)    so if nb==n:  n(38@+577)
+    //  Time Complexity: n*nb(30@+100) + n^2(2@+8)   so if nb==n:  n^2(32@+108)
+    // Space Complexity: nb(26.5@+419) + n(11.5@+158)     so if nb==n:  n(38@+577)
     //   if b==0: goto div0
     //   q = a/b  (signed division)
     //   r = a%b  (signed modulo - signed according to rem_opt:)
@@ -83,7 +83,7 @@ ns hex {
     // @NOTE: a,b are SIGNED numbers. If you want a division with unsigned ints, use the div macro.
     //
     // q,a are hex[:n], while r,b are hex[:nb]. div0 is the bit-address this function will jump to in-case b is zero.
-    // q,r must not alias a,b; a must not alias b (a and b are negated in place, then restored).
+    // @Assumes: q and r overlap neither a nor b, and a and b do not overlap.
     // @Assumes: n >= 1 and nb >= 1.
     // @requires hex.add.init & hex.sub.init & hex.cmp.init (or hex.init)
     def idiv n, nb, q, r, a, b, div0, rem_opt\
@@ -160,15 +160,14 @@ ns hex {
 
 
 ns hex {
-    //  Time Complexity: n^2(68@+232)    (hex.idiv's line, for a 2n-hex dividend and an n-hex divisor:
-    //                                    every compare full, every subtract taken)
+    //  Time Complexity: n^2(68@+232)
     // Space Complexity: n(54.5@+799)
     //   if b==0: goto div0
-    //   dst[:n] = (a[:n] << 4f) / b[:n]    (signed fixed-point divide, truncated toward zero)
+    //   integer view:          dst[:n] = (a[:n] << 4f) / b[:n]    (signed, truncated toward zero)
+    //   Q-format fixed-point:  dst[:n] = a[:n] / b[:n]            (signed, with f fraction-hexes)
     //
     // a,b,dst are signed Q-format hex[:n] with f fraction-hexes (dst may alias a/b). div0 is an address.
-    // The dividend a << 4f is formed in 2n hexes by copying a f hexes up (no shift runs).
-    //   The quotient is truncated to n hexes (it wraps modulo 2^4n).
+    // The quotient is truncated to n hexes (it wraps modulo 2^4n).
     // @Assumes: 0 < f <= n.
     // @requires hex.add.init & hex.sub.init & hex.cmp.init (or hex.init)
     def fixed_div n, f, dst, a, b, div0 @ wide_a, quotient, remainder, end {

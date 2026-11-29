@@ -22,8 +22,7 @@ ns bit {
     // b is the number of 1-bits in src.
     // @NOTE: this implementation works with both signed and unsigned numbers.
     // @NOTE: this is slower, yet it saves space, compared to the mul macro.
-    // @Assumes: dst and src are NOT the same address (aliasing makes this macro loop forever).
-    //           For squaring (dst==src) use the mul macro, which handles aliasing safely.
+    // @Assumes: dst != src (for dst == src, use bit.mul).
     // @NOTE: For a faster multiplication see hex.mul (requires hex.init).
     // @Assumes: n >= 1.
     def mul_loop n, dst, src @ start, after_add, src_copy, res, end {
