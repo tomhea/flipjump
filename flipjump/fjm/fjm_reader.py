@@ -416,46 +416,99 @@ def _decompress_in_chunks(
     damaged stream does not make the reader allocate much more than it should
     """
     damaged = f'Error: The compressed {stream} is damaged; Unable to decompress.'
-    output = bytearray(min(max(0, expected_size), _INITIAL_EXPANSION * len(file_data)))
-    size = 0
-    remaining, first_stream, filters = file_data, True, LZMA_DECOMPRESSION_FILTERS
-    while True:
-        decompressor = lzma.LZMADecompressor(format=LZMA_FORMAT, filters=filters)
-        position, stream_start = 0, size
+    output = _DecompressedOutput(bytearray(min(max(0, expected_size), _INITIAL_EXPANSION * len(file_data))), max_size)
+    remaining, first_stream = file_data, True
+    while first_stream or (remaining and not output.full):
+        stream_start = output.size
+        progress = _stream_progress(on_progress, len(file_data) - len(remaining), len(file_data))
         try:
-            while position < len(remaining) and not decompressor.eof:
-                # how much more to decompress (-1: no limit), as a size the decompressor takes
-                room = -1 if max_size is None else min(max_size + 1 - size, sys.maxsize)
-                piece = decompressor.decompress(remaining[position : position + _DECOMPRESS_CHUNK], room)  # noqa: E203
-                position += _DECOMPRESS_CHUNK
-                if size + len(piece) > len(output):
-                    del output[size:]
-                    output.extend(piece)
-                else:
-                    with memoryview(output) as view:
-                        view[size : size + len(piece)] = piece  # noqa: E203 - in place, no copy of the piece
-                size += len(piece)
-                if max_size is not None and size > max_size:
-                    del output[size:]
-                    return output
-                if on_progress is not None:
-                    on_progress(min(1.0, (len(file_data) - len(remaining) + position) / len(file_data)))
+            remaining = _decompress_stream_with_any_dictionary(remaining, output, progress, damaged)
         except lzma.LZMAError as e:
-            size = stream_start
-            if filters is LZMA_DECOMPRESSION_FILTERS:
-                filters = _LZMA_MAX_DICT_DECOMPRESSION_FILTERS
-                continue
+            output.size = stream_start
             if first_stream:
                 raise FlipJumpReadFjmException(damaged) from e
             break  # junk after the last stream
-        if not decompressor.eof:
-            raise FlipJumpReadFjmException(damaged)
-        remaining = decompressor.unused_data + remaining[position:]
-        if not remaining:
-            break
-        first_stream, filters = False, LZMA_DECOMPRESSION_FILTERS
-    del output[size:]
-    return output
+        first_stream = False
+    return output.result()
+
+
+@dataclasses.dataclass(slots=True, eq=False)
+class _DecompressedOutput:
+    """the decompressed bytes: in a buffer allocated once, at the size expected, and grown past it if needed"""
+
+    buffer: bytearray
+    max_size: Optional[int]  # stop once the output is longer than this (see _decompress_in_chunks)
+    size: int = 0  # the bytes written so far
+
+    @property
+    def room(self) -> int:
+        """how much more to decompress (-1: no limit), as a size the decompressor takes"""
+        return -1 if self.max_size is None else min(self.max_size + 1 - self.size, sys.maxsize)
+
+    @property
+    def full(self) -> bool:
+        return self.max_size is not None and self.size > self.max_size
+
+    def write(self, piece: bytes) -> None:
+        if self.size + len(piece) > len(self.buffer):
+            del self.buffer[self.size :]  # noqa: E203
+            self.buffer.extend(piece)
+        else:
+            with memoryview(self.buffer) as view:
+                view[self.size : self.size + len(piece)] = piece  # noqa: E203 - in place, no copy of the piece
+        self.size += len(piece)
+
+    def result(self) -> bytearray:
+        del self.buffer[self.size :]  # noqa: E203
+        return self.buffer
+
+
+def _stream_progress(
+    on_progress: Optional[Callable[[float], None]], stream_offset: int, total: int
+) -> Optional[Callable[[int], None]]:
+    """Return what tells `on_progress` the fraction of the `total` compressed bytes done, given how many bytes of the
+    stream at `stream_offset` are done. None if there is no `on_progress`."""
+    if on_progress is None:
+        return None
+    return lambda stream_done: on_progress(min(1.0, (stream_offset + stream_done) / total))
+
+
+def _decompress_stream_with_any_dictionary(
+    data: bytes, output: _DecompressedOutput, progress: Optional[Callable[[int], None]], damaged: str
+) -> bytes:
+    """Decompress the lzma stream at the start of `data` into `output` (see _decompress_stream). A stream the default
+    filters cannot decode is decoded again with the presets 7-9 dictionary.
+    @raise lzma.LZMAError: if neither can decode it"""
+    stream_start = output.size
+    try:
+        return _decompress_stream(data, output, LZMA_DECOMPRESSION_FILTERS, progress, damaged)
+    except lzma.LZMAError:
+        output.size = stream_start
+        return _decompress_stream(data, output, _LZMA_MAX_DICT_DECOMPRESSION_FILTERS, progress, damaged)
+
+
+def _decompress_stream(
+    data: bytes,
+    output: _DecompressedOutput,
+    filters: List[Dict[str, int]],
+    progress: Optional[Callable[[int], None]],
+    damaged: str,
+) -> bytes:
+    """Decompress the lzma stream at the start of `data` into `output`, a chunk at a time (telling `progress` how
+    many bytes of `data` are done), and return the bytes after the stream. Stop early once the output is full.
+    @raise FlipJumpReadFjmException: with the `damaged` message, if the stream ends early"""
+    decompressor = lzma.LZMADecompressor(format=LZMA_FORMAT, filters=filters)
+    position = 0
+    while position < len(data) and not decompressor.eof:
+        output.write(decompressor.decompress(data[position : position + _DECOMPRESS_CHUNK], output.room))  # noqa: E203
+        position += _DECOMPRESS_CHUNK
+        if output.full:
+            return b''
+        if progress is not None:
+            progress(position)
+    if not decompressor.eof:
+        raise FlipJumpReadFjmException(damaged)
+    return decompressor.unused_data + data[position:]
 
 
 def validate_segments(segments: List[Tuple[int, int, int, int]], data_words: Optional[int]) -> None:
