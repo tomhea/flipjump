@@ -443,8 +443,9 @@ def add_table_pool_arguments(group: argparse._ArgumentGroup) -> None:
         action='append',
         metavar='NAME=NUMBER,...',
         help="with --pool-tables: the pool's layout. pool-base, pool-end: the bit addresses it lies between (default: "
-        "from the first power of two above the program to the top of memory). max-slot-ops: the widest table it "
-        f"moves, in ops (default {DEFAULT_MAX_SLOT_OPS}). spread-factor, spread-min-tables: a group of at least "
+        "from the first power of two above the program to the top of memory). max-slot-ops: the widest table a "
+        f"block slot holds, in ops (default {DEFAULT_MAX_SLOT_OPS}); wider tables go to the overflow region if room is "
+        "left. spread-factor, spread-min-tables: a group of at least "
         "spread-min-tables tables gets spread-factor times the slots it needs, so its tables take the cheapest ones "
         f"(defaults 1, {DEFAULT_SPREAD_MIN_TABLES}). pin-incomplete-groups=1: pin a group's dispatch word even when "
         "some of its tables stayed in place. May be given more than once",

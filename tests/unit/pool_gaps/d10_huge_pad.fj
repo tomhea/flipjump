@@ -1,15 +1,17 @@
-// D10 (w=64): `pad (1 << 40)` before a declared table. The table is too wide for any slot and stays inline; its
-// alignment is no 32-bit number.
+// D10 (w=64): `pad (1 << 40)` before a declared table. The table is too wide for any slot: it stays where the pad
+// puts it, and its copy goes to the room the blocks leave, where its alignment is no 32-bit number either.
 ns my {
   ns __relocatable__ {
-    def table start {
+    def table start, out {
       start:
-        ;start
-        ;start
+        ;out
+        ;out
     }
   }
 }
     pad (1 << 40)
-    my.__relocatable__.table T
+    my.__relocatable__.table T, done
     wflip x+w, T
 x:  ;0
+done:
+    ;0

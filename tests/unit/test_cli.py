@@ -577,9 +577,13 @@ def test_cli_pool_summary_lists_what_stayed_as_it_was_and_why(
     source = (
         'stl.startup\n    hex.zero ret\n    stl.fcall func, ret\n    stl.loop\nfunc:\n    stl.fret ret\nret: hex.hex\n'
     )
-    summary = _pool_summary(tmp_path, capsys, source, '--pool-options', 'max-slot-ops=8')
+    # its 16-op table is wider than a slot, and a pool of 1024 bits has no room left for it
+    tight = 'max-slot-ops=8,pool-base=0x80000,pool-end=0x80400'
+    summary = _pool_summary(tmp_path, capsys, source, '--pool-options', tight)
     assert summary[0].startswith('  table pool:      no table moved; 0 words pinned')
-    assert summary[1:] == ['    tables kept in place: 1 - it is wider than any slot']
+    assert summary[1:] == [
+        '    tables kept in place: 1 - it is wider than any slot, and the pool has no room left for it'
+    ]
     summary = _pool_summary(tmp_path, capsys, source)
     moved = r'  table pool:      1 tables moved, to \[0x[0-9a-f]+, 0x[0-9a-f]+\); 0 words pinned'
     assert re.fullmatch(moved, summary[0])

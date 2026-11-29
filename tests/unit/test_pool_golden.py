@@ -96,14 +96,14 @@ GOLDEN: Dict[str, Dict[str, Any]] = {
         },
     },
     'narrow': {
-        'fjm': '600b438f73607cde39a1755b63aea737f9c900933dc11898f86a322f34461b67',
-        'labels': '1797cf234a104a63ca09b1a1c8ae0b335b5e5162ea9751e9b9acbceafa5fc493',
+        'fjm': '432f50b1a55c6d845759d13c3e06b53ac67ec8e7063c454bb98f386ad0dde348',
+        'labels': '89ae6c33c113275e0a7c39e8b27efacba41e0a5189466c0920cdf38805f68c2e',
         'census': '20d6836eccf20d893928fb4207643af6cb391fb73d48d8b2d6934f42ff8214b3',
         'stats': {
             'allocated': 289,
-            'deferred': 289,
+            'deferred': 416,
             'ungrouped': 0,
-            'declined': 127,
+            'declined': 0,
             'groups': 41,
             'pinned_words': 13,
             'broken_groups': 30,
@@ -113,7 +113,7 @@ GOLDEN: Dict[str, Dict[str, Any]] = {
                 'hot_groups_missing': 0,
                 'hot_groups_ambiguous': 0,
                 'hot_sites_listed': 9,
-                'hot_sites_matched': 7,
+                'hot_sites_matched': 9,
                 'hot_sites_width_changed': 0,
             },
         },
@@ -123,7 +123,8 @@ GOLDEN: Dict[str, Dict[str, Any]] = {
 Heat = Dict[str, List[HotSite]]
 
 
-# fjdoom's shipped knobs, and a narrow variant whose 32-op tables are too wide (declined, their groups broken)
+# fjdoom's shipped knobs, and a narrow variant whose 32-op tables are too wide for a block slot (they go to the room
+# the blocks leave, their groups broken)
 CONFIGS: Dict[str, Dict[str, Any]] = {
     'shipped': {'spread_factor': 2, 'max_slot_ops': MAX_SLOT_OPS, 'pin_incomplete_groups': True},
     'narrow': {'spread_factor': 2, 'max_slot_ops': 16, 'pin_incomplete_groups': False},
@@ -214,14 +215,14 @@ EXTRA: Dict[str, Tuple[Callable[[Heat], BlockPool], Dict[str, Any]]] = {
     'flat': (
         lambda heat: BlockPool(W, pin_all_but=ALL_BUT_D),
         {
-            'fjm': '3b25d9f82260d1985d07ee2508b454fd0c0b4a30ae546175754dc6493a02f5c7',
-            'labels': '66bfc840338486790f511dff55b655ebcd34470d34c3e32021cb4ea62df45948',
+            'fjm': 'ff3e57d8c54f83e0cce16c36a7052e3f31a2f5494f7b70308723e1d865162b4a',
+            'labels': '87a47b66143d0dd9194b6f8a04227c749c8ad008b78fa14e09d89ad01b857e25',
             'census': '20d6836eccf20d893928fb4207643af6cb391fb73d48d8b2d6934f42ff8214b3',
             'stats': {
                 'allocated': 400,
-                'deferred': 400,
+                'deferred': 416,
                 'ungrouped': 0,
-                'declined': 16,
+                'declined': 0,
                 'groups': 41,
                 'pinned_words': 25,
                 'broken_groups': 16,
@@ -234,8 +235,8 @@ EXTRA: Dict[str, Tuple[Callable[[Heat], BlockPool], Dict[str, Any]]] = {
                     'hot_sites_matched': 0,
                     'hot_sites_width_changed': 0,
                 },
-                'overflowed': 0,
-                'end': 2349056,
+                'overflowed': 16,
+                'end': 25168896,
             },
         },
     ),
@@ -335,14 +336,14 @@ EXTRA: Dict[str, Tuple[Callable[[Heat], BlockPool], Dict[str, Any]]] = {
     'defaults': (
         lambda heat: BlockPool(W, POOL_BASE, pin_all_but=ALL_BUT_D),
         {
-            'fjm': 'eebaeed778db6c6c71186b334847fcd3b39ca51a72b0336dbc57b7236c3ddbbd',
-            'labels': '1d9498c3103a42935d056afd2279a3c2ba04cbb089db27c28f2157266d92aae3',
+            'fjm': '342a0d7e98fcbfc604dd6bcd015e23ad5651f71a5b9d97773d35ad3a4e0b4b5b',
+            'labels': '3b1fd0f28b7ecfcaf62593187c6ddf9a324efc5246ff35f5e6a55540dcf18eb5',
             'census': '20d6836eccf20d893928fb4207643af6cb391fb73d48d8b2d6934f42ff8214b3',
             'stats': {
                 'allocated': 400,
-                'deferred': 400,
+                'deferred': 416,
                 'ungrouped': 0,
-                'declined': 16,
+                'declined': 0,
                 'groups': 41,
                 'pinned_words': 25,
                 'broken_groups': 16,
@@ -355,8 +356,8 @@ EXTRA: Dict[str, Tuple[Callable[[Heat], BlockPool], Dict[str, Any]]] = {
                     'hot_sites_matched': 0,
                     'hot_sites_width_changed': 0,
                 },
-                'overflowed': 0,
-                'end': 2148784128,
+                'overflowed': 16,
+                'end': 2172652544,
             },
         },
     ),

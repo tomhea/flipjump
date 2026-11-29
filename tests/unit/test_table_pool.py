@@ -835,18 +835,44 @@ def test_a_program_that_grows_into_the_pool_is_refused(tmp_path: Path) -> None:
         build_and_run(XOR_PROGRAM, tmp_path, BlockPool(W, 1 << 12))
 
 
-@pytest.mark.parametrize('pin_incomplete', [False, True], ids=['unpin-incomplete', 'pin-incomplete'])
-def test_a_table_too_wide_for_any_slot_stays_inline_and_the_program_runs_the_same(
-    tmp_path: Path, pin_incomplete: bool
+def _blocks_end(pool: BlockPool) -> int:
+    return max(block.base + block.bits for block in pool.layout.blocks.values() if block.base is not None)
+
+
+@pytest.mark.parametrize('room', ['roomy', 'tight'])
+@pytest.mark.parametrize('pins', ['unpin-incomplete', 'pin-incomplete', 'hot'])
+def test_a_table_too_wide_for_any_slot_breaks_its_group_and_the_program_runs_the_same(
+    tmp_path: Path, room: str, pins: str
 ) -> None:
-    # no slot of max_slot_ops=16 holds hex.cmp's 31-op table: it is declined at its pad, and its group breaks
+    # no slot of max_slot_ops=16 holds hex.cmp's 31-op table: it breaks its group, whose word is pinned only with
+    # pin_incomplete_groups or when the group is hot. It goes to the room the blocks leave, or, in a pool that ends
+    # where its blocks do, stays inline: either way a pinned word is armed with it right
     reference, _, _ = build_and_run(CMP_PROGRAM, tmp_path, None, name='inline')
-    pool = BlockPool(W, POOL_BASE, max_slot_ops=16, pin_incomplete_groups=pin_incomplete)
-    output, _, _ = build_and_run(CMP_PROGRAM, tmp_path, pool)
-    assert output == reference and pool_stats(pool)['declined'] > 0 and pool_stats(pool)['broken_groups']
-    pinned = set(pool.pinned_words())
-    for group, block in pool.blocks.items():
-        assert (pool.census[group].word in pinned) == bool(block.taken and (pin_incomplete or not block.broken))
+
+    def pool(**options: Any) -> BlockPool:
+        return BlockPool(W, POOL_BASE, max_slot_ops=16, **options)
+
+    first = pool()
+    build_and_run(CMP_PROGRAM, tmp_path, first, name='first')
+    hot = next(group for group, block in first.layout.blocks.items() if block.broken and block.taken)
+    heat: Optional[Dict[str, List[HotSite]]] = {hot: []} if pins == 'hot' else None
+    probe = pool(heat=heat)
+    build_and_run(CMP_PROGRAM, tmp_path, probe, name='probe')
+    tested = pool(
+        heat=heat,
+        pin_incomplete_groups=pins == 'pin-incomplete',
+        pool_end=_blocks_end(probe) if room == 'tight' else None,
+    )
+    output, _, _ = build_and_run(CMP_PROGRAM, tmp_path, tested)
+    wide = [site for site in tested.report.table_sites if site.slot_ops > 16]
+    assert output == reference and wide and pool_stats(tested)['broken_groups']
+    assert [bool(site.address) for site in wide] == [room == 'roomy'] * len(wide)
+    pinned = set(tested.pinned_words())
+    for group, block in tested.layout.blocks.items():
+        may_pin = pins == 'pin-incomplete' or block.hot is not None or not block.broken
+        assert (tested.census[group].word in pinned) == bool(block.taken and may_pin)
+    broken_and_pinned = [g for g, b in tested.layout.blocks.items() if b.broken and tested.census[g].word in pinned]
+    assert bool(broken_and_pinned) == (pins != 'unpin-incomplete')
 
 
 # a span too small for hex.cmp's blocks: the groups at the end of the layout order go to the overflow region
@@ -1077,7 +1103,9 @@ def test_a_program_with_no_table_needs_no_room_in_the_pool(tmp_path: Path) -> No
 
 
 def test_a_pool_refuses_what_it_cannot_be() -> None:
-    with pytest.raises(FlipJumpPreprocessorException, match='max_slot_ops is the widest table a slot holds, not 0'):
+    with pytest.raises(
+        FlipJumpPreprocessorException, match='max_slot_ops is the widest table a block slot holds, not 0'
+    ):
         BlockPool(W, max_slot_ops=0)
     with pytest.raises(FlipJumpPreprocessorException, match="pool_base is an address or 'after_program'"):
         BlockPool(W, 'somewhere')
@@ -1440,3 +1468,74 @@ def test_a_segment_that_starts_past_the_memory_is_told_so_with_a_pool_too(tmp_pa
         assemble(
             [fj_path], tmp_path / 'p.fjm', memory_width=16, show_progress=False, use_stl=False, table_pool=BlockPool(16)
         )
+
+
+# --- tables too wide for a slot: in the room the blocks leave, else inline ---
+
+# the pointer runtime (hex.read_byte, hex.write_hex, hex.ptr_inc, hex.push / pop) and stl.fcall: the cells p and arr
+# are read and written through pointers. Some of its tables are wider than the default 32-op slots.
+POINTERS_AND_WIDE_TABLES_PROGRAM = """
+stl.startup_and_init_all 10
+    hex.xor 2, a, b
+    hex.read_byte v, p
+    hex.print_as_digit 2, v, 0
+    hex.ptr_inc p
+    hex.ptr_inc p
+    hex.write_hex p, a
+    hex.read_byte v, p
+    hex.print_as_digit 2, v, 0
+    hex.push 2, a
+    hex.add 2, a, b
+    hex.pop 2, c
+    hex.print_as_digit 2, c, 0
+    hex.print_as_digit 2, arr+2*dw, 0
+    stl.fcall f, ret
+    stl.output '\\n'
+    stl.loop
+f:  hex.inc 2, a
+    hex.print_as_digit 2, a, 0
+    stl.fret ret
+a:  hex.vec 2, 0x35
+b:  hex.vec 2, 0x0f
+c:  hex.vec 2, 0
+v:  hex.vec 2, 0
+ret: bit.bit 0
+p:  hex.vec w/4, arr
+arr: hex.vec 6, 0xabcdef
+"""
+
+
+def test_a_program_with_its_raw_cells_named_runs_no_more_ops_than_with_no_word_pinned(tmp_path: Path) -> None:
+    # with no word pinned every table goes to a cheap address, the wide ones too; with the raw cells named, the words
+    # are pinned, and the tables too wide for a slot go to the room the blocks leave
+    run = {
+        name: build_and_run(POINTERS_AND_WIDE_TABLES_PROGRAM, tmp_path, pool, name=name, memory_width=64)
+        for name, pool in (
+            ('plain', None),
+            ('raw', BlockPool(64)),
+            ('blocked', BlockPool(64, pin_all_but=['p', 'arr'])),
+        )
+    }
+    assert run['plain'][0] == run['raw'][0] == run['blocked'][0]
+    assert run['blocked'][1] <= run['raw'][1] < run['plain'][1]
+
+
+def _blocks(pool: BlockPool) -> Dict[str, Optional[int]]:
+    return {group: block.base for group, block in pool.layout.blocks.items()}
+
+
+def test_a_table_too_wide_for_a_slot_goes_to_the_room_the_blocks_leave(tmp_path: Path) -> None:
+    # hex.cmp's 31-op tables are wider than 16-op slots
+    reference, _, _ = build_and_run(CMP_PROGRAM, tmp_path, None, name='inline')
+    roomy = BlockPool(W, POOL_BASE, max_slot_ops=16)
+    output, _, _ = build_and_run(CMP_PROGRAM, tmp_path, roomy, name='roomy')
+    wide = [site for site in roomy.report.table_sites if site.slot_ops > 16]
+    assert output == reference and wide and all(site.address for site in wide) and not roomy.report.kept_inline
+    blocks_end = max(block.base + block.bits for block in roomy.layout.blocks.values() if block.base is not None)
+    assert min(site.address for site in wide) >= blocks_end
+    # a pool that ends where the blocks do: the same blocks, and the wide tables stay inline
+    tight = BlockPool(W, POOL_BASE, max_slot_ops=16, pool_end=blocks_end)
+    output, _, _ = build_and_run(CMP_PROGRAM, tmp_path, tight, name='tight')
+    assert output == reference and _blocks(tight) == _blocks(roomy)
+    assert tight.report.kept_inline == {Reason.TOO_WIDE: len(wide)}
+    assert not any(site.address for site in tight.report.table_sites if site.slot_ops > 16)

@@ -21,7 +21,8 @@ Words used here:
 - hot: named in the heat list (a profile). Hot tables get their group's cheapest indices.
 - raw word: a word the program reads or writes directly (through a pointer); pinning it would break the program.
 - inline: left in the program's own code, not moved to the pool.
-- overflow region: the area right after the blocks, for the tables of groups that got no block.
+- overflow region: the area right after the blocks, for the tables of groups that got no block, and then, in the
+  room left, for the tables too wide for a slot.
 
 Every address here is a python int, so the pool works at any memory width. Only the column that holds the
 addresses of a big program's tables is a typed array, where an address fits one (w <= 64).
@@ -68,7 +69,7 @@ def reserved_below(memory_width: int) -> int:
 
 # A BlockPool pool_base that means: start the pool at the first power of two above the program.
 AFTER_PROGRAM = 'after_program'
-DEFAULT_MAX_SLOT_OPS = 32  # the widest table a slot holds, in ops
+DEFAULT_MAX_SLOT_OPS = 32  # the widest table a block slot holds, in ops
 DEFAULT_SPREAD_MIN_TABLES = 256  # the fewest tables a group spreads with
 # A raw program's tables go to a region with 2**_CHEAP_SPREAD_BITS times the slots they need (_place_cheapest).
 _CHEAP_SPREAD_BITS = 8
@@ -119,7 +120,7 @@ class Reason(StrEnum):
     ONE_OP = 'it has one op'
     NO_JUMP_WORD = 'it is dispatched through no word the pool can name'
     RUNTIME_WORD = "it is dispatched through one of the runtime's words"
-    TOO_WIDE = 'it is wider than any slot'
+    TOO_WIDE = 'it is wider than any slot, and the pool has no room left for it'
     FALLEN_INTO = 'the op before it falls through to it'
     REACHED_OVER = 'an operand reaches over its place'
     EARLIER_SEGMENTS_LABEL = 'a label of an earlier segment is at its place'
@@ -150,13 +151,13 @@ class DeferredTables:
         self.groups: List[str] = []
         self.aligns: List[int] = []  # in ops. A list: a `pad` may be any size (the usual small ones cost no object)
         self.sizes = array('I')  # in ops
-        self.segments: List[Optional[NewSegment]] = []  # None for a table that stayed inline
+        self.segments: List[NewSegment] = []
         self.sites: List[str] = []  # each one's heat key
         self.label_names: List[str] = []
         self.label_offsets = array('I')  # in ops, from the table's start
         self.label_ends = array('I')  # table i's labels are label_names[label_ends[i-1]:label_ends[i]]
 
-    def add(self, group: str, ops_alignment: int, table_ops: int, site: str, segment: Optional[NewSegment]) -> None:
+    def add(self, group: str, ops_alignment: int, table_ops: int, site: str, segment: NewSegment) -> None:
         self.groups.append(sys.intern(group))
         self.aligns.append(ops_alignment)
         self.sizes.append(table_ops)
@@ -336,7 +337,7 @@ class PoolOptions:
             raise FlipJumpPreprocessorException(f'pool_base is an address or {AFTER_PROGRAM!r}, not {self.pool_base!r}')
         if self.max_slot_ops < 1:
             raise FlipJumpPreprocessorException(
-                f'max_slot_ops is the widest table a slot holds, not {self.max_slot_ops}'
+                f'max_slot_ops is the widest table a block slot holds, not {self.max_slot_ops}'
             )
         if self.spread_factor < 1:
             raise FlipJumpPreprocessorException(
@@ -431,8 +432,9 @@ class BlockPool:
     One pass: the preprocessor takes each table out of the op stream (TableMover; `count_table` counts it), and once
     the expansion is done the pool places them all (`place_deferred`), sizing the blocks from its census. A block has
     one sub-block per table width (Block). Groups whose jump words resolve to one address share a block. If the blocks
-    do not all fit, the last groups go to the overflow region. A `heat` list (pin protection) lays the hot groups out
-    first, always pins them, and gives each width's k-th listed site the k-th cheapest index (HotGroup).
+    do not all fit, the last groups go to the overflow region. A table too wide for a slot goes there too, if room is
+    left, else stays inline. A `heat` list (pin protection) lays the hot groups out first, always pins them, and gives
+    each width's k-th listed site the k-th cheapest index (HotGroup).
 
     A pool is its options (PoolOptions), what the expansion told it (`census`), where it put the tables (`layout`) and
     what it did (`report`). A pool lays out one assembly: construct a fresh one for every assemble().
@@ -460,7 +462,8 @@ class BlockPool:
         @param pool_base: the address of the pool's first block, or AFTER_PROGRAM: the first power of two above the
             program. With AFTER_PROGRAM the wflip areas go after the pool.
         @param pool_end: the pool ends below this address. None means the top of memory.
-        @param max_slot_ops: the widest table a slot holds (the default fits the stl's widest, `hex.cmp`'s 31 ops)
+        @param max_slot_ops: the widest table a block slot holds (the default fits the stl's widest, `hex.cmp`'s 31
+            ops). A wider table goes to the overflow region, if room is left after the blocks; else it stays inline.
         @param spread_factor: a group of at least `spread_min_tables` tables gets this many times the slots it needs,
             and uses the cheapest indices
         @param pin_incomplete_groups: pin a broken group's word too (see pinned_words)
@@ -574,9 +577,10 @@ class BlockPool:
         self, group: Optional[str], word: Optional[Expr], ops_alignment: int, table_ops: int
     ) -> Optional[Reason]:
         """Count a table the expansion reached (at its pad) in the census. Return None if the pool can move it, else
-        why it stays inline: Reason.ONE_OP (it is not counted), NO_JUMP_WORD or TOO_WIDE. `word` is its group's jump
-        word and `group` its text, which the caller has already (a big program has ~10^5 tables); both are None for a
-        table with no group. (A hot path: it reads the census's dict directly.)"""
+        why it stays inline: Reason.ONE_OP (it is not counted), NO_JUMP_WORD, or TOO_WIDE - too wide for a slot, so it
+        stays inline unless the pool has room left for a copy (BlockPool._place_in_the_room_left). `word` is its
+        group's jump word and `group` its text, which the caller has already (a big program has ~10^5 tables); both
+        are None for a table with no group. (A hot path: it reads the census's dict directly.)"""
         if table_ops < MIN_TABLE_OPS:
             return Reason.ONE_OP
         width = max(table_ops, ops_alignment)
@@ -765,29 +769,64 @@ class BlockPool:
 
     def _place_in_blocks(self, tables: DeferredTables, blocks_end: int) -> Sequence[int]:
         """Return every table's address: a slot of its group's block, or a place in the overflow region (from
-        `blocks_end` on) if its group has no block. 0 for a table that stays inline."""
+        `blocks_end` on) if its group has no block or it is too wide for a slot. 0 for a table that stays inline."""
         addresses = _zero_addresses(self.options.memory_width, len(tables.sizes))
         overflow: List[int] = []  # the tables whose group has no block
-        alias = self.layout.alias
+        too_wide: List[int] = []  # the tables wider than any slot
+        alias, max_slot_ops = self.layout.alias, self.options.max_slot_ops
         for index, group in enumerate(tables.groups):
             address = self._slot_in_block(alias.get(group, group), tables.width(index), tables.sites[index])
             if address is not None:
                 addresses[index] = address
-            elif tables.segments[index] is not None:
+            elif tables.width(index) > max_slot_ops:
+                too_wide.append(index)
+            else:
                 overflow.append(index)
-        self._place_in_the_overflow_region(tables, overflow, blocks_end, addresses)
+        overflow_end = self._place_in_the_overflow_region(tables, overflow, blocks_end, addresses)
+        self._place_in_the_room_left(tables, too_wide, overflow_end, addresses)
         return addresses
 
     def _place_in_the_overflow_region(
         self, tables: DeferredTables, overflow: Sequence[int], start: int, addresses: MutableSequence[int]
-    ) -> None:
+    ) -> int:
         """Give the tables `overflow` their addresses, from `start` on: the widest slot first, each aligned to its
-        slot."""
+        slot. Return where the last one's slot ends. (lay_out_blocks left room for them all.)"""
         slot_bits = {index: self._slot_bits(tables.width(index)) for index in overflow}
         cursor = start
         for index in sorted(overflow, key=lambda table: -slot_bits[table]):
             addresses[index] = cursor = _align_up(cursor, slot_bits[index])
             cursor += slot_bits[index]
+        return cursor
+
+    def _place_in_the_room_left(
+        self, tables: DeferredTables, too_wide: Sequence[int], start: int, addresses: MutableSequence[int]
+    ) -> None:
+        """Give the tables `too_wide` addresses in the room the pool has left from `start` on: cheap ones, as a raw
+        program's tables get (_cheap_places), if they fit; else the widest first, one after the other, as long as
+        room is left. A table that gets none stays inline (TableMover keeps its copy there), and is counted so."""
+        by_slot = self._by_slot(tables, too_wide)
+        for spread_bits in (_CHEAP_SPREAD_BITS, 0):
+            placed, end = self._cheap_places(by_slot, spread_bits, start)
+            if end <= self.options.pool_limit():
+                for index, address in placed:
+                    addresses[index] = address
+                return
+        self._place_while_room_is_left(tables, too_wide, start, addresses)
+
+    def _place_while_room_is_left(
+        self, tables: DeferredTables, too_wide: Sequence[int], start: int, addresses: MutableSequence[int]
+    ) -> None:
+        """Give the tables `too_wide` places from `start` on, the widest first, each aligned to its slot, while room
+        is left. Count the others as kept inline."""
+        slot_bits = {index: self._slot_bits(tables.width(index)) for index in too_wide}
+        cursor, limit = start, self.options.pool_limit()
+        for index in sorted(too_wide, key=lambda table: -slot_bits[table]):
+            address = _align_up(cursor, slot_bits[index])
+            if address + slot_bits[index] > limit:
+                self.report.count_kept_inline(Reason.TOO_WIDE)
+                continue
+            addresses[index] = address
+            cursor = address + slot_bits[index]
 
     def _slot_in_block(self, group: str, width: int, site: str) -> Optional[int]:
         """Return the address of a slot in the group's block, for a table `width` ops wide. None if the group has no
@@ -808,12 +847,9 @@ class BlockPool:
         """Place the tables of a program with no word to pin (pins_no_word) at cheap addresses. Each width's tables
         take the offsets with the fewest set bits in a region with 2**_CHEAP_SPREAD_BITS times the slots they need,
         or just the slots they need if the pool cannot hold that."""
-        by_slot: Dict[int, List[int]] = {}  # slot bits -> the tables that take such a slot
-        for index, segment in enumerate(tables.segments):
-            if segment is not None:
-                by_slot.setdefault(self._slot_bits(tables.width(index)), []).append(index)
+        by_slot = self._by_slot(tables, range(len(tables.sizes)))
         for spread_bits in (_CHEAP_SPREAD_BITS, 0):
-            placed, end = self._cheap_places(by_slot, spread_bits)
+            placed, end = self._cheap_places(by_slot, spread_bits, self.layout.base)
             if end <= self.options.pool_limit():
                 break
         else:
@@ -823,10 +859,19 @@ class BlockPool:
             addresses[index] = address
         return addresses
 
-    def _cheap_places(self, by_slot: Dict[int, List[int]], spread_bits: int) -> Tuple[List[Tuple[int, int]], int]:
-        """Lay out a region per slot width (the widest first), each with 2**spread_bits times the slots its tables
-        need. Return ([(table, its address)], where the last region ends)."""
-        cursor = self.layout.base
+    def _by_slot(self, tables: DeferredTables, indices: Iterable[int]) -> Dict[int, List[int]]:
+        """Return {slot bits: the tables of `indices` that take such a slot}."""
+        by_slot: Dict[int, List[int]] = {}
+        for index in indices:
+            by_slot.setdefault(self._slot_bits(tables.width(index)), []).append(index)
+        return by_slot
+
+    @staticmethod
+    def _cheap_places(by_slot: Dict[int, List[int]], spread_bits: int, start: int) -> Tuple[List[Tuple[int, int]], int]:
+        """Lay out a region per slot width from `start` on (the widest first), each with 2**spread_bits times the
+        slots its tables need, and give them its offsets with the fewest set bits. Return ([(table, its address)],
+        where the last region ends)."""
+        cursor = start
         placed: List[Tuple[int, int]] = []
         for slot_bits in sorted(by_slot, reverse=True):
             tables = by_slot[slot_bits]

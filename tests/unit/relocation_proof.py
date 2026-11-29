@@ -3,7 +3,9 @@ the relocation proof: a table pool's program does what the program without the p
 
 It does not trust the pool. It expands the program twice, without and with the pool, with no label folded into a
 number, and maps every op of the plain program to the pooled one: a moved op by the label before it in the pool
-(labels keep their names), every other op in order. Then it checks what a wrong move or a wrong pin breaks:
+(labels keep their names), every other op in order. A table too wide for a block slot (BlockPool) stays inline
+and may have a copy in the pool too: its plain ops pair with both. Then it checks what a wrong move or a wrong pin
+breaks:
     - every moved op is an op of a declared table (preprocessor.relocatable_call), and a declared table moves
       whole: all its ops by one distance, or none;
     - every operand that is an address - one label plus a constant - is the plain operand mapped, so an offset
@@ -245,25 +247,31 @@ def prove_relocation(
             if op is not None and address < pool_start:
                 yield address, op
 
-    # the other ops pair up in order; a declared table moves whole
+    # the other ops pair up in order (a copied table's too); a declared table moves whole
+    copied = _copied_extents(extents, plain_pads, table_pool, op_bits)
     shifts = _Shifts()
     inline = pooled_inline()
     extent_deltas: Dict[int, int] = {}
+    copy_deltas: Dict[int, int] = {}
     moved_seen = 0
     for plain_address, op in _ops(plain_stream, memory_width):
         if op is None:
             continue
+        extent = extent_of(plain_address)
         if plain_address in moved:
             moved_seen += 1
             delta = moved[plain_address][0] - plain_address
-        else:
+        if extent in copied or plain_address not in moved:
             pooled = next(inline, None)
             if pooled is None:
                 mismatch(f'the plain op at {where(plain_address)} has no op in the pooled program')
                 break
-            delta = pooled[0] - plain_address
+            inline_delta = pooled[0] - plain_address
+            if plain_address not in moved:
+                delta = inline_delta
+            if extent in copied and copy_deltas.setdefault(extent, inline_delta) != inline_delta:
+                mismatch(f'the inline copy of the declared table at {where(extents[extent][0])} is in pieces')
         shifts.add(plain_address, delta, op_bits)
-        extent = extent_of(plain_address)
         if extent >= 0 and extent_deltas.setdefault(extent, delta) != delta:
             mismatch(f'the declared table at {where(extents[extent][0])} moved in pieces')
     if moved_seen != len(moved):
@@ -318,19 +326,12 @@ def prove_relocation(
     inline = pooled_inline()
     pairs: List[Tuple[_Op, int, _Op]] = []  # (plain op, pooled address, pooled op) of the pin check
     jumped: Set[int] = set()  # the pinned words an op jumps through (see _check_pins)
-    for plain_address, op in _ops(plain_stream, memory_width):
-        if op is None:
-            continue
-        if plain_address in moved:
-            pooled_address, pooled_op = moved[plain_address]
-        else:
-            next_inline = next(inline, None)
-            if next_inline is None:
-                break
-            pooled_address, pooled_op = next_inline
+
+    def check(plain_address: int, op: _Op, pooled_address: int, pooled_op: _Op) -> None:
+        """compare the plain op at `plain_address` with its pooled op"""
         if type(pooled_op) is not type(op):
             mismatch(f'the plain op at {where(plain_address)} is {op}, the pooled one {pooled_op}')
-            continue
+            return
         if pinned and _touches_a_pin(pooled_address, pooled_op, pooled_labels, pinned, memory_width):
             pairs.append((op, pooled_address, pooled_op))
         if pinned:  # an op that jumps to a pinned word's op, and is no arm of it: it jumps through the word
@@ -378,6 +379,18 @@ def prove_relocation(
                 else:
                     unchecked.append(f'{where(plain_address)} ({op}): {plain_operand}')
 
+    for plain_address, op in _ops(plain_stream, memory_width):
+        if op is None:
+            continue
+        pooled_ops = [moved[plain_address]] if plain_address in moved else []
+        if extent_of(plain_address) in copied or plain_address not in moved:
+            next_inline = next(inline, None)
+            if next_inline is None:
+                break
+            pooled_ops.append(next_inline)
+        for pooled_address, pooled_op in pooled_ops:
+            check(plain_address, op, pooled_address, pooled_op)
+
     if pinned:
         _check_pins(
             memory_width,
@@ -395,6 +408,22 @@ def prove_relocation(
             table_pool.wflips_at(),
         )
     return RelocationProof(mismatches, unchecked)
+
+
+def _copied_extents(
+    extents: List[Tuple[int, int]], plain_pads: Dict[int, int], table_pool: BlockPool, op_bits: int
+) -> Set[int]:
+    """the declared tables (by their index in `extents`) that a pool keeps inline as they are, being wider than a
+    block slot, and may copy to the pool too. None in a pool that pins no word: it moves every table."""
+    options = table_pool.options
+    if table_pool.census.reads_words_raw and options.pin_all_but is None:
+        return set()
+    copied = set()
+    for index, (start, end) in enumerate(extents):
+        width = max((end - start) // op_bits, (1 << plain_pads.get(start, 0)) // op_bits)
+        if width > options.max_slot_ops:
+            copied.add(index)
+    return copied
 
 
 def _check_pins(
