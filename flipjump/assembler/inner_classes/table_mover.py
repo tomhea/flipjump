@@ -91,7 +91,7 @@ class TableMover:
             return f', {self._evaluating} (in {path}),'
         if self.resume is not None:
             return f' of an op of a moved table (in {path})'
-        return f' of the op at {hex(data.curr_address - 2 * data.memory_width)} (in {path})'
+        return f' of the op at {hex(data.curr_address - self.pool.op_bits)} (in {path})'
 
     def _emitting(self) -> int:
         """Return the next inline address the expansion emits at."""
@@ -145,7 +145,7 @@ class TableMover:
         """Note a `pad` at the current address that pads `ops_to_pad` ops. Without the pool it would start `shift`
         ops later, and may pad another number of ops: the guard then lets no operand reach across it."""
         data = self.data
-        op_bits = 2 * data.memory_width
+        op_bits = self.pool.op_bits
         plain_pad = (-(data.curr_address // op_bits + self.shift)) % ops_alignment
         if plain_pad != ops_to_pad:
             self.shift += plain_pad - ops_to_pad
@@ -208,7 +208,7 @@ class TableMover:
         """Start emitting the table just queued into table_ops, after its NewSegment, with addresses counted from
         0."""
         data = self.data
-        op_bits = 2 * data.memory_width
+        op_bits = self.pool.op_bits
         segment = self.tables.segments[-1]
         assert segment is not None
         # where the same program without the pool would be now, in ops, and where its `pad` would put the table
@@ -226,13 +226,13 @@ class TableMover:
         """Declare a label of the table being emitted, `offset` bits from its start: an offset now, an address once
         the table is placed."""
         self.label_positions[label] = code_position
-        self.tables.add_label(label, offset // (2 * self.data.memory_width))
+        self.tables.add_label(label, offset // self.pool.op_bits)
 
     def end(self) -> None:
         """Close the moved table (it must hold exactly the ops relocatable_call counted) and resume the inline
         stream."""
         data = self.data
-        assert self.resume is not None and data.curr_address == self.tables.sizes[-1] * 2 * data.memory_width
+        assert self.resume is not None and data.curr_address == self.tables.sizes[-1] * self.pool.op_bits
         data.curr_address, data.emit_target = self.resume
         self.resume = None
 
@@ -247,7 +247,7 @@ class TableMover:
         program_end = max(self.code_end, data.curr_address, self.guard.reach) + 1
         addresses = self.pool.place_deferred(self.tables, data.labels, program_end)
         moved = [index for index, address in enumerate(addresses) if address]  # (the others stayed inline)
-        op_bits = 2 * data.memory_width
+        op_bits = self.pool.op_bits
         extents = [(addresses[index], addresses[index] + self.tables.sizes[index] * op_bits) for index in moved]
         self.guard.tables_placed(extents, self.pool.pool_start())
         for index, (start, end) in zip(moved, extents):
@@ -258,7 +258,7 @@ class TableMover:
     def _settle(self, index: int, start: int, end: int) -> None:
         """Give the moved table `index` its place: its segment's address, and its labels' addresses."""
         data = self.data
-        op_bits = 2 * data.memory_width
+        op_bits = self.pool.op_bits
         segment = self.tables.segments[index]
         assert segment is not None
         segment.start_address, segment.wflip_start_address = start, end  # a table has no wflips

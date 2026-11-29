@@ -69,6 +69,7 @@ def reserved_below(memory_width: int) -> int:
 # A BlockPool pool_base that means: start the pool at the first power of two above the program.
 AFTER_PROGRAM = 'after_program'
 DEFAULT_MAX_SLOT_OPS = 32  # the widest table a slot holds, in ops
+DEFAULT_SPREAD_MIN_TABLES = 256  # the fewest tables a group spreads with
 # A raw program's tables go to a region with 2**_CHEAP_SPREAD_BITS times the slots they need (_place_cheapest).
 _CHEAP_SPREAD_BITS = 8
 
@@ -204,10 +205,10 @@ def _cheapest(bits: int) -> Iterator[int]:
             value = ripple | (((value ^ ripple) >> 2) // lowest)
 
 
-@functools.lru_cache(maxsize=None)
+@functools.lru_cache(maxsize=8)  # the last few blocks' slot counts
 def _cheapest_order(slots: int) -> List[int]:
     """Return range(slots) in _cheapest's order. The list is cached and shared: don't change it."""
-    return sorted(range(slots), key=lambda v: (bin(v).count('1'), v))
+    return [value for value in _cheapest((slots - 1).bit_length()) if value < slots]
 
 
 class GroupCensus(NamedTuple):
@@ -311,7 +312,7 @@ class BlockPool:
         pool_end: Optional[int] = None,
         max_slot_ops: int = DEFAULT_MAX_SLOT_OPS,
         spread_factor: int = 1,
-        spread_min_tables: int = 256,
+        spread_min_tables: int = DEFAULT_SPREAD_MIN_TABLES,
         pin_incomplete_groups: bool = False,
         heat: Optional[Mapping[str, Sequence[HotSite]]] = None,
         pin_all_but: Optional[Iterable[UnpinnedCell]] = None,
