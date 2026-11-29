@@ -294,7 +294,7 @@ def prove_relocation(
         table_pool.pinned_words(), pooled_labels, memory_width, table_pool.unpinned_cells(pooled_labels)[0]
     )
     # (spelled out, not asked of the pool: the proof judges the pool, so it takes none of its answers)
-    raw = table_pool.reads_words_raw and table_pool.pin_all_but is None
+    raw = table_pool.census.reads_words_raw and table_pool.options.pin_all_but is None
     if pinned:
         unpin(pooled_stream, pooled_labels, pinned, table_pool)
 
@@ -340,7 +340,7 @@ def prove_relocation(
                 and _is_one_address(op.flip_value)
                 and pooled_op.word_address.exact_eval(pooled_labels) == target  # type: ignore[union-attr]
             )
-            follows_an_arm = isinstance(op, FlipJump) and table_pool.pin_all_but is not None
+            follows_an_arm = isinstance(op, FlipJump) and table_pool.options.pin_all_but is not None
             if target in pinned and not is_arm and not follows_an_arm:
                 jumped.add(target)
         for index, (plain_operand, pooled_operand) in enumerate(zip(_operands(op), _operands(pooled_op))):

@@ -17,6 +17,7 @@ from flipjump.interpreter.fjm_run import FLAT_MEMORY_AUTO_MAX_WORDS
 from flipjump.assembler.inner_classes import pins
 from flipjump.assembler.inner_classes import op_stream
 from flipjump.assembler.fj_parser import parse_macro_tree
+from flipjump.assembler.preprocessor import resolve_macros
 from tests.unit import relocation_proof
 from tests.unit.relocation_proof import prove_relocation
 from flipjump.assembler.inner_classes.offset_guard import OffsetGuard
@@ -266,8 +267,11 @@ def test_count_bits_keeps_its_pin(tmp_path: Path) -> None:
     pool = BlockPool(W)
     assemble([source], tmp_path / 'pooled.fjm', memory_width=W, show_progress=False, table_pool=pool)
     assert pool.pinned_words() and pool.unpins == {}
-    # count_switch, behind a `pad 16`, a value dst's flips can make
-    assert pool.offset_guard is not None and pool.offset_guard.pads[0x400] == 10
+    # count_switch, behind a `pad 16`, a value dst's flips can make (the guard comes with the expansion's op stream)
+    ops, _ = resolve_macros(
+        W, parse_macro_tree(get_file_tuples([str(source)], no_stl=False), W, True), table_pool=BlockPool(W)
+    )
+    assert ops.guard is not None and ops.guard.pads[0x400] == 10
 
 
 _real_alignment = vars(OffsetGuard)['alignment']  # the original, called by the patch
@@ -541,7 +545,7 @@ def test_the_default_flat_layout_is_compact(tmp_path: Path, memory_width: int) -
     plain, plain_span = _plain(tmp_path, text, memory_width)
     pool, pooled, span = _flat(tmp_path, text, memory_width)
     base = pool.pool_start()
-    assert pool.moved and pooled == plain and base & (base - 1) == 0 and pool.wflips_at() == pool.end
+    assert pool.moved and pooled == plain and base & (base - 1) == 0 and pool.wflips_at() == pool.layout.end
     assert base < 2 * plain_span * memory_width and span < 2 * plain_span
 
 
@@ -563,17 +567,19 @@ def _cli_pools(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *flags: str) -> 
 def test_the_cli_pool_gets_only_its_intended_arguments(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # G4: fj --pool-tables alone: the pool goes after the program, with no tuning knob
     (pool,) = _cli_pools(tmp_path, monkeypatch)
-    assert pool.after_program and pool.pool_end is None and pool.pin_all_but is None
-    assert (pool.max_slot_ops, pool.spread_factor, pool.spread_min_tables) == (32, 1, 256)
-    assert not (pool.pin_incomplete_groups or pool.heat) and pool.census and not pool.alias
+    options = pool.options
+    assert options.after_program and options.pool_end is None and options.pin_all_but is None
+    assert (options.max_slot_ops, options.spread_factor, options.spread_min_tables) == (32, 1, 256)
+    assert not (options.pin_incomplete_groups or options.heat) and pool.census and not pool.layout.alias
 
 
 def test_the_cli_pool_flags_reach_the_pool(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     options = 'pool-base=0x40000000,pool-end=0x80000000,max-slot-ops=64'
     flags = ['--pool-options', options + ',spread-factor=2, spread-min-tables=4,pin-incomplete-groups=1']
     (pool,) = _cli_pools(tmp_path, monkeypatch, *flags)
-    assert not pool.after_program and (pool.pool_base, pool.pool_end) == (0x40000000, 0x80000000)
-    assert (pool.max_slot_ops, pool.spread_factor, pool.spread_min_tables, pool.pin_incomplete_groups) == (
+    chosen = pool.options
+    assert not chosen.after_program and (chosen.pool_base, chosen.pool_end) == (0x40000000, 0x80000000)
+    assert (chosen.max_slot_ops, chosen.spread_factor, chosen.spread_min_tables, chosen.pin_incomplete_groups) == (
         64,
         2,
         4,
@@ -588,7 +594,7 @@ def test_a_flat_pool_that_places_no_table_is_no_pool(tmp_path: Path) -> None:
     assemble(source, tmp_path / 'plain.fjm', memory_width=64, show_progress=False)
     pool = BlockPool(64)
     assemble(source, tmp_path / 'pooled.fjm', memory_width=64, show_progress=False, table_pool=pool)
-    assert pool.end == 0 and pool.pool_start() == 1 << 64
+    assert pool.layout.end == 0 and pool.pool_start() == 1 << 64
     assert (tmp_path / 'pooled.fjm').read_bytes() == (tmp_path / 'plain.fjm').read_bytes()
 
 

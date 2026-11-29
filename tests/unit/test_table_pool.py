@@ -8,19 +8,24 @@ is reached only by jump, so its address is free to choose.
 """
 
 import collections
+import dataclasses
+import gc
 import re
 import tracemalloc
+import weakref
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Set
 
 import pytest
 
+import flipjump
 import flipjump.assembler.preprocessor as preprocessor
 import flipjump.assembler.inner_classes.table_pool as table_pool
 from flipjump import assemble
 from flipjump.assembler.inner_classes.pins import resolve_pinned
 from flipjump.assembler.fj_parser import parse_macro_tree
 from flipjump.assembler.inner_classes.expr import Expr
+from flipjump.assembler.inner_classes.offset_guard import OffsetGuard
 from flipjump.assembler.inner_classes.ops import MacroName, NewSegment
 from flipjump.assembler.preprocessor import PreprocessorData, is_relocatable, resolve_macros
 from flipjump.assembler.inner_classes.table_pool import (
@@ -28,6 +33,8 @@ from flipjump.assembler.inner_classes.table_pool import (
     DeferredTables,
     GroupCensus,
     HotSite,
+    PoolOptions,
+    Reason,
     heat_key,
     reserved_below,
 )
@@ -205,7 +212,9 @@ def _laid_out(width_hist: Dict[str, Dict[int, int]], **kwargs: Any) -> BlockPool
     """a pool with the blocks of this census laid out, as place_deferred lays them out"""
     pool = BlockPool(W, POOL_BASE, **kwargs)
     for group, hist in width_hist.items():
-        pool.census[group] = GroupCensus(Expr(group), dict(hist))  # the group's word, as the expansion records it
+        pool.census.groups[group] = GroupCensus(
+            Expr(group), dict(hist)
+        )  # the group's word, as the expansion records it
     pool.lay_out_blocks({group: dict(hist) for group, hist in width_hist.items()})
     return pool
 
@@ -456,15 +465,15 @@ def test_a_counted_table_joins_the_census_and_a_too_wide_one_stays_inline() -> N
     pool = BlockPool(W, POOL_BASE)
     word = Expr('g')
     assert [pool.count_table('g', word, 16, width) for width in (16, 16, 31)] == [None] * 3  # they leave the stream
-    assert pool.count_table('g', word, 16, 40) == table_pool.KEPT_TOO_WIDE  # wider than max_slot_ops (32)
-    assert pool.count_table(None, None, 16, 16) == table_pool.KEPT_NO_JUMP_WORD
+    assert pool.count_table('g', word, 16, 40) == table_pool.Reason.TOO_WIDE  # wider than max_slot_ops (32)
+    assert pool.count_table(None, None, 16, 16) == table_pool.Reason.NO_JUMP_WORD
     assert pool.census == {'g': GroupCensus(word, {16: 2, 31: 1, 40: 1})}
 
 
 def test_a_table_of_one_op_stays_inline_whatever_its_pad() -> None:
     pool = BlockPool(W, POOL_BASE)
     word = Expr('g')
-    assert [pool.count_table('g', word, pad, 1) for pad in (1, 16)] == [table_pool.KEPT_ONE_OP] * 2
+    assert [pool.count_table('g', word, pad, 1) for pad in (1, 16)] == [table_pool.Reason.ONE_OP] * 2
     assert [pool.count_table('g', word, pad, 2) for pad in (2, 16)] == [None] * 2  # (shorter than its pad: it moves)
     assert pool.census == {'g': GroupCensus(word, {2: 1, 16: 1})}
 
@@ -495,7 +504,7 @@ def test_a_declared_table_of_one_op_stays_inline_and_the_program_runs_the_same(
     source = TABLE_OF_OPS_PROGRAM.replace('{PAD}', str(pad)).replace('{TABLE}', table)
     pool = BlockPool(W, POOL_BASE)
     assert build_and_run(source, tmp_path, pool)[0] == build_and_run(source, tmp_path, None, name='inline')[0] == b'A'
-    assert (pool.moved, pool.kept_inline) == ((1, {}) if moves else (0, {table_pool.KEPT_ONE_OP: 1}))
+    assert (pool.moved, pool.kept_inline) == ((1, {}) if moves else (0, {table_pool.Reason.ONE_OP: 1}))
 
 
 def test_a_block_hands_out_slots_and_pins_the_word() -> None:
@@ -510,7 +519,7 @@ def test_a_table_too_wide_for_any_slot_declines_and_breaks_the_group() -> None:
     assert pool.blocks['g'].sub_blocks == {16: (0, 2)} and _reserve(pool) == POOL_BASE
     assert _reserve(pool, 40) is None and pool.blocks['g'].broken
     assert pool.pinned_words() == {}  # a broken group is never pinned...
-    pool.pin_incomplete_groups = True
+    pool.options = dataclasses.replace(pool.options, pin_incomplete_groups=True)
     assert list(pool.pinned_words().values()) == [POOL_BASE]  # ...unless the caller opts in
 
 
@@ -545,7 +554,7 @@ def test_the_runtime_words_are_never_relocated() -> None:
     data.labels['stl.IO'] = 64
     assert data.mover is not None
     assert not data.mover.begin(16, '', 16, sum_expr('stl.IO', 32), 'T')
-    assert pool.kept_inline == {table_pool.KEPT_RUNTIME_WORD: 1} and not pool.census  # it stayed inline
+    assert pool.kept_inline == {table_pool.Reason.RUNTIME_WORD: 1} and not pool.census  # it stayed inline
     assert data.mover.begin(16, '', 16, sum_expr('x', 32), 'T')
     assert len(pool.census) == 1 and len(pool.kept_inline) == 1
 
@@ -960,6 +969,50 @@ def test_the_pool_is_importable_from_the_preprocessor_too() -> None:
     assert getattr(preprocessor, 'BlockPool') is table_pool.BlockPool
 
 
+def test_the_pool_and_its_options_are_exported_from_flipjump() -> None:
+    assert (flipjump.BlockPool, flipjump.PoolOptions) == (table_pool.BlockPool, table_pool.PoolOptions)
+
+
+# --- the pool's parts: its options, what the expansion told it, where it put the tables, what it did ---
+
+
+def test_a_pool_is_its_options_census_layout_and_report(tmp_path: Path) -> None:
+    pool = BlockPool(W, POOL_BASE, max_slot_ops=16, pin_all_but=['b'])
+    assert pool.options == PoolOptions(W, POOL_BASE, max_slot_ops=16, pin_all_but=('b',))
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        setattr(pool.options, 'max_slot_ops', 8)
+    build_and_run(XOR_PROGRAM, tmp_path, pool)
+    assert pool.census and not pool.census.reads_words_raw and pool.layout.blocks
+    assert pool.report.moved == len(pool.report.table_sites) > 0 and pool.report.pinned
+
+
+def test_a_pool_made_from_options_has_them() -> None:
+    options = PoolOptions(W, POOL_BASE, pool_end=POOL_BASE << 1, spread_factor=2, heat={'g': [HotSite('s', 0, 16)]})
+    assert BlockPool.from_options(options).options == options
+
+
+def test_a_reason_reads_as_its_text(tmp_path: Path) -> None:
+    pool = BlockPool(W, POOL_BASE)
+    build_and_run(POINTER_PROGRAM, tmp_path, pool)
+    assert pool.report.unpins == {'the pointer runtime': 20} and list(pool.report.unpins) == [Reason.POINTER_RUNTIME]
+    assert f'{Reason.ONE_OP}' == 'it has one op'
+
+
+def test_the_offset_guard_does_not_outlive_the_assembly(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    guards: List['weakref.ReferenceType[OffsetGuard]'] = []
+    real_init = OffsetGuard.__init__
+
+    def recording_init(self: OffsetGuard, *args: Any, **kwargs: Any) -> None:
+        real_init(self, *args, **kwargs)
+        guards.append(weakref.ref(self))
+
+    monkeypatch.setattr(OffsetGuard, '__init__', recording_init)
+    pool = BlockPool(W, POOL_BASE)
+    build_and_run(XOR_PROGRAM, tmp_path, pool)
+    gc.collect()
+    assert pool.moved and len(guards) == 1 and guards[0]() is None
+
+
 # --- the edges of the memory, and what a pool is asked ---
 
 ONE_XOR = """
@@ -1167,7 +1220,7 @@ def test_tables_too_wide_to_move_need_no_room_in_the_pool(tmp_path: Path) -> Non
     reference, _, _ = build_and_run(XOR_PROGRAM, tmp_path, None, name='plain')
     pool = BlockPool(W, POOL_BASE, max_slot_ops=8, pool_end=POOL_BASE + 2 * W)
     assert build_and_run(XOR_PROGRAM, tmp_path, pool)[0] == reference
-    assert pool.moved == 0 and set(pool.kept_inline) == {table_pool.KEPT_TOO_WIDE}
+    assert pool.moved == 0 and set(pool.kept_inline) == {table_pool.Reason.TOO_WIDE}
 
 
 # a wflip at an address that is no word's start flips bits of two words: x's jump word, and the one after it

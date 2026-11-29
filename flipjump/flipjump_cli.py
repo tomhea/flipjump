@@ -286,13 +286,14 @@ def assemble(
 
 def print_table_pool_summary(table_pool: BlockPool) -> None:
     """Print what the pool did: the tables it moved and the words it pinned, then what it left as it was, by why."""
-    if table_pool.moved:
-        first = min(site.address for site in table_pool.table_sites if site.address)
-        moved = f'{table_pool.moved} tables moved, to [{hex(first)}, {hex(table_pool.end)})'
+    report = table_pool.report
+    if report.moved:
+        first = min(site.address for site in report.table_sites if site.address)
+        moved = f'{report.moved} tables moved, to [{hex(first)}, {hex(table_pool.layout.end)})'
     else:
         moved = 'no table moved'
-    print(f'  table pool:      {moved}; {len(table_pool.pinned)} words pinned')
-    for what, reasons in (('tables kept in place', table_pool.kept_inline), ('words not pinned', table_pool.unpins)):
+    print(f'  table pool:      {moved}; {len(report.pinned)} words pinned')
+    for what, reasons in (('tables kept in place', report.kept_inline), ('words not pinned', report.unpins)):
         for why, count in reasons.items():
             print(f'    {what}: {count} - {why}')
 

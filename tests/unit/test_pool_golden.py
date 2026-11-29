@@ -369,7 +369,7 @@ def test_golden_extra(tmp_path: Path, heat: Heat, config: str) -> None:
     pool = make(heat)
     digests = _digests(tmp_path, heat, pool)
     digests['stats']['overflowed'] = pool_stats(pool)['overflowed']
-    digests['stats']['end'] = pool.end
+    digests['stats']['end'] = pool.layout.end
     print(json.dumps(digests, indent=1))
     assert digests['stats']['allocated'] >= 200
     assert digests == golden

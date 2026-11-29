@@ -20,9 +20,8 @@ from flipjump.assembler.inner_classes.ops import CodePosition, FlipJump, Macro, 
 from flipjump.assembler.inner_classes.table_pool import (
     BlockPool,
     DeferredTables,
-    KEPT_RUNTIME_WORD,
-    KEPT_TOO_WIDE,
     POINTER_RUNTIME_LABELS,
+    Reason,
     heat_key,
     reserved_below,
 )
@@ -52,21 +51,11 @@ class TableMover:
     """The part of a preprocessor that moves the declared tables to a pool (see the module docstring)."""
 
     def __init__(self, data: PreprocessorData, pool: BlockPool):
-        if pool.offset_guard is not None:
-            raise FlipJumpPreprocessorException(
-                'table-placement: this pool already laid out an assembly; construct a fresh one for every assemble()'
-            )
-        if pool.memory_width != data.memory_width:
-            raise FlipJumpPreprocessorException(
-                f'table-placement: the pool is for w={pool.memory_width}, and the program is assembled at '
-                f'w={data.memory_width}'
-            )
+        pool.begin_expansion(data.memory_width)
         self.data = data  # the preprocessor it is part of
         self.pool = pool
-        # checks that moving a table changes no operand
-        self.guard = pool.offset_guard = OffsetGuard(
-            pool.pool_start(), data.labels, where=self._where, emitting=self._emitting
-        )
+        # checks that moving a table changes no operand. It goes with the result's op stream to labels-resolve.
+        self.guard = OffsetGuard(pool.pool_start(), data.labels, where=self._where, emitting=self._emitting)
         self.tables = DeferredTables()  # the tables met, queued for the pool
         # the moved tables' ops: each table is a NewSegment and its ops. place_tables appends them to the result.
         self.table_ops = OpStream(data.op_refs, data.labels, self.guard)
@@ -116,7 +105,7 @@ class TableMover:
             uses_pointers = bool(get_used_labels(macro.ops) & POINTER_RUNTIME_LABELS)
             facts = self._macro_facts[id(macro)] = (_dollar_ops(macro), uses_pointers)
         if facts[1]:
-            self.pool.reads_words_raw = True
+            self.pool.census.reads_words_raw = True
         return facts[0]
 
     def dollar(
@@ -176,8 +165,8 @@ class TableMover:
         site = sys.intern(heat_key(labels_prefix))
         kept = self._why_kept_inline(group, word, ops_alignment, table_ops)
         if kept is not None:
-            self.pool.kept_inline[kept] = self.pool.kept_inline.get(kept, 0) + 1
-            if kept == KEPT_TOO_WIDE:  # the pool still counts it in its group
+            self.pool.report.count_kept_inline(kept)
+            if kept is Reason.TOO_WIDE:  # the pool still counts it in its group
                 self.tables.add(group or '', ops_alignment, table_ops, site, None)
             return False
         # (a raw program's table may have no group: BlockPool._place_cheapest)
@@ -187,13 +176,13 @@ class TableMover:
 
     def _why_kept_inline(
         self, group: Optional[str], word: Optional[Expr], ops_alignment: int, table_ops: int
-    ) -> Optional[str]:
+    ) -> Optional[Reason]:
         """Return why the table the expansion reached stays inline, or None if it moves."""
         unsafe = self.guard.why_stay_inline(self.data.curr_address)
         if unsafe is not None:
             return unsafe
         if word is not None and self._is_runtime_word(word):
-            return KEPT_RUNTIME_WORD
+            return Reason.RUNTIME_WORD
         return self.pool.count_table(group, word, ops_alignment, table_ops)
 
     def _is_runtime_word(self, word: Expr) -> bool:

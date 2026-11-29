@@ -200,7 +200,7 @@ def pools(memory_width: int, rng: random.Random) -> Dict[str, Callable[[], Block
 
     def tight() -> BlockPool:
         cli_pool = made['cli']  # (it ran first: its extent says how much room the tables take)
-        used = cli_pool.end - cli_pool.pool_base if cli_pool.end else 64 * 2 * memory_width
+        used = cli_pool.layout.end - cli_pool.layout.base if cli_pool.layout.end else 64 * 2 * memory_width
         span = max(32 * memory_width, int(used * rng.uniform(0.3, 0.95)) // (2 * memory_width) * 2 * memory_width)
         return BlockPool(memory_width, base, pool_end=base + span, pin_incomplete_groups=rng.random() < 0.5)
 
