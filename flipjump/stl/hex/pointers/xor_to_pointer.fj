@@ -50,7 +50,7 @@ ns hex {
         .pointers.xor_byte_to_flip_ptr hex
     }
 
-    //  Time Complexity: n(7@+18) + w(0.5@+4)
+    //  Time Complexity: w(0.5@+4) + n(7@+18)
     // Space Complexity: n((w-#w)(@+18) + 5@+76)
     //   like:  hex.xor *ptr[:n], hex[:n]
     // ptr is a hex[:w/4] that holds an address, which we assume is an hex-variable, which is dw-aligned.
@@ -63,7 +63,7 @@ ns hex {
         rep(n-1, i) .pointers.advance_and_xor_to_flip_ptr 1, hex + (i+1)*dw
     }
 
-    //  Time Complexity: n(12@+30) + w(0.5@+4)
+    //  Time Complexity: w(0.5@+4) + n(12@+30)
     // Space Complexity: n((w-#w)(@+18) + 10@+152)
     //   like:  hex.xor *ptr[:n], hex[:2n]
     // ptr is a hex[:w/4] that holds an address, which we assume is an hex-variable, which is dw-aligned.
@@ -78,7 +78,7 @@ ns hex {
 
     ns pointers {
         //  Time Complexity: h(5@+12) + 2@+6
-        // Space Complexity: h(5@+76) + (w-#w)(@+18)
+        // Space Complexity: (w-#w)(@+18) + h(5@+76)
         //   the armed fields += 2w;  then *armed ^= hex[:h]      (h is 1 or 2)
         // @requires stl.ptr_init (or stl.startup_and_init_all).
         def advance_and_xor_to_flip_ptr h, hex {
@@ -129,11 +129,11 @@ ns hex {
             rep(2, i) .xor_hex_to_flip_ptr hex+i*dw, 4*i
         }
 
-        //  Time Complexity: 5(PTR_WIDE/4)@ + 12(PTR_WIDE/4)
-        // Space Complexity: 5(PTR_WIDE/4)@ + 76(PTR_WIDE/4)
-        //   xors a whole cell (PTR_WIDE/4 hexes) to the cell pointed by hex.pointers.to_flip.
+        //  Time Complexity: B(1.25@+3)      // B = PTR_WIDE
+        // Space Complexity: B(1.25@+19)
+        //   xors a whole cell (B/4 hexes) to the cell pointed by hex.pointers.to_flip.
         //   use after:  .pointers.set_flip_and_jump_pointers ptr
-        //   does:       .xor *ptr, hex[:PTR_WIDE/4]    (as it uses the address in to_flip)
+        //   does:       .xor *ptr, hex[:B/4]    (as it uses the address in to_flip)
         // @Assumes: to_flip holds the dw-aligned address of a cell.
         def xor_cell_to_flip_ptr hex {
             rep(hex.pointers.PTR_WIDE/4, i) .xor_hex_to_flip_ptr hex+i*dw, 4*i

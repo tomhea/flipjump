@@ -21,11 +21,11 @@ ns hex {
         .xor 2, dst, hex.pointers.read_byte
     }
 
-    //  Time Complexity: w(0.5@+4) + (1+2*PTR_WIDE/4)@ + PTR_WIDE/2 + 21   (at w=64)
-    // Space Complexity: w(0.5@+22) + (1+2*PTR_WIDE/4)@ + 24(PTR_WIDE/4) + 16
-    //   like:  dst[:PTR_WIDE/4] ^= *ptr
-    //   Reads a whole cell (all PTR_WIDE bits) in one dereference.
-    // dst is a hex[:PTR_WIDE/4]. ptr is a hex[:w/4] holding a dw-aligned address.
+    //  Time Complexity: w(0.5@+4)  + (0.5B+1)@ + 0.5B+21      // B = PTR_WIDE
+    // Space Complexity: w(0.5@+22) + (0.5B+1)@ + 6B+16
+    //   like:  dst[:B/4] ^= *ptr
+    //   Reads a whole cell (all B bits) in one dereference.
+    // dst is a hex[:B/4]. ptr is a hex[:w/4] holding a dw-aligned address.
     // @requires stl.ptr_init (or stl.startup_and_init_all).
     def xor_cell_from_ptr dst, ptr < hex.pointers.read_byte {
         .pointers.set_flip_and_jump_pointers ptr
@@ -69,9 +69,9 @@ ns hex {
             .read_cell_chained start
         }
 
-        //  Time Complexity: 18   (on average: two moves of to_flip+w, 5.7 + 2.9; the read, 5 + the byte's set bits)
-        // Space Complexity: 9    (on average: the two moves of to_flip+w, 5.7 + 2.9 ops)
-        //   hex.pointers.read_byte[:PTR_CELL_BITS/4] ^= *armed    (one read of a chain of reads)
+        //  Time Complexity: 0.5C+14   (on average)      // C = PTR_CELL_BITS
+        // Space Complexity: 9         (on average)
+        //   hex.pointers.read_byte[:C/4] ^= *armed    (one read of a chain of reads)
         // @Assumes: to_flip+w holds prev_return (0 if it's clear), and .ret_after_read_byte jumps to to_flip.
         // @requires stl.ptr_init (or stl.startup_and_init_all).
         def read_cell_chained prev_return @ read, cleanup < .to_flip, .to_jump {
@@ -83,11 +83,10 @@ ns hex {
           cleanup:
         }
 
-        //  Time Complexity: (1+PTR_CELL_BITS/4)@ + PTR_CELL_BITS/2 + 21   (for w=64, where dbit+bits has 5 set bits;
-        //       that is 3@+25 for the default PTR_CELL_BITS=8)
-        // Space Complexity: (1+PTR_CELL_BITS/4)@ + 12(PTR_CELL_BITS/4) + 16
+        //  Time Complexity: (0.25C+1)@ + 0.5C+21      // C = PTR_CELL_BITS
+        // Space Complexity: (0.25C+1)@ + 3C+16
         //   use after:  hex.pointers.set_flip_and_jump_pointers ptr
-        //   does:       hex.pointers.read_byte[:PTR_CELL_BITS/4] = *ptr
+        //   does:       hex.pointers.read_byte[:C/4] = *ptr
         //
         // ptr is a hex[:w/4] that holds an address, which we assume is dw-aligned.
         // @requires stl.ptr_init (or stl.startup_and_init_all).
@@ -95,10 +94,10 @@ ns hex {
             .read_cell_from_inners_ptrs .PTR_CELL_BITS, .ret_after_read_byte
         }
 
-        //  Time Complexity: (1+PTR_WIDE/4)@ + PTR_WIDE/2 + 21   (for w=64, where dbit+bits has 5 set bits)
-        // Space Complexity: (1+PTR_WIDE/4)@ + 12(PTR_WIDE/4) + 16
+        //  Time Complexity: (0.25B+1)@ + 0.5B+21      // B = PTR_WIDE_BITS
+        // Space Complexity: (0.25B+1)@ + 3B+16
         //   use after:  hex.pointers.set_flip_and_jump_pointers ptr
-        //   does:       hex.pointers.read_byte[:PTR_WIDE_BITS/4] = *ptr     (through the wide table)
+        //   does:       hex.pointers.read_byte[:B/4] = *ptr     (through the wide table)
         //
         // ptr is a hex[:w/4] that holds an address, which we assume is dw-aligned.
         // @Assumes: PTR_WIDE_BITS > 0.
@@ -107,8 +106,8 @@ ns hex {
             .read_cell_from_inners_ptrs .PTR_WIDE_BITS, .ret_after_read_wide
         }
 
-        //  Time Complexity: (1+bits/4)@ + bits/2 + 21   (for w=64, where dbit+bits has 5 set bits)
-        // Space Complexity: (1+bits/4)@ + 3bits + 16
+        //  Time Complexity: (bits/4+1)@ + bits/2 + 21
+        // Space Complexity: (bits/4+1)@ + 3bits + 16
         //   use after:  hex.pointers.set_flip_and_jump_pointers ptr
         //   does:       hex.pointers.read_byte[:bits/4] = *ptr
         // bits picks the decoder table (PTR_CELL_BITS or PTR_WIDE_BITS), and ret is that table's return opcode.

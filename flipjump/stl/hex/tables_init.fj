@@ -109,7 +109,7 @@ ns hex {
             ..xor_zero dst+(n-1)*dw, .res
         }
 
-        //  Time Complexity: 2      (the median; 2.3 on average, see the stl README; @/2-2 when prev_return is 0)
+        //  Time Complexity: 2.3    (on average; @/2-2 when prev_return is 0)
         // Space Complexity: 2      (@/2-2 when prev_return is 0)
         //   Moves .ret from prev_return to this macro's end, and jumps to jumper_to_table; the table returns here.
         // @Assumes: .ret holds prev_return (0 if it's clear), and no other hex table operation runs inside the chain.

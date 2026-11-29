@@ -42,7 +42,7 @@ ns hex {
     }
 
     //  Time Complexity: n*L(3@+7) + n*b(3@+38) + n(7@+50)
-    //       for L==n, b==n/2: n^2(4.5@+26)
+    //       at worst (L == b == n): n^2(6@+45)
     // Space Complexity: n(20@+481)
     //
     //   res[:n] = a[:n] * b[:n]
@@ -128,7 +128,7 @@ ns hex {
           return:
         }
 
-        //  Time Complexity: 2@+34      (when chained; see hex.tables.chained_jump)
+        //  Time Complexity: 2@+34
         // Space Complexity: 2@+26
         //   The chained form of add_mul: jumps to the add_mul flow of x, and returns to this macro's end,
         //   with the result in hex.tables.res (not yet xored into res).
@@ -273,7 +273,7 @@ ns hex {
         }
     }
 
-    //  Time Complexity: n^2(12@+28) + n*b(6@+76)     (hex.mul's at 2n; b <= 2n is the smaller operand's non-zero hexes)
+    //  Time Complexity: n^2(12@+28) + n*b(6@+76)     // b = the smaller operand's non-zero hexes (at most 2n)
     // Space Complexity: n(48@+1066)
     //   dst[:n] = (a[:n] * b[:n]) >> 4f    (signed fixed-point multiply)
     //
@@ -296,7 +296,7 @@ ns hex {
       end:
     }
 
-    //  Time Complexity: (n^2/2 + nf)(3@+38)     (+ f^2(1.5@+19) when b is negative)
+    //  Time Complexity: (n+f)^2(1.5@+19)
     // Space Complexity: (n+f)^2(1.5@+27)
     //   dst[:n] = (a[:n] * b[:n]) >> 4f    (signed fixed-point multiply - the same result as fixed_mul)
     //
@@ -321,8 +321,8 @@ ns hex {
       end:
     }
 
-    //  Time Complexity: on*n(3@+14) + (#c-1)n(@+1)          (on = the on-bits of c)
-    // Space Complexity: on*n(3@+54) + (#c-1)n(@+28)
+    //  Time Complexity: n(on(3@+14) + (#c-1)(@+1))      // on = the on-bits of c
+    // Space Complexity: n(on(3@+54) + (#c-1)(@+28))
     //   dst[:n] = src[:n] * c    (c is a constant, c >= 0)
     //
     // dst,src are hex[:n] (dst may alias src).
@@ -338,8 +338,8 @@ ns hex {
       end:
     }
     ns mul_const {
-        //  Time Complexity: on*n(3@+14) + shift*n(@+1)
-        // Space Complexity: on*n(3@+54) + shift*n(@+28)
+        //  Time Complexity: n(on(3@+14) + shift(@+1))
+        // Space Complexity: n(on(3@+54) + shift(@+28))
         //   if on: dst[:n] += shifted[:n]
         //   if shift: shifted[:n] <<= 1
         // on, shift are constants (0/1).

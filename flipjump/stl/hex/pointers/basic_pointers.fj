@@ -1,15 +1,17 @@
 ns hex {
     ns pointers {
         // NOTE: must be placed just after the startup, so that the read_ptr_byte_table will be at op
-        //       exactly 2^PTR_CELL_BITS (256 by default).
+        //       exactly 2^C (256 by default).
         //
-        // Space Complexity: 0.5w + 2^PTR_CELL_BITS + PTR_WIDE/4 + 3 + wide_table_init's   (0.5w+261 at the defaults)
+        //  Time Complexity: C       (a read's walk through the read table, at most)
+        // Space Complexity: 0.5w + 2^C + B/4 + 3   (a wide table adds 2^B+1)
         //   Initializes the global opcodes and pointer-copies required for the pointers macros.
         //   Initializes the read-byte-handling table and the result/return variables to the read-byte table.
-        // A pointed cell must hold a value below 2^PTR_CELL_BITS (2^PTR_WIDE_BITS for a wide read), and a pointer
-        //   must be dw-aligned: anything else is a wild jump.
+        // C = PTR_CELL_BITS, B = PTR_WIDE. The read table has 2^C entries, one per cell value.
+        // A pointed cell must hold a value below 2^C (2^B for a wide read), and a pointer must be
+        //   dw-aligned: anything else is a wild jump.
         //
-        // @output-param read_byte:  hex[:PTR_WIDE/4] variable. After jumping into ptr_jump, it's xored with the read byte.
+        // @output-param read_byte:  hex[:B/4] variable. After jumping into ptr_jump, it's xored with the read byte.
         // @output-param ret_after_read_byte:  The return address. Jumps to it after finishing reading a byte.
         //
         // @output-param to_flip:  address of opcode that holds a flipping address in its first word. jumping into it will flip wanted bit.
@@ -27,7 +29,6 @@ ns hex {
                 .PTR_CELL_BITS__must_leave_dbit_plus_it_below_dw
 
             pad 1<<.PTR_CELL_BITS
-          // Time Complexity: PTR_CELL_BITS (when jumping to hex.pointers.to_jump, until finished)
           // Entry d flips d's top set bit into read_byte and jumps to entry d-without-it.
           read_ptr_byte_table:
             rep(1<<.PTR_CELL_BITS, d) stl.fj \
@@ -54,8 +55,10 @@ ns hex {
             hex.vec w/4, 0
         }
 
-        // Space Complexity: 2^PTR_WIDE_BITS + 1
-        //   The wide decoder table, at op exactly 2^PTR_WIDE_BITS (a wide read flips dbit+PTR_WIDE_BITS to land here).
+        //  Time Complexity: B       (a wide read's walk through the table, at most)
+        // Space Complexity: 2^B + 1
+        //   Lays the wide read table at op 2^B: 2^B entries, one per wide-cell value, and its return op.
+        // B = PTR_WIDE_BITS.
         // @requires hex.pointers.ptr_init (stl.ptr_init lays it, when PTR_WIDE_BITS > 0)
         def wide_table_init @ read_ptr_wide_table < .read_byte > ret_after_read_wide {
             rep(.PTR_WIDE_BITS % 4 != 0, i) \
@@ -110,7 +113,7 @@ ns hex {
             .set_flip_and_jump_pointers ptr
         }
 
-        //  Time Complexity: 2@+6           (two advance_bits on average: the carry stops on 1 bit in 2)
+        //  Time Complexity: 2@+6           (on average)
         // Space Complexity: (w-#w)(@+18)
         //   to_flip = to_jump{+w} = to_ptr_var += 2w
         // @Assumes: the armed address is dw-aligned.
