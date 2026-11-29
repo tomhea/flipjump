@@ -95,23 +95,24 @@ def test_a_small_program_runs_flat_from_the_api_too(tmp_path: Path, monkeypatch:
 
 
 @native_engine_required
-def test_a_failed_compiled_flat_memory_says_how_to_run_it_from_the_api(
+def test_a_failed_compiled_flat_memory_says_what_asked_for_it_from_the_api(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fjm_path = assemble_to_path(high_segment_program(FLAT_MEMORY_AUTO_MAX_WORDS), tmp_path, memory_width=32)
+    span = read_fjm_header(fjm_path).span_words
     patch_run_header(fjm_path, run_flags=RUN_FLAG_FLAT_MEMORY)
     monkeypatch.setenv('FLIPJUMP_TEST_FLAT_ALLOC_FAIL', '1')
-    with pytest.raises(
-        FlipJumpFlatMemoryException,
-        match=r'(?s)compiled into the \.fjm with --flat-memory.*Running it with --no-flat-memory might fix that',
-    ):
-        flipjump_quickstart.run(fjm_path, io_device=StandardIO(False), show_progress=False, print_termination=False)
-    with pytest.raises(
-        FlipJumpFlatMemoryException, match=r'(?s)--flat-memory was given.*Running it with --no-flat-memory might'
-    ):
-        flipjump_quickstart.run(
-            fjm_path, io_device=StandardIO(False), show_progress=False, print_termination=False, flat_memory=True
-        )
+    for flat_memory, source in ((None, 'fjm'), (True, 'flat_memory')):
+        with pytest.raises(FlipJumpFlatMemoryException) as failure:
+            flipjump_quickstart.run(
+                fjm_path,
+                io_device=StandardIO(False),
+                show_progress=False,
+                print_termination=False,
+                flat_memory=flat_memory,
+            )
+        assert (failure.value.source, failure.value.window_words) == (source, span)
+        assert '--' not in str(failure.value)  # a python caller gave no command-line flag: the message names none
     # the control: the advice works - flat_memory=False runs it (paged), whatever the .fjm says
     statistics = flipjump_quickstart.run(
         fjm_path, io_device=StandardIO(False), show_progress=False, print_termination=False, flat_memory=False

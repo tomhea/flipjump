@@ -31,7 +31,6 @@ except ImportError:  # the native engine is optional - fall back to the pure-pyt
 from flipjump.interpreter.debugging.breakpoints import BreakpointHandler, handle_breakpoint
 from flipjump.utils.classes import TerminationCause, RunStatistics
 from flipjump.utils.constants import LAST_OPS_DEBUGGING_LIST_DEFAULT_LENGTH
-from flipjump.utils.functions import readable_int
 from flipjump.utils.progress import ProgressBar
 from flipjump.utils.exceptions import (
     FlipJumpFlatMemoryException,
@@ -253,19 +252,6 @@ def flat_window(
     if span <= FLAT_MEMORY_AUTO_MAX_WORDS:
         return FlatWindow(span, False, 'auto')
     return FlatWindow(DEFAULT_FLAT_MAX_WORDS, False, 'default')
-
-
-def flat_memory_failure_message(flat_error: FlipJumpFlatMemoryException, window: FlatWindow) -> str:
-    """what to tell the user when the flat memory a run asked for could not be allocated"""
-    cause = {
-        'flat_memory': '--flat-memory was given',
-        'fjm': 'this program asks for flat memory (compiled into the .fjm with --flat-memory)',
-    }.get(window.source, 'flat memory was asked for')
-    fix = '\nRunning it with --no-flat-memory might fix that, at a cost of speed.' if window.required else ''
-    return (
-        f"flipjump: {cause}: the whole program in one array of {readable_int(flat_error.window_words)} words, "
-        f"and allocating it failed ({flat_error}).{fix}"
-    )
 
 
 def run(

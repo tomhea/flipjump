@@ -27,7 +27,7 @@ from flipjump.utils.constants import (
 )
 from flipjump.utils.exceptions import FlipJumpFlatMemoryException
 from flipjump.utils.functions import get_file_tuples, get_temp_directory_suffix
-from flipjump.interpreter.fjm_run import TerminationStatistics, flat_memory_failure_message, flat_window
+from flipjump.interpreter.fjm_run import TerminationStatistics, flat_window
 
 
 def assemble(
@@ -212,9 +212,8 @@ def debug(
                 flat_required=window.required,
             )
         except FlipJumpFlatMemoryException as flat_error:
-            # the engine says what it could not allocate; this says why it was asked for and how to run anyway
-            message = flat_memory_failure_message(flat_error, window)
-            raise FlipJumpFlatMemoryException(message, flat_error.window_words) from flat_error
+            # the engine says what it could not allocate; this adds what asked for it
+            raise FlipJumpFlatMemoryException(str(flat_error), flat_error.window_words, window.source) from flat_error
         if print_termination:
             # devices that echo output live (e.g. verbose StandardIO) already showed it during the
             # run - don't re-dump the buffered output in the termination summary.
