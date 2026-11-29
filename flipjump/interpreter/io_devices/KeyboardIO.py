@@ -98,7 +98,7 @@ class KeyboardIO(IODevice):
         self.tic = 0
         self._pending_input_bits: Deque[bool] = deque()
 
-        self._output = b''
+        self._output = bytearray()
         self._current_output_byte = 0
         self._output_bits_count = 0
 
@@ -131,11 +131,11 @@ class KeyboardIO(IODevice):
         self._current_output_byte |= bit << self._output_bits_count
         self._output_bits_count += 1
         if self._output_bits_count == 8:
-            self._output += self._current_output_byte.to_bytes(1, 'little')
+            self._output.append(self._current_output_byte)
             self._current_output_byte = 0
             self._output_bits_count = 0
 
     def get_output(self, *, allow_incomplete_output: bool = False) -> bytes:
         if not allow_incomplete_output and self._output_bits_count != 0:
             raise IncompleteOutput('the keyboard device was sent an unaligned number of output bits')
-        return self._output
+        return bytes(self._output)
