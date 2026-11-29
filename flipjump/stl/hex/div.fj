@@ -163,7 +163,8 @@ ns hex {
     //  Time Complexity: n^2(68@+232)
     // Space Complexity: n(54.5@+799)
     //   if b==0: goto div0
-    //   dst[:n] = (a[:n] << 4f) / b[:n]    (signed fixed-point divide, truncated toward zero)
+    //   integer view:          dst[:n] = (a[:n] << 4f) / b[:n]    (signed, truncated toward zero)
+    //   Q-format fixed-point:  dst[:n] = a[:n] / b[:n]            (signed, with f fraction-hexes)
     //
     // a,b,dst are signed Q-format hex[:n] with f fraction-hexes (dst may alias a/b). div0 is an address.
     // The quotient is truncated to n hexes (it wraps modulo 2^4n).

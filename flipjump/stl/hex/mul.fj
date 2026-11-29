@@ -275,7 +275,8 @@ ns hex {
 
     //  Time Complexity: n^2(12@+28) + n*b(6@+76)     // b = the smaller operand's non-zero hexes (at most 2n)
     // Space Complexity: n(48@+1066)
-    //   dst[:n] = (a[:n] * b[:n]) >> 4f    (signed fixed-point multiply)
+    //   integer view:          dst[:n] = (a[:n] * b[:n]) >> 4f    (signed)
+    //   Q-format fixed-point:  dst[:n] = a[:n] * b[:n]            (signed, with f fraction-hexes)
     //
     // a,b,dst are signed Q-format hex[:n] with f fraction-hexes (dst may alias a/b).
     // The result is truncated to n hexes (it wraps modulo 2^4n).
@@ -298,7 +299,9 @@ ns hex {
 
     //  Time Complexity: (n+f)^2(1.5@+19)
     // Space Complexity: (n+f)^2(1.5@+27)
-    //   dst[:n] = (a[:n] * b[:n]) >> 4f    (signed fixed-point multiply - the same result as fixed_mul)
+    //   integer view:          dst[:n] = (a[:n] * b[:n]) >> 4f    (signed)
+    //   Q-format fixed-point:  dst[:n] = a[:n] * b[:n]            (signed, with f fraction-hexes)
+    // The same result as hex.fixed_mul.
     //
     // a,b,dst are signed Q-format hex[:n] with f fraction-hexes (dst may alias a/b).
     // @Assumes: 0 < f <= n.
