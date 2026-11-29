@@ -4,7 +4,7 @@ The pygame-ce window of the interactive io-devices, and the devices that use it.
 PygameWindow owns the one SDL window. It queues key events (io_devices/README.md's keycodes), presents frames,
 toggles fullscreen on F11, and raises KeyboardInterrupt when closed (a clean end of the run).
 PcIO.interactive() puts the screen and the keyboard on one window. SDL sends keys only to an open window: the
-screen opens it on init_screen, and ensure_open_for_input opens a small one for a keyboard with no screen.
+screen opens it on init_screen.
 Use it from the main thread (macOS/SDL need that).
 It needs pygame-ce (`pip install flipjump[io]`). Upstream pygame has the same module name, so `_import_pygame`
 checks IS_CE.
@@ -23,10 +23,8 @@ from flipjump.interpreter.io_devices.KeyboardIO import KeyboardIO, KeyEventSourc
 from flipjump.interpreter.io_devices.ScreenIO import InMemoryScreen
 from flipjump.utils.exceptions import IODeviceException
 
-# some of the keycodes delivered to the program (io_devices/README.md, "Keycodes")
-KEYCODE_LEFT_CTRL, KEYCODE_LEFT_SHIFT, KEYCODE_LEFT_ALT, KEYCODE_LEFT_GUI = 0x80, 0x81, 0x82, 0x83
-KEYCODE_RIGHT_CTRL, KEYCODE_RIGHT_SHIFT, KEYCODE_RIGHT_ALT, KEYCODE_RIGHT_GUI = 0x84, 0x85, 0x86, 0x87
-KEYCODE_RIGHT, KEYCODE_LEFT, KEYCODE_DOWN, KEYCODE_UP = 0xD7, 0xD8, 0xD9, 0xDA
+# the keycode of the first modifier (io_devices/README.md, "Keycodes"): Left Ctrl .. Right GUI are 0x80-0x87
+KEYCODE_LEFT_CTRL = 0x80
 
 # pygame's event.key is SDL2's keycode: a key's ASCII code if it has one (never 'A'-'Z'), else its USB HID usage ID
 # with bit 30 set. The program gets ASCII as is, the modifiers (HID 0xE0-0xE7) as 0x80-0x87, the rest as 0x88 + HID.
@@ -45,7 +43,6 @@ KEYCODES: Dict[int, int] = {
     },
 }
 
-INPUT_WINDOW_SIZE = (320, 240)  # the window `ensure_open_for_input` opens for a keyboard with no screen
 # the height a program's window opens at (its width keeps the program's aspect). Without it, SCALED alone picks the
 # largest integer scale that fits the desktop: near-fullscreen for a small surface. The user can still drag-resize,
 # or press F11.
@@ -139,11 +136,6 @@ class PygameWindow:
             self._os_window().set_icon(surface)
         except self._pygame.error:
             self._pygame.display.set_icon(surface)
-
-    def ensure_open_for_input(self) -> None:
-        """open a small window (if none is open) so SDL delivers key events to a keyboard with no screen."""
-        if not self.is_open:
-            self.ensure_open(*INPUT_WINDOW_SIZE)
 
     def pump_events(self) -> None:
         """Handle the pending window events: queue key presses and releases, toggle fullscreen on F11, and raise

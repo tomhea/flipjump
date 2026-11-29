@@ -239,7 +239,7 @@ def test_control_a_bad_title_stops_the_window_device() -> None:
 
 def test_live_key_events_reach_a_keyboard_device() -> None:
     window = PygameWindow()
-    window.ensure_open_for_input()
+    window.ensure_open(320, 240)  # SDL sends keys only to an open window
     keyboard = keyboard_on(window)
 
     post_key(pygame.K_a)
@@ -324,7 +324,7 @@ def test_the_key_table_is_the_readmes(key: int, code: int) -> None:
 @pytest.mark.parametrize('key, code', [(pygame.K_UP, 0xDA), (pygame.K_RCTRL, 0x84), (pygame.K_DELETE, 0xD4)])
 def test_special_keys_use_the_byte_keycodes(key: int, code: int) -> None:
     window = PygameWindow()
-    window.ensure_open_for_input()
+    window.ensure_open(320, 240)  # SDL sends keys only to an open window
     keyboard = keyboard_on(window)
     post_key(key)
     assert read_status_hex(keyboard) == 0x9
@@ -333,7 +333,7 @@ def test_special_keys_use_the_byte_keycodes(key: int, code: int) -> None:
 
 def test_f11_toggles_fullscreen_and_is_not_delivered(monkeypatch: pytest.MonkeyPatch) -> None:
     window = PygameWindow()
-    window.ensure_open_for_input()
+    window.ensure_open(320, 240)  # SDL sends keys only to an open window
     keyboard = keyboard_on(window)
     toggle_calls = []
     monkeypatch.setattr(pygame.display, 'toggle_fullscreen', lambda: toggle_calls.append(True))
@@ -347,7 +347,7 @@ def test_f11_toggles_fullscreen_and_is_not_delivered(monkeypatch: pytest.MonkeyP
 @pytest.mark.parametrize('key', [pygame.K_KP_EQUALS, pygame.K_MENU, pygame.K_SYSREQ, 0xE9, ord('A')])
 def test_unmapped_keys_are_ignored(key: int) -> None:
     window = PygameWindow()
-    window.ensure_open_for_input()
+    window.ensure_open(320, 240)  # SDL sends keys only to an open window
     keyboard = keyboard_on(window)
     post_key(key)
     assert read_status_hex(keyboard) == 0x0

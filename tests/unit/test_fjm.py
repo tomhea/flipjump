@@ -18,6 +18,7 @@ from flipjump.fjm import fjm_reader
 from flipjump.fjm.fjm_consts import FJ_MAGIC, FJMVersion, HEADER_BASE_SIZE, HEADER_EXTENSION_SIZE
 from flipjump.fjm.fjm_reader import GarbageHandling, Reader
 from flipjump.fjm.fjm_writer import Writer
+from tests.unit.unit_utils import add_segment_with_data
 from flipjump.utils.exceptions import (
     FlipJumpReadFjmException,
     FlipJumpRuntimeMemoryException,
@@ -31,7 +32,7 @@ ALL_WIDTHS = [8, 16, 32, 64, 128, 1024]
 def _write(tmp_path: Path, memory_width: int, version: FJMVersion, segment_start: int, data: List[int]) -> Path:
     fjm_path = tmp_path / 'out.fjm'
     writer = Writer(fjm_path, memory_width, version)
-    writer.add_simple_segment_with_data(segment_start, data)
+    add_segment_with_data(writer, segment_start, data)
     writer.write_to_file()
     return fjm_path
 
@@ -44,7 +45,7 @@ def test_round_trip(tmp_path: Path, version: FJMVersion, memory_width: int) -> N
 
     assert reader.memory_width == memory_width
     assert reader.version == version
-    assert reader.segment_num == 1
+    assert len(reader.memory_segments) == 1
 
     memory = reader.get_memory()
     assert memory[0] == 10
@@ -152,9 +153,9 @@ def test_add_segment_length_less_than_data_raises(tmp_path: Path) -> None:
 
 def test_add_segment_overlapping_raises(tmp_path: Path) -> None:
     writer = Writer(tmp_path / 'x.fjm', 16, FJMVersion.NormalVersion)
-    writer.add_simple_segment_with_data(0, [0, 0, 0, 0])
+    add_segment_with_data(writer, 0, [0, 0, 0, 0])
     with pytest.raises(FlipJumpWriteFjmException):
-        writer.add_simple_segment_with_data(2, [0, 0])
+        add_segment_with_data(writer, 2, [0, 0])
 
 
 # --- corrupt reads ---
@@ -228,12 +229,12 @@ def test_add_segments_out_of_order_still_detects_overlap(tmp_path: Path) -> None
     # are the only candidates - whatever order the segments were added in
     writer = Writer(tmp_path / 'x.fjm', 16, FJMVersion.NormalVersion)
     for start in (64, 0, 32, 96):
-        writer.add_simple_segment_with_data(start, [0, 0, 0, 0])
+        add_segment_with_data(writer, start, [0, 0, 0, 0])
     with pytest.raises(FlipJumpWriteFjmException):
-        writer.add_simple_segment_with_data(34, [0, 0])  # inside the segment at 32
+        add_segment_with_data(writer, 34, [0, 0])  # inside the segment at 32
     with pytest.raises(FlipJumpWriteFjmException):
-        writer.add_simple_segment_with_data(62, [0, 0, 0, 0])  # runs into the segment at 64
-    writer.add_simple_segment_with_data(36, [0, 0, 0, 0])  # the gap between 32 and 64
+        add_segment_with_data(writer, 62, [0, 0, 0, 0])  # runs into the segment at 64
+    add_segment_with_data(writer, 36, [0, 0, 0, 0])  # the gap between 32 and 64
     assert len(writer.segments) == 5
 
 
@@ -263,7 +264,7 @@ def _far_repeat_words(memory_width: int) -> List[int]:
 def _write_preset(tmp_path: Path, words: List[int], preset: int) -> Path:
     fjm_path = tmp_path / f'preset{preset}.fjm'
     writer = Writer(fjm_path, 64, FJMVersion.CompressedVersion, lzma_preset=preset)
-    writer.add_simple_segment_with_data(0, words)
+    add_segment_with_data(writer, 0, words)
     writer.write_to_file()
     return fjm_path
 
@@ -308,7 +309,7 @@ def _write_segments(path: Path, memory_width: int, version: FJMVersion, segment_
     for index in range(segment_count):
         words = [(0x9E3779B97F4A7C15 * (2 * index + k + 1)) % (1 << memory_width) for k in range(2)]  # all different
         memory.update({4 * index: words[0], 4 * index + 1: words[1]})
-        writer.add_simple_segment_with_data(4 * index, words)
+        add_segment_with_data(writer, 4 * index, words)
     writer.write_to_file()
     return memory
 
@@ -325,7 +326,7 @@ def test_v4_round_trip(tmp_path: Path, memory_width: int, segment_count: int) ->
     memory = _write_segments(tmp_path / 'v4.fjm', memory_width, V4, segment_count)
     v3_memory = _write_segments(tmp_path / 'v3.fjm', memory_width, FJMVersion.CompressedVersion, segment_count)
     reader, v3_reader = Reader(tmp_path / 'v4.fjm'), Reader(tmp_path / 'v3.fjm')
-    assert (reader.version, reader.memory_width, reader.segment_num) == (V4, memory_width, segment_count)
+    assert (reader.version, reader.memory_width, len(reader.memory_segments)) == (V4, memory_width, segment_count)
     assert reader.memory == memory == v3_reader.memory == v3_memory
     header, v3_header = fjm_reader.read_fjm_header(tmp_path / 'v4.fjm'), fjm_reader.read_fjm_header(tmp_path / 'v3.fjm')
     assert header.segments == v3_header.segments == [(4 * i, 2, 2 * i, 2) for i in range(segment_count)]

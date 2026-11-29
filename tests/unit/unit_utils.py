@@ -26,6 +26,7 @@ from flipjump.assembler.inner_classes.table_pool import (
 )
 from flipjump.fjm.fjm_consts import FJMVersion, HEADER_BASE_SIZE
 from flipjump.fjm.fjm_reader import GarbageHandling, Reader
+from flipjump.fjm.fjm_writer import Writer
 from flipjump.interpreter import fjm_run
 from flipjump.interpreter.fjm_run import TerminationStatistics
 from flipjump.interpreter.io_devices.FixedIO import FixedIO
@@ -118,6 +119,12 @@ def compile_and_get_reader(
     """assemble the inline source and return a Reader of the produced .fjm."""
     fjm_path = assemble_to_path(source, tmp_path, memory_width=memory_width, use_stl=use_stl, fjm_version=fjm_version)
     return Reader(fjm_path, garbage_handling=garbage_handling)
+
+
+def add_segment_with_data(writer: Writer, segment_start: int, data: Sequence[int]) -> None:
+    """add the data, and a segment (at the word address segment_start) that holds exactly it, to the writer"""
+    data_start = writer.add_data(data)
+    writer.add_segment(segment_start, len(data), data_start, len(data))
 
 
 def run_source(

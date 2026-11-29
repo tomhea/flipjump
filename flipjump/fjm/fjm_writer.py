@@ -11,7 +11,7 @@ import lzma
 import sys
 from pathlib import Path
 from struct import pack
-from typing import Callable, Dict, Iterable, List, MutableSequence, Optional, Sequence, Tuple, Union
+from typing import Callable, Dict, Iterable, List, MutableSequence, Optional, Tuple, Union
 
 from flipjump.fjm.fjm_consts import (
     FJ_MAGIC,
@@ -335,12 +335,3 @@ class Writer:
         # `+=` on an array only accepts another array; extend() takes any iterable of ints.
         self.data.extend(data)
         return data_start
-
-    def add_simple_segment_with_data(self, segment_start: int, data: Sequence[int]) -> None:
-        """
-        adds the data and a segment that contains exactly the data, to the fjm
-        @param segment_start: the start address of the segment in memory (in words)
-        @param data: [in]: a list of words
-        """
-        data_start = self.add_data(data)
-        self.add_segment(segment_start, len(data), data_start, len(data))

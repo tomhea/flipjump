@@ -35,6 +35,7 @@ from flipjump.interpreter.io_devices.StandardIO import StandardIO
 from flipjump.utils.exceptions import FlipJumpReadFjmException, FlipJumpWriteFjmException
 from flipjump.utils.progress import ProgressBar
 from tests.unit.unit_utils import (
+    add_segment_with_data,
     MINIMAL_STARTUP,
     assemble_to_path,
     high_segment_program,
@@ -56,7 +57,7 @@ def _write_simple(
     path: Path, version: FJMVersion = FJMVersion.NormalVersion, *, run_flags: int = 0, io_mode: Union[int, str] = 0
 ) -> Path:
     writer = Writer(path, 16, version, run_flags=run_flags, io_mode=io_mode)
-    writer.add_simple_segment_with_data(0, [0, 0])
+    add_segment_with_data(writer, 0, [0, 0])
     writer.write_to_file()
     return path
 
@@ -646,7 +647,7 @@ def test_the_segment_table_is_read_in_one_read(tmp_path: Path) -> None:
 
     writer = Writer(tmp_path / 'x.fjm', 16, FJMVersion.NormalVersion)
     for start in range(0, 2000, 4):
-        writer.add_simple_segment_with_data(start, [0, 0])
+        add_segment_with_data(writer, start, [0, 0])
     writer.write_to_file()
 
     class CountingFile:

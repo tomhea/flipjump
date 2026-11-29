@@ -21,6 +21,7 @@ from flipjump.interpreter.fjm_run import TerminationStatistics
 from flipjump.interpreter.io_devices.FixedIO import FixedIO
 from flipjump.utils.classes import TerminationCause
 from tests.unit.unit_utils import (
+    add_segment_with_data,
     CAT_PROGRAM,
     HELLO_NO_STL,
     HELLO_WORLD_OUTPUT,
@@ -52,7 +53,7 @@ def build_unaligned_fjm(tmp_path: Path) -> Path:
     writer = Writer(fjm_path, 16, FJMVersion.NormalVersion)
     # w0..w7; op1's flip-word (=112) is encoded in bits 72..87 (w4-w5), its jump-word (=72)
     # in bits 88..103 (w5-w6). bit 112 (w7) is a scratch bit outside both ops.
-    writer.add_simple_segment_with_data(0, [112, 72, 0, 0, 0x7000, 0x4800, 0, 0])
+    add_segment_with_data(writer, 0, [112, 72, 0, 0, 0x7000, 0x4800, 0, 0])
     writer.write_to_file()
     return fjm_path
 

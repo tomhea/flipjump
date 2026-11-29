@@ -175,7 +175,8 @@ def window_digests(corpus: Dict[str, Any]) -> Dict[str, List[str]]:
 
         digests.append(_sha(replay_screen(log, device, after_call)))
 
-    window.ensure_open_for_input()
+    if not window.is_open:  # SDL sends keys only to an open window
+        window.ensure_open(320, 240)
     delivered = []
     for key in [*range(0x200), *[(1 << 30) | usage for usage in range(0x100)], pygame.K_F11]:
         for event_type in (pygame.KEYDOWN, pygame.KEYUP):

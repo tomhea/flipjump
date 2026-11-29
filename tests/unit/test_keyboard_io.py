@@ -18,22 +18,7 @@ from flipjump.interpreter.io_devices.KeyboardIO import (
     KeyboardIO,
     ScriptedKeyEventSource,
 )
-from flipjump.interpreter.io_devices.pygame_window import (
-    HID_KEYCODE_BASE,
-    KEYCODE_DOWN,
-    KEYCODE_LEFT,
-    KEYCODE_LEFT_ALT,
-    KEYCODE_LEFT_CTRL,
-    KEYCODE_LEFT_GUI,
-    KEYCODE_LEFT_SHIFT,
-    KEYCODE_RIGHT,
-    KEYCODE_RIGHT_ALT,
-    KEYCODE_RIGHT_CTRL,
-    KEYCODE_RIGHT_GUI,
-    KEYCODE_RIGHT_SHIFT,
-    KEYCODE_UP,
-    KEYCODES,
-)
+from flipjump.interpreter.io_devices.pygame_window import KEYCODES
 from flipjump.utils.exceptions import IODeviceException
 
 
@@ -171,14 +156,6 @@ def test_control_a_moved_code_breaks_the_table_check() -> None:
     moved = {key: (0xDB if code == 0xDA else code) for key, code in KEYCODES.items()}
     readme_codes = set().union(*(codes for codes, _ in readme_keycode_rows()))
     assert set(moved.values()) != readme_codes - set(range(ord('A'), ord('Z') + 1))
-
-
-def test_the_named_keycodes_are_the_readmes() -> None:
-    modifiers = [KEYCODE_LEFT_CTRL, KEYCODE_LEFT_SHIFT, KEYCODE_LEFT_ALT, KEYCODE_LEFT_GUI]
-    modifiers += [KEYCODE_RIGHT_CTRL, KEYCODE_RIGHT_SHIFT, KEYCODE_RIGHT_ALT, KEYCODE_RIGHT_GUI]
-    assert modifiers == list(range(0x80, 0x88))
-    assert (KEYCODE_RIGHT, KEYCODE_LEFT, KEYCODE_DOWN, KEYCODE_UP) == (0xD7, 0xD8, 0xD9, 0xDA)
-    assert KEYCODE_UP == HID_KEYCODE_BASE + 0x52  # HID usage 0x52 is Up Arrow
 
 
 # the key table as 1.6.0 spelled it out, entry by entry: the computed KEYCODES must be exactly it

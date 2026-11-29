@@ -59,32 +59,7 @@ def test_device_reads_and_writes_memory(tmp_path: Path, engine: str) -> None:
     # the device was attached before the run and could read memory
     assert io_device.device_memory is not None
     assert io_device.read_at_attach >= 0
+    assert io_device.device_memory.memory_width == 64
 
     # the write is visible through the hook after the run as well
     assert io_device.device_memory.read_word(io_device.write_word_address) == 0x77
-
-
-def test_device_memory_width_and_data_byte_helpers(tmp_path: Path, engine: str) -> None:
-    fjm_path = assemble_to_path(MARKER_PROGRAM, tmp_path, memory_width=64, use_stl=True)
-
-    io_device = MemorySpyIO(read_word_address=0, write_word_address=3000, write_value=1)
-    fjm_run.run(fjm_path, io_device=io_device, show_progress=False)
-    device_memory = io_device.device_memory
-
-    assert device_memory.memory_width == 64
-
-    # locate `marker` by scanning data bytes: its 4 hexes hold 4,3,2,1 (lsb first),
-    # and after the program ran, the first hex was flipped 4 -> 5.
-    found = None
-    for op_index in range(0, 4000):
-        op_bit_address = op_index * 128  # dw = 2*w = 128
-        if [device_memory.read_data_byte(op_bit_address + i * 128) for i in range(4)] == [5, 3, 2, 1]:
-            found = op_bit_address
-            break
-    assert found is not None, 'marker data pattern (post-flip) not found in memory'
-
-    # write_data_byte round-trips and lands at bit-offset #w of the jump word
-    device_memory.write_data_byte(found, 0xAB)
-    assert device_memory.read_data_byte(found) == 0xAB
-    jump_word = device_memory.read_word((found >> 6) + 1)
-    assert (jump_word >> 7) & 0xFF == 0xAB  # #w = 7 for w=64

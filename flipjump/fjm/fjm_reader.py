@@ -76,7 +76,6 @@ class Reader:
     magic: int
     memory_width: int
     version: FJMVersion
-    segment_num: int
     memory: Dict[int, int]
     zeros_boundaries: List[Tuple[int, int]]
 
@@ -94,7 +93,6 @@ class Reader:
                 self.magic, self.reserved = FJ_MAGIC, 0  # (_read_header checked both)
                 self.memory_width, self.version = header.memory_width, header.version
                 self.run_flags, self.io_mode = header.run_flags, header.io_mode
-                self.segment_num = len(header.segments)
                 data = self._read_decompressed_data(fjm_file)
                 self._init_memory(header.segments, data)
         except struct.error as se:
