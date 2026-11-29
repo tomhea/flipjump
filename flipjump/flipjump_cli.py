@@ -433,10 +433,12 @@ def add_table_pool_arguments(group: argparse._ArgumentGroup) -> None:
     group.add_argument(
         '--pin-all-but',
         metavar='LABEL[:OPS],...',
-        help="with --pool-tables: pin every dispatch word (fewer ops) except these cells, each LABEL (up to the next "
-        "label) or LABEL:OPS. List every cell the program reads or writes through a pointer, and every cell whose "
-        "dispatch word is jumped through while no table is armed in it, or it runs wrong (an empty list, \"\", pins "
-        "every word). Without it, a program that uses pointers pins nothing",
+        help="with --pool-tables: pin every dispatch word (fewer ops) except the words of these cells. Without it, a "
+        "program that uses pointers pins nothing. A cell is LABEL (from LABEL up to the next label) or LABEL:OPS "
+        "(OPS fj ops from LABEL). Use this flag if your program uses pointers and you want its words pinned: list "
+        "every cell the program reads or writes through a pointer, and every cell whose dispatch word is jumped "
+        "through while no table is armed in it. If you miss one, the program runs wrong. An empty list (\"\") pins "
+        "every word",
     )
 
 
@@ -473,8 +475,8 @@ def add_assemble_only_arguments(parser: argparse.ArgumentParser) -> None:
         metavar='VERSION',
         type=int,
         default=None,  # default enforced in get_version()
-        help=f"fjm version (default of {FJMVersion.CompressedSegmentsVersion.value} - the data and the segment "
-        f"table compressed - if --outfile specified; version {FJMVersion.NormalVersion.value} otherwise). "
+        help=f"fjm version (default of {FJMVersion.CompressedSegmentsVersion.value} if --outfile specified; "
+        f"version {FJMVersion.NormalVersion.value} otherwise). "
         f"supported versions: {supported_versions}.",
     )
 
@@ -516,7 +518,7 @@ def add_assemble_only_arguments(parser: argparse.ArgumentParser) -> None:
         metavar='NAME=VALUE',
         help="override a constant the assembled program declares (repeatable). "
         "the overridden declaration is ignored as if it were never written. "
-        "NAME is the full name, so a namespaced constant is addressed as a.b.NAME. "
+        "NAME is the full name, so a namespaced constant is addressed as a.b.c. "
         "overriding a constant that nothing declares is an error, not a new definition",
     )
     asm_arguments.add_argument('--stats', help="show macro code-size statistics", action='store_true')
@@ -532,7 +534,7 @@ def add_universal_arguments(parser: argparse.ArgumentParser) -> None:
         action=argparse.BooleanOptionalAction,
         default=None,
         help="run in the native engine's fast flat memory (up to 8 bytes per word of the program's span; the run "
-        "stops if it cannot be allocated). assembling: the .fjm's default. running: overrides the .fjm's",
+        "stops if it cannot be allocated). assembling: sets the .fjm's default. running: overrides the .fjm's",
     )
     parser.add_argument('files', help="the .fj files to assemble (if run-only, the .fjm file to run)", nargs='+')
     parser.add_argument(
@@ -588,12 +590,14 @@ def get_argument_parser() -> argparse.ArgumentParser:
         usage='fj [--asm | --run] [arguments] files [files ...]\n'
         'example usage:\n'
         '  fj  a.fj b.fj                                      // assemble and run\n'
-        '  fj  a.fj b.fj  -o out.fjm                          // assemble save and run\n'
+        '  fj  a.fj b.fj  -o out.fjm                          // assemble, save and run\n'
+        '  fj  a.fj b.fj  --pool-tables                       // assemble with the table pool (fewer ops), and run\n'
         '  fj  code.fj  -d  -B swap_start exit_label          // assemble and debug\n\n'
         '  fj --asm  -o o.fjm a.fj  -d dir/debug.fjd          // assemble and save debug info\n'
         '  fj --asm  -o out.fjm  a.fj b.fj  --no-stl  -w 32   '
         '// assemble without the standard library, 32 bit memory\n\n'
         '  fj --run  prog.fjm                                 // just run\n'
+        '  fj --run  game.fjm  --io pc                        // run in the keyboard and screen window\n'
         '  fj --run  o.fjm  -d dir/debug.fjd  -B label        // run and debug\n ',
         epilog="note: the run-time printed on the 'Finished by ...' line is compute-only - "
         "time spent in IO (input/output) is excluded.",
