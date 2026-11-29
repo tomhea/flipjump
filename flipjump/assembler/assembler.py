@@ -322,7 +322,7 @@ def labels_resolve(
     @param save_wflip_labels: record a `:wflips:N` debugging label for each generated wflip-chain op
     @param on_progress: if given, called every op_stream.PROGRESS_CHUNK ops with the fraction resolved so far
     @param table_pool: the pool the preprocessor laid out, if any. Now that every label is known, the words it pins
-    are resolved to addresses (pins.pins_that_hold).
+    are resolved to addresses (pins.pins_that_hold). The guard of its expansion comes with `ops` (OpStream.guard).
     @param warning_as_errors: treat warnings as errors (a pin_all_but label the program does not define)
     """
     pinned = None if table_pool is None else pins_that_hold(ops, labels, table_pool, warning_as_errors)
@@ -335,7 +335,7 @@ def labels_resolve(
         on_progress=on_progress,
         pinned=pinned or None,
         pool_start=None if table_pool is None else table_pool.pool_start(),
-        offset_guard=None if table_pool is None else table_pool.offset_guard,
+        offset_guard=ops.guard,
         wflips_at=None if table_pool is None else table_pool.wflips_at(),
     )
 

@@ -4,12 +4,14 @@ ns __relocatable__ {
     def table start, a {
       start:
         ;a
+        ;a
     }
   }
 }
 ns __relocatable__ {
     def top start, a {
       start:
+        ;a
         ;a
     }
 }

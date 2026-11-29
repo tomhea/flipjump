@@ -271,13 +271,14 @@ def assemble(
 
 def print_table_pool_summary(table_pool: BlockPool) -> None:
     """Print what the pool did: the tables it moved and the words it pinned, then what it left as it was, by why."""
-    if table_pool.moved:
-        first = min(site.address for site in table_pool.table_sites if site.address)
-        moved = f'{table_pool.moved} tables moved, to [{hex(first)}, {hex(table_pool.end)})'
+    report = table_pool.report
+    if report.moved:
+        first = min(site.address for site in report.table_sites if site.address)
+        moved = f'{report.moved} tables moved, to [{hex(first)}, {hex(table_pool.layout.end)})'
     else:
         moved = 'no table moved'
-    print(f'  table pool:      {moved}; {len(table_pool.pinned)} words pinned')
-    for what, reasons in (('tables kept in place', table_pool.kept_inline), ('words not pinned', table_pool.unpins)):
+    print(f'  table pool:      {moved}; {len(report.pinned)} words pinned')
+    for what, reasons in (('tables kept in place', report.kept_inline), ('words not pinned', report.unpins)):
         for why, count in reasons.items():
             print(f'    {what}: {count} - {why}')
 
@@ -427,8 +428,9 @@ def add_table_pool_arguments(group: argparse._ArgumentGroup) -> None:
         action='append',
         metavar='NAME=NUMBER,...',
         help="with --pool-tables: the pool's layout. pool-base, pool-end: the bit addresses it lies between (default: "
-        "from the first power of two above the program to the top of memory). max-slot-ops: the widest table it "
-        f"moves, in ops (default {DEFAULT_MAX_SLOT_OPS}). spread-factor, spread-min-tables: a group of at least "
+        "from the first power of two above the program to the top of memory). max-slot-ops: the widest table a "
+        f"block slot holds, in ops (default {DEFAULT_MAX_SLOT_OPS}); wider tables go to the overflow region if room is "
+        "left. spread-factor, spread-min-tables: a group of at least "
         "spread-min-tables tables gets spread-factor times the slots it needs, so its tables take the cheapest ones "
         f"(defaults 1, {DEFAULT_SPREAD_MIN_TABLES}). pin-incomplete-groups=1: pin a group's dispatch word even when "
         "some of its tables stayed in place. May be given more than once",

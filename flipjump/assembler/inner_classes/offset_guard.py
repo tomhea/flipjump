@@ -21,6 +21,7 @@ from flipjump.utils.exceptions import FlipJumpAssemblerException, FlipJumpExprEx
 from flipjump.utils.functions import readable_int
 from flipjump.assembler.inner_classes.expr import Expr
 from flipjump.assembler.inner_classes.op_stream import linear_parts
+from flipjump.assembler.inner_classes.table_pool import Reason
 
 LabelsDict = Dict[str, int]
 
@@ -146,7 +147,8 @@ class OffsetGuard:
         self._closed: List[Tuple[int, int]] = []  # the inline segments emitted in full: (start, end), by start
         self._segment_start = 0  # where the inline segment being emitted starts
         self._segment_limit = inline_end  # the start of the next emitted segment above it (the pool, if none)
-        self.moved_tables: List[Tuple[str, int]] = []  # (start label, plain start) of the moved tables, as they moved
+        # (start label, plain start) of the moved and copied tables (table_copied), as they moved or were copied
+        self.moved_tables: List[Tuple[str, int]] = []
         self.tables: List[MovedTable] = []  # the placed tables, by start
         self.where = where
         self.emitting = emitting
@@ -179,14 +181,14 @@ class OffsetGuard:
         if address:
             self.pads[address] = max(self.pads.get(address, 0), bits)
 
-    def why_stay_inline(self, anchor: int) -> Optional[str]:
+    def why_stay_inline(self, anchor: int) -> Optional[Reason]:
         """Return why the table about to move out of `anchor` must stay inline, or None if it may move."""
         if self.falls_to == anchor:
-            return 'the op before it falls through to it'
+            return Reason.FALLEN_INTO
         if any(pending.target >= anchor and not self._emitted(pending.target) for pending in self._pending):
-            return 'an operand reaches over its place'
+            return Reason.REACHED_OVER
         if anchor == self._segment_start and self._an_earlier_segment_ends_at_a_label(anchor):
-            return 'a label of an earlier segment is at its place'
+            return Reason.EARLIER_SEGMENTS_LABEL
         return None
 
     def _an_earlier_segment_ends_at_a_label(self, address: int) -> bool:
@@ -200,14 +202,22 @@ class OffsetGuard:
         self._cut(anchor, Cut(CUT_TABLE, table, anchor, shift, anchor))
         self.moved_tables.append((table, plain_start))
 
-    def tables_placed(self, extents: Iterable[Tuple[int, int]], inline_end: int) -> None:
-        """Record where the moved tables went: `extents` are their (start, end), in the order they moved.
-        `inline_end` is where the pool starts, now that it is placed. The expansion is done: every segment is known,
-        so the operands still pending are checked now."""
+    def table_copied(self, table: str, plain_start: int) -> None:
+        """Record that a table stays at its place, `plain_start` (its address without the pool too), and that the
+        pool may place a copy of it: its labels then name the copy. `table` is its start label."""
+        self.moved_tables.append((table, plain_start))
+
+    def tables_placed(self, extents: Iterable[Optional[Tuple[int, int]]], inline_end: int) -> None:
+        """Record where the moved and copied tables went: `extents` are their (start, end), in the order they moved
+        or were copied; None for a copy the pool had no room for. `inline_end` is where the pool starts, now that it
+        is placed. The expansion is done: every segment is known, so the operands still pending are checked now."""
         self.inline_end = inline_end
-        self.tables = sorted(
-            MovedTable(start, end, label, plain) for (start, end), (label, plain) in zip(extents, self.moved_tables)
-        )
+        placed = [
+            MovedTable(*extent, label, plain)
+            for extent, (label, plain) in zip(extents, self.moved_tables)
+            if extent is not None
+        ]
+        self.tables = sorted(placed)
         self._close_the_expansion()
 
     def _close_the_expansion(self) -> None:

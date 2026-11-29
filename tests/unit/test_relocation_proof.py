@@ -138,7 +138,7 @@ def test_a_label_before_a_moved_tables_pad_fails_the_proof(monkeypatch: pytest.M
 def test_an_operand_computed_from_a_moved_label_fails_the_proof(name: str) -> None:
     # the `T + dw` of `(T + dw) | 0` is an address: mapped, it is the op after the table, which the pool moved apart
     mismatches = prove_relocation(W, _macros(_gap(name), W), _cli_pool(W)).mismatches
-    assert any('((T + 64) | 0) should be' in mismatch for mismatch in mismatches), mismatches
+    assert any('((T + 128) | 0) should be' in mismatch for mismatch in mismatches), mismatches
 
 
 def test_an_operand_computed_from_unmoved_labels_is_counted_unchecked(tmp_path: Path) -> None:
@@ -162,7 +162,7 @@ def test_an_address_computed_on_from_one_label_is_compared(monkeypatch: pytest.M
     every_table_moves(monkeypatch)
     no_refusals(monkeypatch)
     mismatches = prove_relocation(W, _macros(_gap('c36_opaque_label_plus_offset'), W), _cli_pool(W)).mismatches
-    assert any('((L | 0) + 960) should be' in mismatch for mismatch in mismatches), mismatches
+    assert any('((L | 0) + 1024) should be' in mismatch for mismatch in mismatches), mismatches
 
 
 CORRECT_CRAFTED = [
@@ -214,19 +214,19 @@ def test_the_proof_fails_a_pin_that_cannot_hold(monkeypatch: pytest.MonkeyPatch,
 
 
 def test_the_proof_compares_a_number_where_an_address_goes(monkeypatch: pytest.MonkeyPatch) -> None:
-    # the control: the table moves under `;$ + 15*dw`
+    # the control: the table moves under `;$ + 16*dw`
     every_table_moves(monkeypatch)
     no_refusals(monkeypatch)
     mismatches = prove_relocation(W, _macros(_gap('c20_dollar_across_table'), W), _cli_pool(W)).mismatches
-    assert any('1152 should be' in mismatch for mismatch in mismatches), mismatches
+    assert any('1216 should be' in mismatch for mismatch in mismatches), mismatches
 
 
 def test_the_proof_compares_the_sums_of_a_computed_operand(monkeypatch: pytest.MonkeyPatch) -> None:
-    # the control: the table moves under `(L + 15*dw) | 0`, and `b - a` spans a moved table
+    # the control: the table moves under `(L + 16*dw) | 0`, and `b - a` spans a moved table
     every_table_moves(monkeypatch)
     no_refusals(monkeypatch)
     for name, operand in [
-        ('c21_inline_compound_across_table', '((L + 960) | 0) should be'),
+        ('c21_inline_compound_across_table', '((L + 1024) | 0) should be'),
         ('c29_label_difference_value', '((((b - a) >> 6) & 15) * 64) should be'),
     ]:
         mismatches = prove_relocation(W, _macros(_gap(name), W), _cli_pool(W)).mismatches
