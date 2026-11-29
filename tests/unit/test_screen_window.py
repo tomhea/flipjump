@@ -416,6 +416,31 @@ def test_io_mode_pc_builds_an_interactive_pc() -> None:
     assert pc._keyboard.event_source._window is pc._screen.window  # type: ignore[attr-defined]
 
 
+def test_an_interactive_screen_closes_its_window() -> None:
+    device = InteractiveScreen()
+    init_2x2_screen(device)
+    device.close()
+    assert device.window.closed and not pygame.display.get_init()
+
+
+def test_a_pc_device_closes_its_screen_and_its_keyboard(tmp_path: Path) -> None:
+    from flipjump.interpreter.io_devices.KeyboardIO import ScriptedKeyEventSource
+    from flipjump.interpreter.io_devices.ScreenIO import InMemoryScreen
+
+    closed: List[str] = []
+
+    class Screen(InMemoryScreen):
+        def close(self) -> None:
+            closed.append('screen')
+
+    class Keyboard(KeyboardIO):
+        def close(self) -> None:
+            closed.append('keyboard')
+
+    PcIO(Screen(), Keyboard(ScriptedKeyEventSource.from_text(''))).close()
+    assert closed == ['screen', 'keyboard']
+
+
 def test_closing_the_window_terminates_a_real_run(tmp_path: Path, engine: str) -> None:
     # QUIT is already pending when the program presents its first frame: the pump raises
     # KeyboardInterrupt inside the run, and the interpreter must turn it into a clean

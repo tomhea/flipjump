@@ -209,6 +209,10 @@ class InteractiveScreen(InMemoryScreen):
         # (perf_counter's zero point is undefined, so 0.0 could delay the first frame).
         self._last_flush = float('-inf')
 
+    def close(self) -> None:
+        """close the window (a shared one too: it closes once)"""
+        self.window.close()
+
     def _init_screen(self, width: int, height: int, bpp: int) -> None:
         super()._init_screen(width, height, bpp)
         self.window.ensure_open(width, height)
@@ -268,8 +272,8 @@ class PcIO(IODevice):
         self._keyboard.end_of_run()
 
     def close(self) -> None:
-        if isinstance(self._screen, InteractiveScreen):
-            self._screen.window.close()
+        self._screen.close()
+        self._keyboard.close()
 
     def read_bit(self) -> bool:
         return self._keyboard.read_bit()
