@@ -11,7 +11,7 @@ the title and the icon reach the window, and the set_max_fps cap holds a fast pr
 
 import time
 from pathlib import Path
-from typing import Callable, Iterator, List, Tuple
+from typing import Any, Callable, Iterator, List, Tuple
 
 import pytest
 
@@ -110,6 +110,25 @@ def test_a_reinit_shows_black_at_once_even_at_the_same_size() -> None:
     assert painted() == [(0, 0, 0)] * 4
 
 
+def test_a_present_and_a_reinit_each_flip_the_display_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """painted() reads the surface in memory, which holds the frame even if it is never shown: count the flips"""
+    flips = []
+    real_flip = pygame.display.flip
+
+    def recording_flip() -> None:
+        flips.append(True)
+        real_flip()
+
+    monkeypatch.setattr(pygame.display, 'flip', recording_flip)
+    device = InteractiveScreen()
+    init_2x2_screen(device)
+    assert len(flips) == 1  # the black screen
+    present_raw_2x2(device)
+    assert len(flips) == 2
+    init_2x2_screen(device)
+    assert len(flips) == 3
+
+
 def test_a_reinit_resizes_the_window() -> None:
     device = InteractiveScreen()
     init_2x2_screen(device)
@@ -205,6 +224,30 @@ def test_an_rgb_icon_is_opaque() -> None:
     window.ensure_open(2, 2)
     window.set_icon(2, 1, [(0, 0, 0), (255, 0, 0)])  # through the dummy driver: must not raise
     assert window._icon.get_colorkey() is None and window._icon.get_at((0, 0))[:3] == (0, 0, 0)
+
+
+def test_the_icon_is_set_on_the_os_window(monkeypatch: pytest.MonkeyPatch) -> None:
+    icons = []
+    real_window_class = pygame.window.Window
+
+    class IconRecordingWindow:
+        def __init__(self, real_window: object) -> None:
+            self._real_window = real_window
+
+        @classmethod
+        def from_display_module(cls) -> 'IconRecordingWindow':
+            return cls(real_window_class.from_display_module())
+
+        def set_icon(self, surface: Any) -> None:
+            width, height = surface.get_size()
+            icons.append((width, height, [surface.get_at((x, y))[:3] for y in range(height) for x in range(width)]))
+            self._real_window.set_icon(surface)  # type: ignore[attr-defined]
+
+    monkeypatch.setattr(pygame.window, 'Window', IconRecordingWindow)
+    window = PygameWindow()
+    window.ensure_open(2, 2)
+    window.set_icon(2, 1, [(0, 0, 0), (255, 0, 0)])
+    assert icons == [(2, 1, [(0, 0, 0), (255, 0, 0)])]
 
 
 def test_the_icon_survives_a_resize(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -406,6 +449,20 @@ def test_pc_headless_uses_inmemory_screen_and_scripted_keys(tmp_path: Path) -> N
     assert isinstance(pc._screen, InMemoryScreen)
     assert not isinstance(pc._screen, InteractiveScreen)  # headless: a plain in-memory screen
     assert isinstance(pc._keyboard.event_source, ScriptedKeyEventSource)
+
+
+def test_closing_an_interactive_pc_closes_its_window() -> None:
+    pc = PcIO.interactive()
+    ss.feed(pc, ss.init_screen(2, 2, 8))
+    assert pygame.display.get_init()
+    pc.close()
+    assert not pygame.display.get_init()
+
+
+def test_closing_a_headless_pc_does_not_raise(tmp_path: Path) -> None:
+    events = tmp_path / 'events.txt'
+    events.write_text('')
+    PcIO.headless(events, tmp_path / 'frames').close()
 
 
 def test_io_mode_pc_builds_an_interactive_pc() -> None:

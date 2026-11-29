@@ -20,6 +20,7 @@ hexlib-shr_hex, programs/hexlib_tests/basics2/shift_utils.fj | programs/hexlib_t
 hexlib-shr_hex_n, programs/hexlib_tests/basics2/shift_utils.fj | programs/hexlib_tests/basics2/shr_hex_n.fj, tests/compiled/hexlib_tests/basics2/shr_hex_n.fjm, 64,3,0, True,True
 hexlib-shr_hex_big, programs/hexlib_tests/basics2/shift_utils.fj | programs/hexlib_tests/basics2/shr_hex_big.fj, tests/compiled/hexlib_tests/basics2/shr_hex_big.fjm, 64,3,0, True,True
 hexlib-ptr_index_n, programs/hexlib_tests/basics2/ptr_index_n.fj, tests/compiled/hexlib_tests/basics2/ptr_index_n.fjm, 64,3,0, True,True
+hexlib-ptr_index_n_w32, programs/hexlib_tests/basics2/ptr_index_n_w32.fj, tests/compiled/hexlib_tests/basics2/ptr_index_n_w32.fjm, 32,3,0, True,True
 hexlib-read_entry, programs/hexlib_tests/basics2/read_entry.fj, tests/compiled/hexlib_tests/basics2/read_entry.fjm, 64,3,0, True,True
 hexlib-read_write_back, programs/hexlib_tests/basics2/read_write_back.fj, tests/compiled/hexlib_tests/basics2/read_write_back.fjm, 64,3,0, True,True
 hexlib-seq_pointers, programs/hexlib_tests/basics2/seq_pointers.fj, tests/compiled/hexlib_tests/basics2/seq_pointers.fjm, 64,3,0, True,True

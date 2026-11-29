@@ -6,6 +6,7 @@ compact op stream) is run at w=64 and w=1024 too, and at the edges: addresses th
 """
 
 from pathlib import Path
+import csv
 import io
 import struct
 import sys
@@ -501,3 +502,31 @@ def test_a_pool_refusal_about_a_long_number_says_why(tmp_path: Path, line: str, 
     with pytest.raises(FlipJumpException, match=why) as error:
         _assemble_with_a_pool(tmp_path, line)
     assert 'Unknown exception' not in str(error.value)
+
+
+# --- the hexlib program tests at w=32 (the program tables run them at w=64; doom runs at w=32) ---
+
+
+def _hexlib_programs_at_w64() -> List[Any]:
+    """the hexlib program tests built at w=64, as (compile row, run row). Not ptr_index_n: its numbers are 64-bit
+    (ptr_index_n_w32 is its w=32 twin)."""
+    rows = {}
+    for kind in ('compile', 'run'):
+        with open(Path(__file__).parent.parent / 'tests_tables' / f'test_{kind}_hexlib.csv') as table:
+            rows[kind] = {line[0].strip(): [field.strip() for field in line] for line in csv.reader(table) if line}
+    return [
+        pytest.param(row, rows['run'][name], id=name)
+        for name, row in rows['compile'].items()
+        if row[3] == '64' and name != 'hexlib-ptr_index_n'
+    ]
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize('compile_row, run_row', _hexlib_programs_at_w64())
+def test_the_hexlib_programs_run_at_w32(tmp_path: Path, compile_row: List[str], run_row: List[str]) -> None:
+    from tests.test_fj import CompileTestArgs, RunTestArgs, test_compile, test_run  # (not collected here)
+
+    name, fj_paths, _fjm_path, _width, *flags = compile_row
+    fjm_path = str(tmp_path / 'p.fjm')
+    test_compile(CompileTestArgs(False, name, fj_paths, fjm_path, '32', *flags))
+    test_run(RunTestArgs(False, 0, name, fjm_path, *run_row[2:]))

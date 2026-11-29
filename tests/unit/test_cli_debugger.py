@@ -103,6 +103,19 @@ class TestDebuggerEndToEnd:
         statistics, _ = self.run_with_breakpoint(tmp_path, monkeypatch, ['skip 0x2', 'ca'])
         assert statistics.termination_cause == TerminationCause.Looping
 
+    @pytest.mark.parametrize('count, refused', [('1', False), ('0', True), ('-1', True)])
+    def test_skip_needs_a_positive_count(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        count: str,
+        refused: bool,
+    ) -> None:
+        statistics, _ = self.run_with_breakpoint(tmp_path, monkeypatch, [f'skip {count}', 'ca'])
+        assert statistics.termination_cause == TerminationCause.Looping
+        assert (f'skip needs a positive count, got {count}.' in capsys.readouterr().out) == refused
+
     def test_unknown_command_reprompts(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:

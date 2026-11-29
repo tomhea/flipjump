@@ -46,7 +46,8 @@ def _test_table_programs() -> List[Tuple[str, List[str], int, bool]]:
 TEST_TABLE_PROGRAMS = _test_table_programs()
 # the programs whose proof takes 9 - 165 s (the stl's pointer and fixed-point tests): run with --slow
 SLOW_PROOFS = {
-    f'hexlib-{name}' for name in ('fixed_point', 'seq_pointers', 'read_entry', 'ptr_index_n', 'read_write_back')
+    f'hexlib-{name}'
+    for name in ('fixed_point', 'seq_pointers', 'read_entry', 'ptr_index_n', 'ptr_index_n_w32', 'read_write_back')
 }
 PROOF_PARAMS = [
     pytest.param(program, id=program[0], marks=[pytest.mark.slow] if program[0] in SLOW_PROOFS else [])

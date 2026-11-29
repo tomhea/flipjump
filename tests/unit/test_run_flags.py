@@ -98,6 +98,12 @@ def test_the_writer_rejects_bad_flags(tmp_path: Path, flags: Any) -> None:
         Writer(tmp_path / 'x.fjm', 16, FJMVersion.NormalVersion, **flags)
 
 
+@pytest.mark.parametrize('run_flags, why', [(2**32 - 1, 'only bit 0'), (2**32, '32-bit'), (-1, '32-bit')])
+def test_the_run_flags_are_a_32_bit_unsigned_number(tmp_path: Path, run_flags: int, why: str) -> None:
+    with pytest.raises(FlipJumpWriteFjmException, match=why):
+        Writer(tmp_path / 'x.fjm', 16, FJMVersion.NormalVersion, run_flags=run_flags)
+
+
 @pytest.mark.parametrize('offset, value', [(0, 2), (0, 0x80000000), (4, 2), (4, 0xFFFFFFFF)])
 def test_the_reader_rejects_bad_flags(tmp_path: Path, offset: int, value: int) -> None:
     # offset 0 is run_flags, 4 is io_mode: anything but the defined values is a bad-flags error

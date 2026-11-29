@@ -25,6 +25,7 @@ from flipjump.interpreter import fjm_run
 from flipjump.interpreter.io_devices.FixedIO import FixedIO
 from flipjump.interpreter.io_devices.IODevice import IODevice
 from flipjump.utils.classes import TerminationCause
+from flipjump.utils.exceptions import FlipJumpRuntimeException
 from tests.unit.unit_utils import (
     CAT_PROGRAM,
     RecordingIO,
@@ -168,6 +169,38 @@ def test_control_a_wrong_read_byte_is_caught(tmp_path: Path, monkeypatch: pytest
     wrong = MsbFirstIO(b'ab')
     run_recorded(fjm_path, wrong, native=True, monkeypatch=monkeypatch)
     assert wrong.get_output(allow_incomplete_output=True) != reference.get_output(allow_incomplete_output=True)
+
+
+class DeviceError(Exception):
+    """a device's own error (not the end-of-input exception)"""
+
+
+@native_engine_required
+@pytest.mark.parametrize(
+    'answer, error',
+    [
+        (DeviceError('broken'), DeviceError),
+        ('a', TypeError),
+        (1 << 100, OverflowError),
+        (-1, ValueError),
+        (256, ValueError),
+    ],
+)
+def test_a_read_byte_that_fails_or_is_not_a_byte_ends_the_run_with_that_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, answer: Any, error: type
+) -> None:
+    class FailingIO(RecordingIO):
+        def read_byte(self) -> int:
+            if isinstance(answer, Exception):
+                raise answer
+            return answer  # type: ignore[no-any-return]
+
+    fjm_path = assemble_to_path(CAT_PROGRAM.read_text(), tmp_path, use_stl=True)
+    with pytest.raises(FlipJumpRuntimeException) as failure:  # fjm_run.run wraps an error that is not flipjump's
+        run_recorded(fjm_path, FailingIO(b'ab'), native=True, monkeypatch=monkeypatch)
+    assert type(failure.value.__cause__) is error
+    if error is ValueError:
+        assert str(failure.value.__cause__) == f'read_byte() must return 0..255, got {answer}'
 
 
 def test_only_a_device_with_its_own_read_byte_is_read_by_byte() -> None:

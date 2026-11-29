@@ -5,6 +5,7 @@ covers the debug-label save/load round-trip, the file/path helpers, the run-stat
 flip/jump counting rule and last-ops deque, the TerminationCause strings, and PrintTimer.
 """
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -24,6 +25,20 @@ def test_debugging_labels_round_trip(tmp_path: Path) -> None:
     labels = {'a': 1, 'b': 2, 'weird.name---x': 12345}
     save_debugging_labels(debug_path, labels)
     assert load_debugging_labels(debug_path) == labels
+
+
+def test_debugging_labels_of_a_wide_memory_round_trip_and_keep_the_int_digits_limit(tmp_path: Path) -> None:
+    debug_path = tmp_path / 'labels.fjd'
+    labels = {'far': 1 << 20_000}  # 6,021 decimal digits: more than python's limit
+    old_limit = sys.get_int_max_str_digits()
+    sys.set_int_max_str_digits(5000)
+    try:
+        save_debugging_labels(debug_path, labels)
+        assert sys.get_int_max_str_digits() == 5000
+        assert load_debugging_labels(debug_path) == labels
+        assert sys.get_int_max_str_digits() == 5000
+    finally:
+        sys.set_int_max_str_digits(old_limit)
 
 
 def test_debugging_labels_empty(tmp_path: Path) -> None:

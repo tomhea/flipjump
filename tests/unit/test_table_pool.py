@@ -740,6 +740,15 @@ def test_a_pin_all_but_label_the_program_does_not_define_is_an_error_or_a_warnin
     assert 'Warning' not in capsys.readouterr().out
 
 
+@pytest.mark.parametrize('count, shown', [(5, 'm0, m1, m2, m3, m4'), (6, 'm0, m1, m2, m3, m4 and 1 more')])
+def test_the_pin_all_but_warning_names_at_most_5_labels(tmp_path: Path, count: int, shown: str) -> None:
+    source = tmp_path / 'p.fj'
+    source.write_text(POINTER_PROGRAM)
+    pool = _pin_all_but(*(f'm{i}' for i in range(count)))
+    with pytest.raises(FlipJumpException, match=f'does not define: {shown}$'):
+        assemble([source], tmp_path / 'e.fjm', memory_width=W, show_progress=False, table_pool=pool)
+
+
 def test_the_pool_holds_the_words_it_pinned(tmp_path: Path) -> None:
     # pool.pinned is the final pin map: with `d` left out its jump word is not in it, with [] it is
     source = tmp_path / 'p.fj'
