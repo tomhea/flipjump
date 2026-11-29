@@ -304,8 +304,9 @@ def test_the_progress_bar_is_shown_by_show_progress_only() -> None:
 def test_labels_resolve_reports_its_share_of_ops_resolved(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # a tiny chunk, so even a small program reports many times: up to exactly 1.0 when every op is resolved
     from flipjump.assembler import assembler
+    from flipjump.assembler.inner_classes import op_stream
 
-    monkeypatch.setattr(assembler, '_PROGRESS_CHUNK', 4)
+    monkeypatch.setattr(op_stream, 'PROGRESS_CHUNK', 4)
     recorder = _Recorder()
     real_labels_resolve = assembler.labels_resolve
 
