@@ -225,7 +225,7 @@ class OffsetGuard:
         target, shift = pending.target, pending.shift
         if self._shift_at(target) is None:
             return self._lands_past_its_segment(target, shift)
-        return f'lands at {hex(target)}, on code that moved: without the pool it lands at {hex(target + shift)}'
+        return f'lands at {hex(target)}, where other code lies than without the pool'
 
     def pad_realigned(self, address: int, ops_alignment: int, shift: int, pad_end: int) -> None:
         """Record that the `pad` at `address` pads another number of ops than without the pool: its padding ends at

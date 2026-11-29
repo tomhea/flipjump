@@ -413,7 +413,7 @@ def test_a_table_an_earlier_offset_reaches_over_stays_inline(tmp_path: Path, mon
     assert kept_by_the_guard(pool) == {REACHES: 1} and pool.moved == 0
     # the control: moved, the program is refused once the expansion is done; and with no refusal, it miscompiles
     every_table_moves(monkeypatch)
-    with pytest.raises(FlipJumpException, match=r'`here \+ 192` .* lands at 0x140, on code that moved'):
+    with pytest.raises(FlipJumpException, match=r'`here \+ 192` .* lands at 0x140, where other code lies than'):
         build_and_run(PENDING, tmp_path, BlockPool(W, 1 << (W - 1)), name='moved')
     no_refusals(monkeypatch)
     assert build_and_run(PENDING, tmp_path, BlockPool(W, 1 << (W - 1)), name='moved')[0] != b'B'

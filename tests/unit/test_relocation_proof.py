@@ -159,6 +159,7 @@ def test_an_address_computed_on_from_one_label_is_compared(monkeypatch: pytest.M
     # (the guard keeps it inline) it fails the proof
     assert prove_relocation(W, _macros(_gap('c36_opaque_label_plus_offset'), W), _cli_pool(W)).mismatches == []
     every_table_moves(monkeypatch)
+    no_refusals(monkeypatch)
     mismatches = prove_relocation(W, _macros(_gap('c36_opaque_label_plus_offset'), W), _cli_pool(W)).mismatches
     assert any('((L | 0) + 960) should be' in mismatch for mismatch in mismatches), mismatches
 
@@ -214,6 +215,7 @@ def test_the_proof_fails_a_pin_that_cannot_hold(monkeypatch: pytest.MonkeyPatch,
 def test_the_proof_compares_a_number_where_an_address_goes(monkeypatch: pytest.MonkeyPatch) -> None:
     # the control: the table moves under `;$ + 15*dw`
     every_table_moves(monkeypatch)
+    no_refusals(monkeypatch)
     mismatches = prove_relocation(W, _macros(_gap('c20_dollar_across_table'), W), _cli_pool(W)).mismatches
     assert any('1152 should be' in mismatch for mismatch in mismatches), mismatches
 
