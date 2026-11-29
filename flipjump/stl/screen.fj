@@ -116,7 +116,8 @@ ns screen {
     }
 
     // Complexity: c + (zero bits to the byte)
-    //   END_CMD (c one-bits), then zero bits to the byte. c, used_bits are constants (see end_frame).
+    //   END_CMD (c one-bits), then zero bits to the byte.
+    // c (the column field's width) and used_bits (the bits of the current output byte already written) are constants.
     // c = 0 outputs only the zero bits to the byte (e.g. after draw_raw's or the icon's colours).
     def end_command c, used_bits {
         .output_bits c, (1<<c)-1

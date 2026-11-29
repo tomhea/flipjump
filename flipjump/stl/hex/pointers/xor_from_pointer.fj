@@ -58,7 +58,7 @@ ns hex {
 
         //  Time Complexity: (h+2)@ + 4h+24
         // Space Complexity: (w-#w)(@+18) + h(@+28) + 9
-        //   prev_dst[:h] ^= read_byte[:h];  read_byte[:h] = 0    (a cell sets only h hexes of read_byte)
+        //   prev_dst[:h] ^= read_byte[:h];  read_byte[:h] = 0
         //   the armed fields += 2w;  then read_cell_chained, the chain's next read.
         // @Assumes: the previous read of the chain ends where this macro starts.
         // @requires stl.ptr_init (or stl.startup_and_init_all).
