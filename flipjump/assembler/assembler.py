@@ -10,6 +10,7 @@ import gc
 from array import array
 from collections import defaultdict
 from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Callable, Iterator, List, Dict, Mapping, MutableSequence, Tuple, Optional, Union
@@ -26,7 +27,7 @@ from flipjump.utils.exceptions import (
 )
 from flipjump.assembler.inner_classes.ops import NewSegment, ReserveBits
 from flipjump.assembler.inner_classes import op_stream
-from flipjump.assembler.inner_classes.op_stream import OpStream
+from flipjump.assembler.inner_classes.op_stream import OpHandlers, OpStream
 from flipjump.assembler.preprocessor import resolve_macros
 from flipjump.assembler.inner_classes.offset_guard import OffsetGuard
 from flipjump.assembler.inner_classes.table_pool import BlockPool
@@ -51,7 +52,7 @@ def validate_addresses(memory_width: int, first_address: int, last_address: int)
 def validate_words_fit(memory_width: int, first_address: int, words: MutableSequence[int]) -> None:
     """Check that each word of the segment at `first_address` fits the memory width. Only a list of python ints
     can hold one that does not: a typed array (the widths up to 64) refuses such a word as it is inserted (see
-    _resolve_ops)."""
+    _raise_resolve_exception)."""
     if isinstance(words, list) and words and not 0 <= min(words) <= max(words) < 1 << memory_width:
         raise FlipJumpAssemblerException(
             f'Not enough space with the {memory_width}-bits memory-width: a word of the segment at '
@@ -302,10 +303,6 @@ class BinaryData:
         del self.padding_ops_indices[:]
 
 
-# labels_resolve reports its progress once per this many ops
-_PROGRESS_CHUNK = 1 << 16
-
-
 def labels_resolve(
     ops: OpStream,
     labels: Dict[str, int],
@@ -324,7 +321,7 @@ def labels_resolve(
     @param memory_width: the memory-width
     @param fjm_writer: [out]: the .fjm file writer
     @param save_wflip_labels: record a `:wflips:N` debugging label for each generated wflip-chain op
-    @param on_progress: if given, called every _PROGRESS_CHUNK ops with the fraction resolved so far
+    @param on_progress: if given, called every op_stream.PROGRESS_CHUNK ops with the fraction resolved so far
     @param table_pool: the pool the preprocessor laid out, if any. Now that every label is known, the words it pins
     are resolved to addresses (pins.pins_that_hold).
     @param warning_as_errors: treat warnings as errors (a pin_all_but label the program does not define)
@@ -399,101 +396,48 @@ def _resolve_ops(
     guard: Optional[OffsetGuard],
     on_progress: Optional[Callable[[float], None]],
 ) -> None:
-    """Resolve every op after the first NewSegment into `binary_data`, in stream order. The literal ops (most of
-    them) are inserted right here, with no `_resolve_*` call."""
-    insert_fj_op = binary_data.insert_fj_op
-    kinds = ops.kinds
-    refs = ops.refs
-    next_slot = iter(ops.vals).__next__
-    next_slot()  # the first op is the first NewSegment
-    op_index = 1
-    FJ, FJ_POS, WFLIP, PAD = op_stream.FJ, op_stream.FJ_POS, op_stream.WFLIP, op_stream.PAD
-    FJ_PACKED, PACKED_JUMP_BITS, PACKED_JUMP_MASK = (
-        op_stream.FJ_PACKED,
-        op_stream.PACKED_JUMP_BITS,
-        op_stream.PACKED_JUMP_MASK,
+    """Resolve every op after the first NewSegment into `binary_data`, in stream order. A flip-jump op goes straight
+    to BinaryData.insert_fj_op, with no call in between: most ops are these."""
+    handlers = OpHandlers(
+        binary_data.insert_fj_op,
+        partial(_resolve_word_flip, ops, binary_data),
+        binary_data.insert_padding,
+        partial(_resolve_object, binary_data, fjm_writer),
+        on_progress,
+        partial(_raise_resolve_exception, ops, binary_data.memory_width),
     )
-    try:
-        while op_index < len(kinds):
-            chunk_end = min(op_index + _PROGRESS_CHUNK, len(kinds))
-            for kind in kinds[op_index:chunk_end]:
-                if kind == FJ_PACKED:
-                    packed = next_slot()
-                    insert_fj_op(packed >> PACKED_JUMP_BITS, packed & PACKED_JUMP_MASK)
-                elif kind == FJ:
-                    insert_fj_op(next_slot(), next_slot())
-                elif kind == FJ_POS or kind == WFLIP:
-                    try:
-                        if kind == FJ_POS:
-                            _resolve_flip_jump(ops, next_slot, labels, binary_data, guard)
-                        else:
-                            _resolve_word_flip(ops, next_slot, labels, binary_data, guard)
-                    except FlipJumpException as e:
-                        raise FlipJumpAssemblerException(f"{e} in op {ops.op_at(op_index)}.")
-                elif kind == PAD:
-                    binary_data.insert_padding(next_slot())
-                else:
-                    _resolve_object(refs[next_slot()], binary_data, fjm_writer)
-                op_index += 1
-            if on_progress is not None:
-                on_progress(op_index / len(kinds))
-    except OverflowError:  # a typed word array took a word that does not fit its width
-        width = binary_data.memory_width
-        raise FlipJumpAssemblerException(
-            f'Not enough space with the {width}-bits memory-width: a word of the op {ops.op_at(op_index)} does not '
-            f'fit in {width} bits.'
-        ) from None
-
-
-def _resolve_flip_jump(
-    ops: OpStream,
-    next_slot: Callable[[], int],
-    labels: Dict[str, int],
-    binary_data: BinaryData,
-    guard: Optional[OffsetGuard],
-) -> None:
-    """Resolve an `a;b` op that has a deferred operand: read its slots, and insert it. (Each operand is read in
-    place, here and in _resolve_word_flip, not through OpStream.read_value: these run for a big share of the
-    ops.)"""
-    flip = next_slot()
-    if flip < 0:
-        flip = ops.deferred_value(~flip, next_slot, labels, guard)
-    jump = next_slot()
-    if jump < 0:
-        jump = ops.deferred_value(~jump, next_slot, labels, guard)
-    next_slot()  # the position
-    binary_data.insert_fj_op(flip, jump)
+    ops.walk(handlers, labels, guard, start_op=1)  # the first op is the first NewSegment
 
 
 def _resolve_word_flip(
     ops: OpStream,
-    next_slot: Callable[[], int],
-    labels: Dict[str, int],
     binary_data: BinaryData,
-    guard: Optional[OffsetGuard],
+    word_address: int,
+    flip_value: int,
+    value_ref: Optional[int],
+    return_address: int,
 ) -> None:
-    """Resolve a wflip op: read its slots, and insert its chain of ops. Into a pinned word, an address is flipped xor
-    the word's base (BinaryData.pinned_value)."""
-    pinned = binary_data.pinned
-    word_address = next_slot()
-    if word_address < 0:
-        word_address = ops.deferred_value(~word_address, next_slot, labels, guard)
-    flip_value = next_slot()
-    value_kind = op_stream.VALUE_NUMBER
-    if flip_value < 0:
-        if pinned:
-            value_kind = ops.value_kind(~flip_value)
-        flip_value = ops.deferred_value(~flip_value, next_slot, labels, guard, False)
-    return_address = next_slot()
-    if return_address < 0:
-        return_address = ops.deferred_value(~return_address, next_slot, labels, guard)
-    next_slot()  # the position
-    if pinned:
+    """Insert a wflip op's chain of ops. Into a pinned word, an address is flipped xor the word's base
+    (BinaryData.pinned_value)."""
+    if binary_data.pinned:
+        value_kind = op_stream.VALUE_NUMBER if value_ref is None else ops.value_kind(value_ref)
         flip_value = binary_data.pinned_value(word_address, flip_value, value_kind)
     binary_data.insert_wflip_ops(word_address, flip_value, return_address)
 
 
-def _resolve_object(op: Union[NewSegment, ReserveBits], binary_data: BinaryData, fjm_writer: Writer) -> None:
+def _raise_resolve_exception(ops: OpStream, memory_width: int, error: Exception, op_index: int) -> None:
+    """Raise what the failure of the op at `op_index` means to labels-resolve: a word that does not fit the memory
+    width, or an operand that can't be resolved (said with its op). Return for any other failure."""
+    if isinstance(error, OverflowError):  # a typed word array took a word that does not fit its width
+        raise FlipJumpAssemblerException(
+            f'Not enough space with the {memory_width}-bits memory-width: a word of the op {ops.op_at(op_index)} '
+            f'does not fit in {memory_width} bits.'
+        ) from None
+    if isinstance(error, FlipJumpException) and ops.keeps_position(op_index):
+        raise FlipJumpAssemblerException(f"{error} in op {ops.op_at(op_index)}.")
+
+
+def _resolve_object(binary_data: BinaryData, fjm_writer: Writer, op: Union[NewSegment, ReserveBits]) -> None:
     """Resolve a NewSegment or a ReserveBits: close what was gathered so far into a segment, and start anew."""
     if isinstance(op, NewSegment):
         binary_data.insert_new_segment(fjm_writer, op.start_address, op.wflip_start_address)

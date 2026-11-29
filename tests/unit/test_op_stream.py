@@ -7,7 +7,7 @@ Each representation must be invisible: the same values, the same binary, the sam
 """
 
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 
 import pytest
 
@@ -16,7 +16,7 @@ from flipjump.assembler.assembler import labels_resolve
 from flipjump.assembler.fj_parser import parse_macro_tree
 from flipjump.assembler.inner_classes import op_stream
 from flipjump.assembler.inner_classes.expr import Expr
-from flipjump.assembler.inner_classes.op_stream import OpStream
+from flipjump.assembler.inner_classes.op_stream import OpHandlers, OpStream
 from flipjump.assembler.inner_classes.ops import (
     INITIAL_MACRO_NAME,
     CodePosition,
@@ -28,7 +28,11 @@ from flipjump.assembler.inner_classes.ops import (
 from flipjump.assembler.preprocessor import resolve_macros
 from flipjump.fjm.fjm_consts import FJMVersion
 from flipjump.fjm.fjm_writer import Writer, new_word_buffer
-from flipjump.utils.exceptions import FlipJumpAssemblerException, FlipJumpPreprocessorException
+from flipjump.utils.exceptions import (
+    FlipJumpAssemblerException,
+    FlipJumpExprException,
+    FlipJumpPreprocessorException,
+)
 from tests.unit.unit_utils import MINIMAL_STARTUP, assemble_to_path, sum_expr
 
 POSITION = CodePosition('a.fj', 'f1', 7)
@@ -147,6 +151,59 @@ def test_labels_resolve_reads_a_stream_like_the_op_objects(tmp_path: Path) -> No
         else:
             objects.add_object(op)
     assert build(stream, 'stream.fjm') == build(objects, 'objects.fjm')
+
+
+def _recording_handlers(seen: List[Any], **more: Any) -> OpHandlers:
+    """handlers that append each op they are handed to `seen`"""
+    return OpHandlers(
+        lambda flip, jump: seen.append(('fj', flip, jump)),
+        lambda word, value, value_ref, back: seen.append(('wflip', word, value, value_ref is not None, back)),
+        lambda ops_count: seen.append(('pad', ops_count)),
+        lambda op: seen.append(('segment', op)),
+        **more,
+    )
+
+
+def test_walk_hands_each_op_over_with_its_values() -> None:
+    labels: Dict[str, int] = {}
+    stream = OpStream([], labels)
+    segment = NewSegment(0)
+    stream.add_object(segment)
+    stream.add_flip_jump(Expr(5), Expr(6), POSITION)  # packed in one slot
+    stream.add_flip_jump(Expr(1 << 40), Expr(6), POSITION)  # two literal slots
+    stream.add_flip_jump(sum_expr('x', 3), Expr('y'), POSITION)  # deferred, with its position
+    stream.add_word_flip(Expr('x'), Expr('y'), Expr(64), POSITION)  # a deferred value
+    stream.add_word_flip(Expr(8), Expr(9), Expr(10), POSITION)  # a literal value
+    stream.add_padding(3)
+    labels.update({'x': 1024, 'y': 2048})
+    want = [
+        ('segment', segment),
+        ('fj', 5, 6),
+        ('fj', 1 << 40, 6),
+        ('fj', 1027, 2048),
+        ('wflip', 1024, 2048, True, 64),
+        ('wflip', 8, 9, False, 10),
+        ('pad', 3),
+    ]
+    seen: List[Any] = []
+    stream.walk(_recording_handlers(seen), labels)
+    assert seen == want
+    seen.clear()
+    stream.walk(_recording_handlers(seen), labels, start_op=3)
+    assert seen == want[3:]
+
+
+@pytest.mark.parametrize('failing_op', [0, 4, 7, 9])
+def test_walk_tells_which_op_failed(monkeypatch: pytest.MonkeyPatch, failing_op: int) -> None:
+    monkeypatch.setattr(op_stream, 'PROGRESS_CHUNK', 3)  # the op may be in any chunk, at any place in it
+    stream = OpStream([], {})
+    for op in range(10):
+        flip = Expr('nowhere') if op == failing_op else Expr(op)
+        stream.add_flip_jump(flip, Expr(op), POSITION)
+    failed: List[Tuple[str, int]] = []
+    with pytest.raises(FlipJumpExprException):
+        stream.walk(_recording_handlers([], failed=lambda error, op: failed.append((str(error), op))), {})
+    assert failed == [("Can't evaluate label nowhere in expression nowhere", failing_op)]
 
 
 def test_an_unresolvable_label_still_names_the_op_and_its_line(tmp_path: Path) -> None:

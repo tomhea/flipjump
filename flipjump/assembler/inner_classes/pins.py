@@ -7,16 +7,16 @@ pins that can hold: a pinned word holds `value ^ base`, so every use of the word
 """
 
 import bisect
+from functools import partial
 from operator import itemgetter
-from typing import Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
+from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple, Union
 
 from flipjump.utils.exceptions import FlipJumpAssemblerException, FlipJumpExprException
 from flipjump.utils.progress import safe_print
-from flipjump.assembler.inner_classes import op_stream
 from flipjump.assembler.inner_classes.expr import Expr
 from flipjump.assembler.inner_classes.offset_guard import OffsetGuard
-from flipjump.assembler.inner_classes.op_stream import OpStream, VALUE_ADDRESS, VALUE_COMPUTED, VALUE_NUMBER
-from flipjump.assembler.inner_classes.ops import NewSegment
+from flipjump.assembler.inner_classes.op_stream import OpHandlers, OpStream, VALUE_ADDRESS, VALUE_COMPUTED, VALUE_NUMBER
+from flipjump.assembler.inner_classes.ops import NewSegment, ReserveBits
 from flipjump.assembler.inner_classes.table_pool import BlockPool, reserved_below
 
 
@@ -142,73 +142,68 @@ class WordUses:
         self.misarmed: Set[int] = set()  # words that a wflip returns through without arming them with an address
         self.split: Set[int] = set()  # words that a wflip across two words flips
         self.not_tables: Set[int] = set()  # words that an address which is no table's is flipped into
+        self.address = 0  # the address of the op that scan is at
 
     def scan(self, stream: OpStream, labels: Dict[str, int], guard: OffsetGuard) -> None:
         """Walk the op stream, noting every use of the words."""
-        w, arms = self.memory_width, self.arms
-        address = 0
-        next_slot = iter(stream.vals).__next__
-        value_of, refs = stream.deferred_value, stream.refs
-        FJ_POS, WFLIP, PAD, OBJ, FJ_PACKED = (
-            op_stream.FJ_POS,
-            op_stream.WFLIP,
-            op_stream.PAD,
-            op_stream.OBJ,
-            op_stream.FJ_PACKED,
-        )
-        for kind in stream.kinds:
-            if kind == WFLIP:
-                self._scan_wflip(stream, next_slot, labels, guard)
-                address += 2 * w
-            elif kind == PAD:
-                address += next_slot() * 2 * w
-            elif kind == OBJ:
-                obj = refs[next_slot()]
-                address = obj.start_address if isinstance(obj, NewSegment) else obj.first_address_after_reserved
-            else:
-                # an `a;b` op. Most ops are these, so its slots are read and it is noted right here, in place.
-                if kind == FJ_PACKED:
-                    packed = next_slot()
-                    flip, jump = packed >> op_stream.PACKED_JUMP_BITS, packed & op_stream.PACKED_JUMP_MASK
-                else:
-                    flip = next_slot()
-                    if flip < 0:
-                        flip = value_of(~flip, next_slot, labels)
-                    jump = next_slot()
-                    if jump < 0:
-                        jump = value_of(~jump, next_slot, labels)
-                    if kind == FJ_POS:
-                        next_slot()  # the position
-                if address + w in arms:
-                    self.own_op.add(address + w)
-                if jump + w in arms:
-                    self.jumped.add(jump + w)
-                word = flip - flip % w
-                if word in arms:
-                    self.flipped_bits[word] = self.flipped_bits.get(word, 0) | 1 << (flip - word)
-                address += 2 * w
+        self.address = 0
+        word_flip = partial(self._word_flip, stream, labels, guard)
+        stream.walk(OpHandlers(self._flip_jump, word_flip, self._padding, self._segment), labels)
 
-    def _scan_wflip(
-        self, stream: OpStream, next_slot: Callable[[], int], labels: Dict[str, int], guard: OffsetGuard
+    def _flip_jump(self, flip: int, jump: int) -> None:
+        """Note the `flip;jump` op at self.address. Most ops are these, so it is written for speed: few field reads,
+        no calls."""
+        w, arms = self.memory_width, self.arms
+        jump_word = self.address + w
+        if jump_word in arms:
+            self.own_op.add(jump_word)
+        if jump + w in arms:
+            self.jumped.add(jump + w)
+        word = flip - flip % w
+        if word in arms:
+            self.flipped_bits[word] = self.flipped_bits.get(word, 0) | 1 << (flip - word)
+        self.address = jump_word + w
+
+    def _word_flip(
+        self,
+        stream: OpStream,
+        labels: Dict[str, int],
+        guard: OffsetGuard,
+        word: int,
+        value: int,
+        value_ref: Optional[int],
+        return_address: int,
     ) -> None:
-        """Read a `wflip word, value, return_address` op from `next_slot`, and note it."""
-        word = stream.read_value(next_slot, labels)
-        value = next_slot()
+        """Note the `wflip word, value, return_address` op at self.address (value_ref: see OpHandlers.word_flip)."""
         value_kind = VALUE_NUMBER
-        if value < 0:
-            value_kind = stream.value_kind(~value)
-            if value_kind == VALUE_ADDRESS and word in self.arms:
-                table_bits = guard.alignment(stream.label_address(~value, labels))
-                if table_bits:
-                    self.arms[word].append(table_bits)
-                else:
-                    self.not_tables.add(word)
-            elif value_kind == VALUE_COMPUTED:
-                self._note_computed_jump_targets(stream.refs[~value >> 2], labels)
-            value = stream.deferred_value(~value, next_slot, labels)
-        return_address = stream.read_value(next_slot, labels)
-        next_slot()  # the position
+        if value_ref is not None:
+            value_kind = self._deferred_value_kind(stream, labels, guard, word, value_ref)
         self._wflip(word, value, value_kind, return_address)
+        self.address += 2 * self.memory_width
+
+    def _deferred_value_kind(
+        self, stream: OpStream, labels: Dict[str, int], guard: OffsetGuard, word: int, value_ref: int
+    ) -> int:
+        """Return the kind of a wflip's deferred value (a VALUE_*), noting what it tells: the table an address arms
+        `word` with, or the ops a computed value may jump to."""
+        value_kind = stream.value_kind(value_ref)
+        if value_kind == VALUE_ADDRESS and word in self.arms:
+            table_bits = guard.alignment(stream.label_address(value_ref, labels))
+            if table_bits:
+                self.arms[word].append(table_bits)
+            else:
+                self.not_tables.add(word)
+        elif value_kind == VALUE_COMPUTED:
+            self._note_computed_jump_targets(stream.computed_value(value_ref), labels)
+        return value_kind
+
+    def _padding(self, ops_count: int) -> None:
+        """Pass a padding of `ops_count` ops: they flip and jump through no word."""
+        self.address += ops_count * 2 * self.memory_width
+
+    def _segment(self, op: Union[NewSegment, ReserveBits]) -> None:
+        """Go to where the ops after a NewSegment or a ReserveBits are."""
+        self.address = op.start_address if isinstance(op, NewSegment) else op.first_address_after_reserved
 
     def _wflip(self, word: int, value: int, value_kind: int, return_address: int) -> None:
         """Note `wflip word, value, return_address`."""
