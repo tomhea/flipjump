@@ -131,7 +131,8 @@ class BinaryData:
         @param save_wflip_labels: record a `:wflips:N` label for each generated wflip-chain op
         @param pinned: the pinned words, {jump-word address: block base}, or None for no pins
         @param pool_start: where the table pool starts; no segment may reach into it
-        @param wflips_at: if given, put the wflip areas here instead (BlockPool.wflips_at)
+        @param wflips_at: if given, the table pool ends here, and the wflip areas go from here on, one after the
+            other, instead of after their segments (BlockPool.wflips_at)
         """
         self.memory_width = memory_width
         self.pinned = pinned
@@ -162,24 +163,33 @@ class BinaryData:
             return WFlipSpot(self.fj_words, index, self.first_address + self.memory_width * index)
 
         if self.next_wflip_address + 2 * self.memory_width > 1 << self.memory_width:
-            after_the_pool = '' if self.wflips_at is None else ' The wflip areas come after the table pool.'
             raise FlipJumpAssemblerException(
                 f'Not enough space with the {self.memory_width}-bits memory-width: the wflip area of the segment at '
                 f'{hex(self.first_address)} reaches {hex(self.next_wflip_address + 2 * self.memory_width)}.'
-                f'{after_the_pool}'
+                f'{self._after_the_pool()}'
             )
         wflip_spot = WFlipSpot(self.wflip_words, len(self.wflip_words), self.next_wflip_address)
         self.wflip_words.extend((0, 0))
         self.next_wflip_address += 2 * self.memory_width
         return wflip_spot
 
+    def _after_the_pool(self) -> str:
+        """Return what to tell a wflip area that passes the top of memory about the table pool before it ('' if
+        no pool is before the wflip areas)."""
+        if self.wflips_at is None:
+            return ''
+        return (
+            f' The wflip areas come after the table pool, which ends at {hex(self.wflips_at)}: lower pool_end to '
+            f'leave them more room, or assemble without the pool.'
+        )
+
     def close_and_add_segment(self, fjm_writer: Writer) -> None:
-        if self.wflips_at is not None:  # write the code here, and its wflip area after the pool
+        if self.wflips_at is not None:  # write the code here, and its wflip area after the previous one
             code_end = self.first_address + len(self.fj_words) * self.memory_width
             fj_words, wflip_words = self.fj_words, self.wflip_words
+            area_start = self.next_wflip_address - len(wflip_words) * self.memory_width
             add_segment_to_fjm(self.memory_width, fjm_writer, self.first_address, code_end, fj_words, [], take=True)
-            add_segment_to_fjm(self.memory_width, fjm_writer, self.wflips_at, self.next_wflip_address, wflip_words, [])
-            self.wflips_at = self.next_wflip_address
+            add_segment_to_fjm(self.memory_width, fjm_writer, area_start, self.next_wflip_address, wflip_words, [])
             self._new_buffers()
             return
         if self.next_wflip_address == self.first_address:
@@ -285,7 +295,8 @@ class BinaryData:
         self.close_and_add_segment(fjm_writer)
 
         self.first_address = first_address
-        self.next_wflip_address = wflip_first_address if self.wflips_at is None else self.wflips_at
+        if self.wflips_at is None:  # (else the wflip areas follow each other, after the pool)
+            self.next_wflip_address = wflip_first_address
 
         del self.padding_ops_indices[:]  # (an array has no clear())
 
@@ -433,7 +444,9 @@ def _raise_resolve_exception(ops: OpStream, memory_width: int, error: Exception,
             f'does not fit in {memory_width} bits.'
         ) from None
     if isinstance(error, FlipJumpException) and ops.keeps_position(op_index):
-        raise FlipJumpAssemblerException(f"{error} in op {ops.op_at(op_index)}.")
+        said = str(error)
+        its_op = 'The op:' if said.endswith('.') else 'in op'  # after a whole sentence, or inside one
+        raise FlipJumpAssemblerException(f'{said} {its_op} {ops.op_at(op_index)}.')
 
 
 def _resolve_object(binary_data: BinaryData, fjm_writer: Writer, op: Union[NewSegment, ReserveBits]) -> None:

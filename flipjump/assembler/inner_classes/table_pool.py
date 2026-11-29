@@ -461,7 +461,8 @@ class BlockPool:
         """
         @param pool_base: the address of the pool's first block, or AFTER_PROGRAM: the first power of two above the
             program. With AFTER_PROGRAM the wflip areas go after the pool.
-        @param pool_end: the pool ends below this address. None means the top of memory.
+        @param pool_end: the pool ends below this address. None means the top of memory. (After an AFTER_PROGRAM
+            pool's last table come the wflip areas: a lower pool_end leaves them more room.)
         @param max_slot_ops: the widest table a block slot holds (the default fits the stl's widest, `hex.cmp`'s 31
             ops). A wider table goes to the overflow region, if room is left after the blocks; else it stays inline.
         @param spread_factor: a group of at least `spread_min_tables` tables gets this many times the slots it needs,

@@ -14,7 +14,7 @@ import re
 import tracemalloc
 import weakref
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Set
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 import pytest
 
@@ -1539,3 +1539,171 @@ def test_a_table_too_wide_for_a_slot_goes_to_the_room_the_blocks_leave(tmp_path:
     assert output == reference and _blocks(tight) == _blocks(roomy)
     assert tight.report.kept_inline == {Reason.TOO_WIDE: len(wide)}
     assert not any(site.address for site in tight.report.table_sites if site.slot_ops > 16)
+
+
+# --- a wide table in the room the blocks leave, and the wflip areas after it ---
+
+
+def _narrow_and_wide_tables(wide_ops: int, wflip_ops: int, second_segment_wflip_ops: Optional[int] = None) -> str:
+    """a w=16 program (a memory of 2048 ops) that prints NW through a 2-op table and one `wide_ops` wide, the last
+    thing in its code. Its wflip area takes `wflip_ops` ops. With `second_segment_wflip_ops`, the code from 0x2000
+    on is a second segment, whose wflip area takes that many ops"""
+    second_segment = (
+        ''
+        if second_segment_wflip_ops is None
+        else f'segment 0x2000\n    rep({second_segment_wflip_ops}, i) flip_two_bits\n'
+    )
+    return (
+        f"""stl.startup
+    ;arm_narrow
+    pad 2
+    narrow.__relocatable__.table narrow_start, got_narrow
+arm_narrow:
+    wflip x+w, narrow_start
+x:  ;0
+got_narrow:
+    stl.output 'N'
+    rep({wflip_ops}, i) flip_two_bits
+    ;arm_wide
+{second_segment}got_wide:
+    stl.output 'W'
+    stl.loop
+bad:
+    stl.output 'X'
+    stl.loop
+unused:
+    ;unused
+    pad {1 << (wide_ops - 1).bit_length()}
+    wide.__relocatable__.table wide_start, got_wide, bad
+arm_wide:
+    wflip y+w, wide_start
+y:  ;0
+
+def flip_two_bits < unused {{
+    wflip unused+w, 3
+}}
+"""
+        + relocatable('narrow', 'start, a', 'start', '    ;a\n    ;a\n')
+        + relocatable('wide', 'start, a, b', 'start', '    ;a\n' + '    ;b\n' * (wide_ops - 1))
+    )
+
+
+def _wide_site(pool: BlockPool) -> table_pool.TableSite:
+    (wide,) = [site for site in pool.report.table_sites if site.slot_ops > pool.max_slot_ops]
+    return wide
+
+
+# the 500-op table is the last thing below op 1024, so the pool starts there: its block, then the table's 512-op slot
+# at [0xc000, 0x10000). The table ends at 0xfe80, which leaves the wflip areas 12 ops below the top of the memory.
+WIDE_TABLE_END, WFLIP_OPS_LEFT = 0xFE80, 12
+BOTH_BLOCK_POOLS = pytest.mark.parametrize('pin_all_but', [None, []], ids=['default', 'pin-all-but'])
+
+
+@BOTH_BLOCK_POOLS
+def test_the_wflip_areas_take_the_room_a_wide_table_leaves_up_to_the_top_of_the_memory(
+    tmp_path: Path, pin_all_but: Optional[List[str]]
+) -> None:
+    source = _narrow_and_wide_tables(500, WFLIP_OPS_LEFT)
+    reference, _, _ = build_and_run(source, tmp_path, None, name='inline', memory_width=16)
+    pool = BlockPool(16, pin_all_but=pin_all_but)
+    output, _, _ = build_and_run(source, tmp_path, pool, memory_width=16)
+    assert output == reference == b'NW' and pool.moved == 2 and not pool.kept_inline
+    assert _wide_site(pool).address + 500 * 32 == pool.wflips_at() == WIDE_TABLE_END
+
+
+@BOTH_BLOCK_POOLS
+def test_a_wflip_area_with_no_room_after_a_wide_table_says_where_the_pool_ends_and_what_to_do(
+    tmp_path: Path, pin_all_but: Optional[List[str]]
+) -> None:
+    source = _narrow_and_wide_tables(500, WFLIP_OPS_LEFT + 1)  # one op more than the pool leaves
+    reference, _, _ = build_and_run(source, tmp_path, None, name='inline', memory_width=16)
+    with pytest.raises(FlipJumpException) as refused:
+        build_and_run(source, tmp_path, BlockPool(16, pin_all_but=pin_all_but), memory_width=16)
+    assert str(refused.value).startswith(
+        'Not enough space with the 16-bits memory-width: the wflip area of the segment at 0x0 reaches 0x10020. '
+        'The wflip areas come after the table pool, which ends at 0xfe80: lower pool_end to leave them more room, '
+        'or assemble without the pool. The op: Flip Word (unused + 16) by 3, and return to '
+    )
+    # as it says: a pool that ends below the wide table's slot keeps that table inline, and the wflip areas fit
+    lower = BlockPool(16, pool_end=0xC000, pin_all_but=pin_all_but)
+    output, _, _ = build_and_run(source, tmp_path, lower, name='lower', memory_width=16)
+    assert output == reference == b'NW' and lower.kept_inline == {Reason.TOO_WIDE: 1}
+    assert lower.wflips_at() == _blocks_end(lower) < 0xC000
+
+
+def test_a_program_that_outgrows_its_memory_with_no_pool_is_not_told_of_one(tmp_path: Path) -> None:
+    # the table ends at op 1524, and the 540 ops of the wflip area after it pass the top of the memory (op 2048)
+    with pytest.raises(FlipJumpException) as refused:
+        build_and_run(_narrow_and_wide_tables(500, 540), tmp_path, None, memory_width=16)
+    message = str(refused.value)
+    assert message.startswith('Not enough space with the 16-bits memory-width: the wflip area of the segment at 0x0 ')
+    assert 'reaches 0x10020. The op: Flip Word (unused + 16) by 3' in message and 'pool' not in message
+
+
+def _forget_the_wide_tables(monkeypatch: pytest.MonkeyPatch) -> None:
+    """the control: a pool that says the wflip areas go right after its blocks, where its wide tables are"""
+    monkeypatch.setattr(BlockPool, 'wflips_at', _blocks_end)
+
+
+def test_control_wflip_areas_placed_at_the_blocks_end_run_over_a_wide_table(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # a 40-op table takes the 64-op slot after the block's: 62 ops lie between the block and it
+    source = _narrow_and_wide_tables(40, 63)
+    pool = BlockPool(16)
+    output, _, _ = build_and_run(source, tmp_path, pool, memory_width=16)
+    assert output == b'NW' and _wide_site(pool).address == _blocks_end(pool) + 62 * 32
+    assert pool.wflips_at() == _wide_site(pool).address + 40 * 32
+    _forget_the_wide_tables(monkeypatch)
+    with pytest.raises(FlipJumpException, match='Overlapping segments addresses'):
+        build_and_run(source, tmp_path, BlockPool(16), name='forgot', memory_width=16)
+
+
+def test_control_wflip_areas_placed_at_the_blocks_end_hide_that_the_memory_is_full(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _forget_the_wide_tables(monkeypatch)
+    pool = BlockPool(16)
+    output, _, _ = build_and_run(_narrow_and_wide_tables(500, WFLIP_OPS_LEFT + 1), tmp_path, pool, memory_width=16)
+    assert (
+        output == b'NW' and pool.wflips_at() == _blocks_end(pool) < WIDE_TABLE_END
+    )  # no refusal: the area is below the wide table
+
+
+def _segments_from(fjm_path: Path, first_address: int) -> List[Tuple[int, int]]:
+    """the [start, end) bit addresses of the file's segments from `first_address` on, lowest first"""
+    reader = Reader(fjm_path)
+    width = reader.memory_width
+    segments = [
+        (segment.segment_start * width, (segment.segment_start + segment.segment_length) * width)
+        for segment in reader.memory_segments
+    ]
+    return sorted(segment for segment in segments if segment[0] >= first_address)
+
+
+def test_the_wflip_areas_of_two_segments_follow_each_other_after_the_pool(tmp_path: Path) -> None:
+    source = _narrow_and_wide_tables(500, 5, WFLIP_OPS_LEFT - 5)
+    reference, _, _ = build_and_run(source, tmp_path, None, name='inline', memory_width=16)
+    pool = BlockPool(16)
+    output, _, fjm_path = build_and_run(source, tmp_path, pool, memory_width=16)
+    assert output == reference == b'NW' and pool.wflips_at() == WIDE_TABLE_END
+    first_area_end = WIDE_TABLE_END + 5 * 32
+    assert _segments_from(fjm_path, WIDE_TABLE_END) == [(WIDE_TABLE_END, first_area_end), (first_area_end, 1 << 16)]
+
+
+@pytest.mark.parametrize(
+    'wflip_ops, second_segment_wflip_ops, segment',
+    [(WFLIP_OPS_LEFT + 1, 0, 0), (WFLIP_OPS_LEFT, 1, 0x2000), (5, WFLIP_OPS_LEFT - 4, 0x2000)],
+    ids=['the-first', 'the-second-after-a-full-first', 'the-second'],
+)
+def test_a_wflip_area_with_no_room_after_the_pool_names_its_segment(
+    tmp_path: Path, wflip_ops: int, second_segment_wflip_ops: int, segment: int
+) -> None:
+    source = _narrow_and_wide_tables(500, wflip_ops, second_segment_wflip_ops)
+    assert build_and_run(source, tmp_path, None, name='inline', memory_width=16)[0] == b'NW'
+    refusal = (
+        rf'the wflip area of the segment at {hex(segment)} reaches 0x10020\. '
+        r'The wflip areas come after the table pool, which ends at 0xfe80: lower pool_end'
+    )
+    with pytest.raises(FlipJumpException, match=refusal):
+        build_and_run(source, tmp_path, BlockPool(16), memory_width=16)
