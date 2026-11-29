@@ -20,6 +20,7 @@ hexlib-shr_hex, tests/compiled/hexlib_tests/basics2/shr_hex.fjm, ,tests/inout/he
 hexlib-shr_hex_n, tests/compiled/hexlib_tests/basics2/shr_hex_n.fjm, ,tests/inout/hexlib_tests/basics2/25equals.out, False,False
 hexlib-shr_hex_big, tests/compiled/hexlib_tests/basics2/shr_hex_big.fjm, ,tests/inout/hexlib_tests/basics2/25equals.out, False,False
 hexlib-ptr_index_n, tests/compiled/hexlib_tests/basics2/ptr_index_n.fjm, ,tests/inout/hexlib_tests/basics2/158equals.out, False,False
+hexlib-ptr_index_n_w32, tests/compiled/hexlib_tests/basics2/ptr_index_n_w32.fjm, ,tests/inout/hexlib_tests/basics2/158equals.out, False,False
 hexlib-read_entry, tests/compiled/hexlib_tests/basics2/read_entry.fjm, ,tests/inout/hexlib_tests/basics2/163equals.out, False,False
 hexlib-read_write_back, tests/compiled/hexlib_tests/basics2/read_write_back.fjm, ,tests/inout/hexlib_tests/basics2/read_write_back.out, False,False
 hexlib-seq_pointers, tests/compiled/hexlib_tests/basics2/seq_pointers.fjm, ,tests/inout/hexlib_tests/basics2/seq_pointers.out, False,False
