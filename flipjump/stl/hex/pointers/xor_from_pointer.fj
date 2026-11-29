@@ -6,7 +6,7 @@ ns hex {
     // @requires stl.ptr_init (or stl.startup_and_init_all).
     def xor_hex_from_ptr dst, ptr < hex.pointers.read_byte {
         .pointers.set_flip_and_jump_pointers ptr
-        .pointers.read_byte_from_inners_ptrs
+        .pointers.read_narrow_from_inners_ptrs
         .xor dst, hex.pointers.read_byte
     }
 
@@ -17,7 +17,7 @@ ns hex {
     // @requires stl.ptr_init (or stl.startup_and_init_all).
     def xor_byte_from_ptr dst, ptr < hex.pointers.read_byte {
         .pointers.set_flip_and_jump_pointers ptr
-        .pointers.read_byte_from_inners_ptrs
+        .pointers.read_narrow_from_inners_ptrs
         .xor 2, dst, hex.pointers.read_byte
     }
 
@@ -30,7 +30,7 @@ ns hex {
     def xor_cell_from_ptr dst, ptr < hex.pointers.read_byte {
         .pointers.set_flip_and_jump_pointers ptr
         rep(.pointers.PTR_WIDE_BITS > 0, i) .pointers.read_wide_from_inners_ptrs
-        rep(.pointers.PTR_WIDE_BITS == 0, i) .pointers.read_byte_from_inners_ptrs
+        rep(.pointers.PTR_WIDE_BITS == 0, i) .pointers.read_narrow_from_inners_ptrs
         .xor .pointers.PTR_WIDE/4, dst, hex.pointers.read_byte
     }
 
@@ -90,7 +90,7 @@ ns hex {
         //
         // ptr is a hex[:w/4] that holds an address, which we assume is dw-aligned.
         // @requires stl.ptr_init (or stl.startup_and_init_all).
-        def read_byte_from_inners_ptrs < .ret_after_read_byte {
+        def read_narrow_from_inners_ptrs < .ret_after_read_byte {
             .read_cell_from_inners_ptrs .PTR_CELL_BITS, .ret_after_read_byte
         }
 
