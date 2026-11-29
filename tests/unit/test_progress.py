@@ -212,7 +212,12 @@ def test_the_loading_bar_moves_forward(tmp_path: Path, monkeypatch: pytest.Monke
             real_update(done)
 
         bar.update = update  # type: ignore[method-assign, assignment]
-        fjm_run._load_native(fjm_path, read_fjm_header(fjm_path), fjm_run.DEFAULT_FLAT_MAX_WORDS, False, bar)
+        fjm_run._load_native(
+            fjm_path,
+            read_fjm_header(fjm_path),
+            fjm_run.FlatWindow(fjm_run.DEFAULT_FLAT_MAX_WORDS, False, 'default'),
+            bar,
+        )
     _assert_moves_forward_within_0_1(recorder.values)
     assert recorder.values[-1] == 1.0
 

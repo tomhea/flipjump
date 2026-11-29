@@ -31,17 +31,16 @@ from flipjump.fjm.fjm_consts import (
     SUPPORTED_MEMORY_WIDTHS_TEXT,
     is_supported_memory_width,
 )
-from flipjump.fjm.fjm_reader import read_fjm_header
 from flipjump.interpreter.fjm_run import NATIVE_MAX_MEMORY_WIDTH
 from flipjump.fjm.fjm_writer import Writer
-from flipjump.interpreter.io_devices.cli_devices import IO_MODES, make_io_device, split_io_mode
+from flipjump.interpreter.io_devices.cli_devices import IO_MODES, split_io_mode
 from flipjump.utils.constants import (
     LAST_OPS_DEBUGGING_LIST_DEFAULT_LENGTH,
     DEFAULT_MAX_MACRO_RECURSION_DEPTH,
     FLIPJUMP_VERSION,
     MACRO_SEPARATOR_STRING,
 )
-from flipjump.utils.exceptions import FlipJumpFlatMemoryException, FlipJumpReadFjmException, IODeviceException
+from flipjump.utils.exceptions import FlipJumpFlatMemoryException, FlipJumpReadFjmException, IOModeException
 from flipjump.utils.functions import bad_define_message, get_file_tuples, get_temp_directory_suffix, readable_int
 
 ErrorFunc = Callable[[str], None]
@@ -99,7 +98,7 @@ def get_files_paths(
 
 def run(in_fjm_path: Path, debug_file: Optional[Path], args: argparse.Namespace, error_func: ErrorFunc) -> None:
     """
-    prepare and verify arguments and io_device, and run the .fjm program.
+    verify the arguments, and run the .fjm program.
     @param in_fjm_path: the input .fjm-file path
     @param debug_file: the debug-file path
     @param args: the parsed arguments
@@ -110,40 +109,26 @@ def run(in_fjm_path: Path, debug_file: Optional[Path], args: argparse.Namespace,
         verify_file_exists(error_func, debug_file)
 
     try:
-        header = read_fjm_header(in_fjm_path)
-    except FlipJumpReadFjmException as read_error:
-        error_func(str(read_error).removeprefix('Error: '))
-        raise  # error_func exits; re-raise in case a custom error_func returns
-
-    # --io overrides the io mode compiled into the program (--io-mode when it was assembled)
-    io_mode = args.io if args.io is not None else IO_MODE_NAMES[header.io_mode]
-    try:
-        io_device = make_io_device(io_mode)
-    except IODeviceException as io_device_error:
-        error_func(str(io_device_error))
-        raise  # error_func exits; re-raise in case a custom error_func returns
-
-    try:
         flipjump_quickstart.debug(
             in_fjm_path,
             debug_file,
             breakpoints_addresses=set(),
             breakpoints=set(args.breakpoint),
             breakpoints_contains=set(args.breakpoint_contains),
-            io_device=io_device,
             show_trace=args.trace,
             show_progress=not args.silent,
             print_termination=not args.silent,
             last_ops_debugging_list_length=args.debug_ops_list,
             profile=args.profile,
-            # the flat window: --flat-max-words, --[no-]flat-memory, else what the program asks (fjm_run.flat_window)
             flat_memory=args.flat_memory,
             flat_max_words=args.flat_max_words,
+            io_mode=args.io,  # None: the io mode compiled into the program (--io-mode when it was assembled)
         )
+    except (FlipJumpReadFjmException, IOModeException) as bad_input:
+        error_func(str(bad_input).removeprefix('Error: '))
+        raise  # error_func exits; re-raise in case a custom error_func returns
     except FlipJumpFlatMemoryException as flat_error:
         sys.exit(flat_memory_failure_message(flat_error))
-    finally:
-        io_device.close()  # release the device this run created (e.g. the pc window), also when the run raised
 
 
 def flat_memory_failure_message(flat_error: FlipJumpFlatMemoryException) -> str:

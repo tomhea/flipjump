@@ -198,7 +198,7 @@ def test_ctrl_c_while_loading_ends_the_run_as_keyboard_interrupt(
         raise KeyboardInterrupt
 
     class InterruptedReader(fjm_reader.Reader):
-        def __init__(self, *_args: object) -> None:
+        def __init__(self, *_args: object, **_kwargs: object) -> None:
             interrupted()
 
     monkeypatch.setattr(fjm_run, '_load_native', interrupted)

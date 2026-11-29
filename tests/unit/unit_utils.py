@@ -25,13 +25,14 @@ from flipjump.assembler.inner_classes.table_pool import (
     heat_key,
 )
 from flipjump.fjm.fjm_consts import FJMVersion, HEADER_BASE_SIZE
-from flipjump.fjm.fjm_reader import GarbageHandling, Reader
+from flipjump.fjm.fjm_reader import FjmHeader, GarbageHandling, Reader
 from flipjump.fjm.fjm_writer import Writer
 from flipjump.interpreter import fjm_run
-from flipjump.interpreter.fjm_run import TerminationStatistics
+from flipjump.interpreter.fjm_run import FlatWindow, TerminationStatistics
 from flipjump.interpreter.io_devices.FixedIO import FixedIO
 from flipjump.interpreter.io_devices.IODevice import IODevice
 from flipjump.utils.constants import DEFAULT_MAX_MACRO_RECURSION_DEPTH
+from flipjump.utils.progress import ProgressBar
 
 try:
     _fjcore: Any = importlib.import_module('flipjump.interpreter._fjcore')  # the C extension: no type stubs
@@ -315,16 +316,16 @@ def patch_run_header(fjm_path: Path, *, run_flags: int = 0, io_mode: int = 0) ->
 
 def spy_engine_runs(monkeypatch: pytest.MonkeyPatch) -> List[Tuple[Optional[int], bool, Optional[str]]]:
     """
-    record every fjm_run.run call from now on.
-    @return: the list it appends (flat_max_words passed, flat_required passed, the storage mode it ran in) to.
+    record every load into the native engine from now on.
+    @return: the list it appends (the flat window's words, whether it is required, the storage mode chosen) to.
     """
     seen: List[Tuple[Optional[int], bool, Optional[str]]] = []
-    real_run = fjm_run.run
+    real_load = fjm_run._load_native
 
-    def spy(*args: Any, **kwargs: Any) -> TerminationStatistics:
-        statistics = real_run(*args, **kwargs)
-        seen.append((kwargs.get('flat_max_words'), kwargs.get('flat_required', False), statistics.storage_mode))
-        return statistics
+    def spy(fjm_path: Path, header: FjmHeader, window: FlatWindow, progress: ProgressBar) -> Any:
+        core = real_load(fjm_path, header, window, progress)
+        seen.append((window.words, window.required, core.storage_mode))
+        return core
 
-    monkeypatch.setattr(fjm_run, 'run', spy)
+    monkeypatch.setattr(fjm_run, '_load_native', spy)
     return seen
