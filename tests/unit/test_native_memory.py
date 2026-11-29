@@ -12,6 +12,8 @@ failed flat-array allocation, and the storage_mode observability ('flat'/'paged'
 """
 
 import importlib
+import signal
+import sys
 from typing import Any
 
 import pytest
@@ -157,7 +159,7 @@ def test_set_words_beyond_the_flat_span_raises() -> None:
     memory = _looping_memory()
     _run_to_looping(memory)  # flat storage is built now
     assert memory.storage_mode == 'flat'
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match='set_words address is beyond the flat-storage span'):
         memory.set_words(6, [1, 2, 3])  # words 6..8, beyond the 8-word span
 
 
@@ -179,7 +181,7 @@ def test_set_words_near_the_address_space_top_raises() -> None:
     # a wrapping (start + count overflows 64 bits) range must be rejected, not write low pages
     memory = _fjcore.Memory(32)
     memory.add_segment(0, 8)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match='set_words range overflows the 64-bit word-address space'):
         memory.set_words((1 << 64) - 2, [1, 2, 3])
 
 
@@ -196,7 +198,7 @@ def test_huge_flat_limit_overflow_falls_back_to_paged() -> None:
 def test_run_with_no_segments_raises() -> None:
     # no segments -> no first op at address 0 -> error, not a silent paged run
     memory = _fjcore.Memory(32)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match='the program has no memory segments'):
         memory.run(_unexpected_io, _unexpected_io, IOReadOnEOF)
 
 
@@ -205,8 +207,49 @@ def test_run_with_only_a_far_segment_raises() -> None:
     # address 0 - impossible for a valid program, so it raises (not a silent paged run)
     memory = _fjcore.Memory(32, flat_max_words=4)
     memory.add_segment(100, 8)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match='the program has no segment in the low address window'):
         memory.run(_unexpected_io, _unexpected_io, IOReadOnEOF)
+
+
+def test_a_memory_width_with_no_run_loop_raises() -> None:
+    with pytest.raises(ValueError, match='memory_width must be 8, 16, 32 or 64'):
+        _fjcore.Memory(24)
+
+
+def test_a_segment_past_the_top_of_the_address_space_raises() -> None:
+    with pytest.raises(ValueError, match='segment range overflows the 64-bit word-address space'):
+        _fjcore.Memory(32).add_segment((1 << 64) - 2, 4)
+
+
+def test_set_words_bytes_refuses_a_range_beyond_the_data_or_the_address_space() -> None:
+    memory = _fjcore.Memory(16)
+    memory.add_segment(0, 4)
+    data = bytes(4)  # 2 words
+    with pytest.raises(ValueError, match='set_words_bytes range is beyond the data'):
+        memory.set_words_bytes(0, data, 1, 2)
+    with pytest.raises(ValueError, match='set_words_bytes range overflows the 64-bit word-address space'):
+        memory.set_words_bytes((1 << 64) - 1, data, 0, 2)
+    memory.set_words_bytes(0, data, 0, 2)  # the control
+
+
+def test_a_required_flat_window_that_cannot_be_allocated_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('FLIPJUMP_TEST_FLAT_ALLOC_FAIL', '1')
+    memory = _looping_memory(flat_required=True)
+    with pytest.raises(MemoryError, match=r'allocating the flat-storage window of 8 words failed \(test injection\)'):
+        memory.decide_storage()
+
+
+def test_freeze_needs_pure_flat_storage() -> None:
+    with pytest.raises(RuntimeError, match=r"freeze\(\) requires pure flat storage \('flat' mode\)"):
+        _looping_memory(flat_max_words=4).freeze()
+    _looping_memory().freeze()  # the control
+
+
+def test_reset_needs_a_prior_freeze() -> None:
+    memory = _looping_memory()
+    _run_to_looping(memory)
+    with pytest.raises(RuntimeError, match=r'reset\(\) needs a prior freeze\(\)'):
+        memory.reset()
 
 
 # ---------------------------------------- self-modifying ops (the flat run-loop's rare paths)
@@ -460,8 +503,8 @@ def test_cpu_calibrate_is_deterministic_and_well_formed() -> None:
 
 
 def test_cpu_calibrate_rejects_degenerate_args() -> None:
-    with pytest.raises(ValueError):
-        _fjcore.cpu_calibrate(0)  # iterations must be >= 1
+    with pytest.raises(ValueError, match='cpu_calibrate: iterations must be >= 1'):
+        _fjcore.cpu_calibrate(0)
 
 
 # --- 4-byte cells at w<=32 ---
@@ -503,6 +546,21 @@ def test_w32_flat_gap_touch_is_a_memory_error() -> None:
     assert error_address == 9 * 32
 
 
+@pytest.mark.parametrize('width', [16, 32, 64])
+@pytest.mark.parametrize('no_flat', ['0', '1'])
+def test_a_jump_word_in_a_gap_is_a_memory_error(monkeypatch: pytest.MonkeyPatch, width: int, no_flat: str) -> None:
+    # the op at word 7 ends its segment: its jump word, word 8, is in the gap (the flat array holds the gap fill)
+    monkeypatch.setenv('FLIPJUMP_NO_FLAT', no_flat)
+    memory = _fjcore.Memory(width)
+    memory.add_segment(0, 8)
+    memory.add_segment(16, 8)
+    memory.set_words(0, [4 * width, 7 * width])
+    memory.set_word(7, 4 * width)
+    cause, op_count, error_address, _, _ = memory.run(_unexpected_io, _unexpected_io, IOReadOnEOF)
+    assert memory.storage_mode == ('paged' if no_flat == '1' else 'flat')
+    assert (cause, op_count, error_address) == (_fjcore.TERM_MEMORY_ERROR, 1, 8 * width)
+
+
 def test_overlapping_segments_keep_the_magic_word_check_correct() -> None:
     # the segment search bisects only once the ranges are proven disjoint; overlapping ones
     # take the linear path, with the same answer
@@ -529,3 +587,63 @@ def test_freeze_and_reset_restore_4_byte_cells() -> None:
     assert memory.get_word(8) == 0x12345678
     memory.reset()
     assert memory.get_word(8) == 0x12345678 ^ 1
+
+
+# --- Ctrl-C during a run ---
+
+# the run holds the GIL, so a timer thread could not interrupt it: a POSIX interval timer's signal does
+posix_timer_required = pytest.mark.skipif(not hasattr(signal, 'setitimer'), reason='needs signal.setitimer (POSIX)')
+
+
+def _run_until_interrupted(memory: Any, write_bit: Any = _unexpected_io, **run_kwargs: Any) -> None:
+    """run, with a SIGALRM in 0.3 seconds whose handler raises KeyboardInterrupt (as Ctrl-C does)"""
+
+    def interrupt(signum: int, frame: Any) -> None:
+        raise KeyboardInterrupt
+
+    if sys.platform != 'win32':  # (SIGALRM and setitimer are POSIX only)
+        old_handler = signal.signal(signal.SIGALRM, interrupt)
+        signal.setitimer(signal.ITIMER_REAL, 0.3)
+        try:
+            memory.run(_unexpected_io, write_bit, IOReadOnEOF, **run_kwargs)
+        finally:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+            signal.signal(signal.SIGALRM, old_handler)
+
+
+@posix_timer_required
+@pytest.mark.parametrize('width', [32, 64])
+@pytest.mark.parametrize('storage', ['flat', 'hybrid', 'paged'])
+def test_ctrl_c_stops_a_run_that_never_ends(monkeypatch: pytest.MonkeyPatch, width: int, storage: str) -> None:
+    monkeypatch.setenv('FLIPJUMP_NO_FLAT', '1' if storage == 'paged' else '0')
+    memory = _fjcore.Memory(width, flat_max_words=4 if storage == 'hybrid' else 0)
+    memory.add_segment(0, 16)
+    memory.set_words(0, [12 * width, 4 * width])
+    memory.set_words(4, [12 * width, 6 * width])  # two ops that jump to each other: never a jump to itself
+    memory.set_words(6, [12 * width, 4 * width])
+    with pytest.raises(KeyboardInterrupt):
+        _run_until_interrupted(memory)
+    assert memory.storage_mode == storage
+    assert memory.last_run_op_count > 0
+
+
+@posix_timer_required
+@pytest.mark.parametrize('flush_fails', [False, True])
+def test_ctrl_c_with_output_bits_pending_still_raises_keyboard_interrupt(flush_fails: bool) -> None:
+    memory = _fjcore.Memory(32)
+    memory.add_segment(0, 24)
+    memory.set_words(0, [64, 4 * 32])  # output 0
+    memory.set_words(4, [65, 6 * 32])  # output 1
+    memory.set_words(6, [64, 8 * 32])  # output 0: 3 bits of a byte are pending
+    memory.set_words(8, [20 * 32, 10 * 32])  # then two ops that jump to each other
+    memory.set_words(10, [20 * 32, 8 * 32])
+    bits = []
+
+    def write_bit(bit: bool) -> None:
+        bits.append(int(bit))
+        if flush_fails:
+            raise ValueError('the device failed too')
+
+    with pytest.raises(KeyboardInterrupt):  # the first error, not the flush's
+        _run_until_interrupted(memory, write_bit, write_byte=_unexpected_io)
+    assert bits == ([0] if flush_fails else [0, 1, 0])  # the pending bits go out at the end of the run
