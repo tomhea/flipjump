@@ -223,7 +223,7 @@ def test_a_run_after_a_failed_one_writes_to_its_own_device(tmp_path: Path) -> No
     fjm_path = assemble_to_path(ELEVEN_BITS_PROGRAM, tmp_path, use_stl=True)
     header = fjm_reader.read_fjm_header(fjm_path)
     with ProgressBar('', show_progress=False) as progress:
-        core = fjm_run._load_native(fjm_path, header, None, False, progress)
+        core = fjm_run._load_native(fjm_path, header, fjm_run.DEFAULT_FLAT_MAX_WORDS, False, progress)
     core.freeze()
     broken = BrokenIO(b'')
     with pytest.raises(ValueError, match='device failure'):

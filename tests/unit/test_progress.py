@@ -24,7 +24,7 @@ from flipjump.interpreter import fjm_run
 from flipjump.interpreter.io_devices.FixedIO import FixedIO
 from flipjump.utils import progress as progress_module
 from flipjump.utils.progress import ProgressBar
-from tests.unit.unit_utils import CAT_PROGRAM, native_engine_required
+from tests.unit.unit_utils import CAT_PROGRAM, add_segment_with_data, native_engine_required
 
 
 class _Terminal(io.StringIO):
@@ -221,9 +221,9 @@ def test_the_loading_bar_moves_forward(tmp_path: Path, monkeypatch: pytest.Monke
 def test_loading_a_program_of_many_segments_moves_the_bar(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _terminal(monkeypatch)
     writer = Writer(tmp_path / 'many.fjm', 16, FJMVersion.NormalVersion)
-    writer.add_simple_segment_with_data(0, [64, 0])  # flip word 4, jump to itself
+    add_segment_with_data(writer, 0, [64, 0])  # flip word 4, jump to itself
     for start in range(4, 4 * 10_000, 4):
-        writer.add_simple_segment_with_data(start, [0, 0])
+        add_segment_with_data(writer, start, [0, 0])
     writer.write_to_file()
     loading: List[float] = []
     real_update = vars(ProgressBar)['update']
