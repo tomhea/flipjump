@@ -15,7 +15,7 @@ from flipjump.utils.progress import safe_print
 from flipjump.assembler.inner_classes import op_stream
 from flipjump.assembler.inner_classes.expr import Expr
 from flipjump.assembler.inner_classes.offset_guard import OffsetGuard
-from flipjump.assembler.inner_classes.op_stream import OpStream, VALUE_ADDRESS, VALUE_NUMBER
+from flipjump.assembler.inner_classes.op_stream import OpStream, VALUE_ADDRESS, VALUE_COMPUTED, VALUE_NUMBER
 from flipjump.assembler.inner_classes.ops import NewSegment
 from flipjump.assembler.inner_classes.table_pool import BlockPool, reserved_below
 
@@ -98,7 +98,8 @@ def unpin(stream: OpStream, labels: Dict[str, int], pinned: Dict[int, int], pool
       window: such a flip changes a value or moves within the armed table;
     - no wflip flips across it and the next word;
     - the only ops that jump through it are its arms (`wflip word, table, word's op`): any other jump may find it
-      unarmed, holding its base too. With pin_all_but, an `a;b` op may jump through it as well: pin_all_but names
+      unarmed, holding its base too. That is a `;x` op, and a wflip that flips the address of the word's op into
+      another jump word (a label of a value computed from labels counts too). With pin_all_but, an `a;b` op may jump through it as well: pin_all_but names
       the cells that are jumped through at rest, so such a jump comes after an arm (as `stl.fret` after `stl.fcall`).
 
     By design, these are not checked (the README lists them too). A program that depends on one of them may run
@@ -200,6 +201,8 @@ class WordUses:
                     self.arms[word].append(table_bits)
                 else:
                     self.not_tables.add(word)
+            elif value_kind == VALUE_COMPUTED:
+                self._note_computed_jump_targets(stream.refs[~value >> 2], labels)
             value = stream.deferred_value(~value, next_slot, labels)
         return_address = stream.read_value(next_slot, labels)
         next_slot()  # the position
@@ -210,12 +213,23 @@ class WordUses:
         w, arms = self.memory_width, self.arms
         if return_address + w in arms and (value_kind != VALUE_ADDRESS or word != return_address + w):
             self.misarmed.add(return_address + w)
+        if value + w in arms:
+            self.jumped.add(value + w)  # `value` may be jumped to once it is flipped into a jump word
         if word % w:
             first = word - word % w
             self.split.update(touched for touched in (first, first + w) if touched in arms)
         elif word in arms and value_kind != VALUE_ADDRESS:
             into = self.numbers if value_kind == VALUE_NUMBER else self.computed
             into[word] = into.get(word, 0) | value
+
+    def _note_computed_jump_targets(self, value: Expr, labels: Dict[str, int]) -> None:
+        """Note a wflip of a value computed from labels (`a ^ b` retargets a jump from a to b): any of its labels'
+        ops may be jumped to."""
+        w, arms = self.memory_width, self.arms
+        for label in value.all_unknown_labels():
+            address = labels.get(label)
+            if address is not None and address + w in arms:
+                self.jumped.add(address + w)
 
     def why_unpin(self, word: int, base: int) -> Optional[str]:
         """Return why `word`, pinned at `base`, can't stay pinned, or None if its pin holds (see unpin)."""

@@ -142,6 +142,8 @@ FALLBACKS: Dict[Tuple[str, str], Tuple[Dict[str, int], Dict[str, int]]] = {
     ('c01_raw_read_bit_ptr', 'cli'): POINTERS,
     ('c16_runtime_write_upper_half', 'cli'): POINTERS,
     ('c03_pinned_in_reserve', 'cli'): ({}, {'no op of its own': 1}),
+    # one of its numbers (10048) is the address of x's op: flipped into a jump word, it may jump to x unarmed
+    ('c10_wflip_area_crosses_pool', 'cli'): ({}, {JUMPED: 1}),
     ('c08_retarget_xor', 'cli'): ({}, {'armed with a value computed from labels': 1}),
     ('c08b_retarget_xor_labelled', 'cli'): ({}, {'armed with a value computed from labels': 1}),
     ('c20_dollar_across_table', 'cli'): ({REACHES: 1}, {}),
@@ -651,11 +653,13 @@ D_CASES: Dict[str, Tuple[int, bool, Optional[str]]] = {
     'd15_jump_through_unarmed_word': (32, True, SAME),
     'd16_number_arm_of_unpadded_table': (32, True, SAME),
     'd17_label_value_then_dispatch': (32, True, SAME),
+    'd18_indirect_jump_to_unarmed_word': (32, True, SAME),
 }
 D_UNPINS = {
     'd15_jump_through_unarmed_word': {JUMPED: 1},
     'd16_number_arm_of_unpadded_table': {JUMPED: 1},
     'd17_label_value_then_dispatch': {NO_TABLE: 1},
+    'd18_indirect_jump_to_unarmed_word': {JUMPED: 1},
 }
 # each program's control: the check that keeps it the same program, switched off
 D_CONTROLS: Dict[str, Callable[[pytest.MonkeyPatch], None]] = {
@@ -670,6 +674,7 @@ D_CONTROLS: Dict[str, Callable[[pytest.MonkeyPatch], None]] = {
     'd15_jump_through_unarmed_word': _keep_every_pin,
     'd16_number_arm_of_unpadded_table': _keep_every_pin,
     'd17_label_value_then_dispatch': _keep_every_pin,
+    'd18_indirect_jump_to_unarmed_word': _keep_every_pin,
 }
 # d15's and d16's miscompiles never halt: they run into the 30 s timeout (with --slow)
 D_CONTROL_PARAMS = [
