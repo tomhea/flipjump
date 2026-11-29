@@ -463,6 +463,7 @@ ns my {
     def table start {
       start:
         ;start
+        ;start
     }
   }
 }

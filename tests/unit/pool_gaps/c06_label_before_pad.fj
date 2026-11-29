@@ -6,6 +6,7 @@ ns my {
     def table start, a {
       start:
         ;a
+        ;a
     }
   }
 }

@@ -52,14 +52,14 @@ GUARD_C06 = (
     r'which moved out of 0x400'
 )
 GUARD_C07_PLUS = (
-    r'the operand `T \+ 64` of the op at 0x80 \(after the label f1:l11:stl.startup---code_start\) leaves the moved '
+    r'the operand `T \+ 128` of the op at 0x80 \(after the label f1:l12:stl.startup---code_start\) leaves the moved '
     r'table T at 0x[0-9a-f]+: an offset from a moved table\'s label must stay inside it'
 )
 GUARD_C07_COMPOUND = (
-    r'the operand `\(\(T \+ 64\) \| 0\)` of the op at 0x80 \(after the label f1:l11:stl.startup---code_start\) '
+    r'the operand `\(\(T \+ 128\) \| 0\)` of the op at 0x80 \(after the label f1:l12:stl.startup---code_start\) '
     r'leaves the moved table T at 0x[0-9a-f]+: an offset from a moved table\'s label must stay inside it'
 )
-GUARD_C25 = r'the operand `f1:l19:go\(1\)---T \+ 64` .* leaves the moved table f1:l19:go\(1\)---T at 0x[0-9a-f]+'
+GUARD_C25 = r'the operand `f1:l20:go\(1\)---T \+ 128` .* leaves the moved table f1:l20:go\(1\)---T at 0x[0-9a-f]+'
 GUARD_C29 = (
     r'the operand `\(\(\(\(b - a\) >> 6\) & 15\) \* 64\)` of the op at 0x140 \(in the top level\) takes the distance '
     r'across the place of the table f1:l8:hex.xor\(2\)---s16:l12:hex.exact_xor\(5\)---switch, which moved out of 0x100'

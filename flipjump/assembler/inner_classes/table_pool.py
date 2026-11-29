@@ -8,7 +8,7 @@ is refused.
 
 Words used here:
 - table: a lookup table the stl declares relocatable (an expansion of a `__relocatable__` macro): ops a dispatch
-  jumps into.
+  jumps into. A table of one op stays inline.
 - jump word: the word a dispatch writes a table's address into (with `wflip`) and then jumps through.
 - arm: write a table's address into its jump word (so the next jump through the word lands in that table).
 - group: all the tables dispatched through the same jump word.
@@ -115,6 +115,8 @@ class TableSite:
 KEPT_NO_JUMP_WORD = 'it is dispatched through no word the pool can name'
 KEPT_RUNTIME_WORD = "it is dispatched through one of the runtime's words"
 KEPT_TOO_WIDE = 'it is wider than any slot'
+KEPT_ONE_OP = 'it has one op'
+MIN_TABLE_OPS = 2  # the fewest ops of a table the pool moves
 
 
 class DeferredTables:
@@ -394,9 +396,11 @@ class BlockPool:
         self, group: Optional[str], word: Optional[Expr], ops_alignment: int, table_ops: int
     ) -> Optional[str]:
         """Count a table the expansion reached (at its pad) in the census. Return None if the pool can move it, else
-        why it stays inline: KEPT_NO_JUMP_WORD or KEPT_TOO_WIDE. `word` is its group's jump word and `group` its
-        text, which the caller has already (a big program has ~10^5 tables); both are None for a table with no
-        group."""
+        why it stays inline: KEPT_ONE_OP (it is not counted), KEPT_NO_JUMP_WORD or KEPT_TOO_WIDE. `word` is its
+        group's jump word and `group` its text, which the caller has already (a big program has ~10^5 tables); both
+        are None for a table with no group."""
+        if table_ops < MIN_TABLE_OPS:
+            return KEPT_ONE_OP
         width = max(table_ops, ops_alignment)
         no_pins = self.pins_no_word()
         if group is not None and word is not None:

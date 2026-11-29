@@ -461,6 +461,43 @@ def test_a_counted_table_joins_the_census_and_a_too_wide_one_stays_inline() -> N
     assert pool.census == {'g': GroupCensus(word, {16: 2, 31: 1, 40: 1})}
 
 
+def test_a_table_of_one_op_stays_inline_whatever_its_pad() -> None:
+    pool = BlockPool(W, POOL_BASE)
+    word = Expr('g')
+    assert [pool.count_table('g', word, pad, 1) for pad in (1, 16)] == [table_pool.KEPT_ONE_OP] * 2
+    assert [pool.count_table('g', word, pad, 2) for pad in (2, 16)] == [None] * 2  # (shorter than its pad: it moves)
+    assert pool.census == {'g': GroupCensus(word, {2: 1, 16: 1})}
+
+
+# `go x` dispatches through x's word (it rests at 0) to its declared table of {OPS} ops, under a `pad {PAD}`
+TABLE_OF_OPS_PROGRAM = """
+def go x @ switch, end {
+    wflip x+w, switch, x
+    pad {PAD}
+    go.__relocatable__.table switch, end
+  end:
+    wflip x+w, switch
+}
+{TABLE}
+stl.startup
+    go x
+    stl.output 'A'
+    stl.loop
+x: ;0
+"""
+
+
+@pytest.mark.parametrize('pad, ops, moves', [(1, 1, False), (16, 1, False), (2, 2, True), (4, 2, True)])
+def test_a_declared_table_of_one_op_stays_inline_and_the_program_runs_the_same(
+    tmp_path: Path, pad: int, ops: int, moves: bool
+) -> None:
+    table = relocatable('go', 'switch, end', 'switch', '    ;end\n' * ops)
+    source = TABLE_OF_OPS_PROGRAM.replace('{PAD}', str(pad)).replace('{TABLE}', table)
+    pool = BlockPool(W, POOL_BASE)
+    assert build_and_run(source, tmp_path, pool)[0] == build_and_run(source, tmp_path, None, name='inline')[0] == b'A'
+    assert (pool.moved, pool.kept_inline) == ((1, {}) if moves else (0, {table_pool.KEPT_ONE_OP: 1}))
+
+
 def test_a_block_hands_out_slots_and_pins_the_word() -> None:
     pool = _uniform({'g': 3})
     assert [_reserve(pool) for _ in range(3)] == [POOL_BASE + i * 16 * OP_BITS for i in range(3)]
@@ -1160,6 +1197,7 @@ ns my {
     def table start {
       start:
         ;start
+        ;start
     }
   }
 }
@@ -1188,6 +1226,7 @@ ns my {
   ns __relocatable__ {
     def table start {
       start:
+        ;start
         ;start
     }
   }
@@ -1235,6 +1274,7 @@ ns my {
     def table start {
       start:
         ;start
+        ;start
     }
   }
 }
@@ -1255,7 +1295,7 @@ x:  ;x
 """
 REFUSED_OPERANDS = {
     'a count that has no value without the pool': (
-        '    rep(1 / (5 - L / (2*w)), i) nop',
+        '    rep(2 / (6 - L / (2*w)), i) nop',
         'has no value without the pool and is 1 with it',
     ),
     'a sum that names a place which moved otherwise': (

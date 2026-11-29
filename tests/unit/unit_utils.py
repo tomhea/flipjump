@@ -20,6 +20,7 @@ from flipjump.assembler.inner_classes.table_pool import (
     BlockPool,
     DeferredTables,
     KEPT_NO_JUMP_WORD,
+    KEPT_ONE_OP,
     KEPT_RUNTIME_WORD,
     KEPT_TOO_WIDE,
     heat_key,
@@ -217,7 +218,7 @@ def every_table_moves(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def kept_by_the_guard(pool: BlockPool) -> Dict[str, int]:
     """the tables a pool kept inline because moving them would change an operand, counted by why"""
-    other = (KEPT_NO_JUMP_WORD, KEPT_RUNTIME_WORD, KEPT_TOO_WIDE)
+    other = (KEPT_ONE_OP, KEPT_NO_JUMP_WORD, KEPT_RUNTIME_WORD, KEPT_TOO_WIDE)
     return {why: count for why, count in pool.kept_inline.items() if why not in other}
 
 

@@ -110,7 +110,7 @@ See the example at the [Debugging Readme](interpreter/debugging/README.md)
 
 `fj --pool-tables` makes the program run fewer ops, with the same behavior. It moves the stl's lookup tables (the `__relocatable__` macros, like the tables of `hex.exact_xor` and of the bit shifts) to blocks right above the program, where they are cheap to arm. The code is in [table_pool.py](assembler/inner_classes/table_pool.py).
 
-A table stays in place when moving it would change an operand that names a label (an offset from another label into or across the table). The assembler refuses the program, and says why, when that operand comes too late to keep the table in place, when the tables don't fit in the memory, or when a `rep` count, a `pad`, a `reserve` size or a `segment` address is computed from the address of code after a moved table.
+A table of one op stays in place: a table has at least two. A table also stays in place when moving it would change an operand that names a label (an offset from another label into or across the table). The assembler refuses the program, and says why, when that operand comes too late to keep the table in place, when the tables don't fit in the memory, or when a `rep` count, a `pad`, a `reserve` size or a `segment` address is computed from the address of code after a moved table.
 
 The pool does not check these, so a program that depends on one of them may run differently with it:
 - an address used as a number beyond a sum of labels and constants (printing `(L >> 6) & 15`, say; storing a pointer or retargeting a jump that way is fine).
