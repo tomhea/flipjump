@@ -229,7 +229,7 @@ def test_reinit_drops_the_buffered_input_bits(tmp_path: Path) -> None:
                 core.add_segment(start, length)
             _raw_header, data = fjm_reader.read_fjm_raw(fjm_path)
             for start, _length, data_start, data_length in header.segments:
-                core.set_words_bytes(start, data, data_start, data_length, header.relative_jumps)
+                core.set_words_bytes(start, data, data_start, data_length, header.version.relative_jumps)
         io = RecordingIO(b'\x05\x05')
         core.run(io.read_bit, io.write_bit, IOReadOnEOF, write_byte=io.write_byte, read_byte=io.read_byte)
         calls.append([e[0] for e in io.events if e[0] in ('read', 'rbyte')])

@@ -52,6 +52,13 @@ def test_round_trip(tmp_path: Path, version: FJMVersion, memory_width: int) -> N
     assert memory[1] == 20
 
 
+def test_each_version_says_what_it_stores() -> None:
+    # each version adds to the one before it: relative jumps (2), compressed data (3), a compressed segment table (4)
+    assert [version.relative_jumps for version in ALL_VERSIONS] == [False, False, True, True, True]
+    assert [version.compressed for version in ALL_VERSIONS] == [False, False, False, True, True]
+    assert [version.compressed_segments for version in ALL_VERSIONS] == [False, False, False, False, True]
+
+
 @pytest.mark.parametrize('version', ALL_VERSIONS)
 def test_relative_jump_value_is_transparent(tmp_path: Path, version: FJMVersion) -> None:
     # the jump-word (odd index) of a non-zero-offset segment must read back as its absolute
@@ -330,7 +337,7 @@ def test_v4_round_trip(tmp_path: Path, memory_width: int, segment_count: int) ->
     assert reader.memory == memory == v3_reader.memory == v3_memory
     header, v3_header = fjm_reader.read_fjm_header(tmp_path / 'v4.fjm'), fjm_reader.read_fjm_header(tmp_path / 'v3.fjm')
     assert header.segments == v3_header.segments == [(4 * i, 2, 2 * i, 2) for i in range(segment_count)]
-    assert header.relative_jumps
+    assert header.version.relative_jumps
     (_, data), (_, v3_data) = fjm_reader.read_fjm_raw(tmp_path / 'v4.fjm'), fjm_reader.read_fjm_raw(tmp_path / 'v3.fjm')
     assert data == v3_data and len(data) == 2 * segment_count * memory_width // 8
     if segment_count > 1:  # the point of version 4: the table compresses

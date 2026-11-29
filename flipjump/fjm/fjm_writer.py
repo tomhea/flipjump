@@ -107,7 +107,7 @@ class Writer:
         io_mode = IO_MODE_NUMBERS[io_mode] if isinstance(io_mode, str) else io_mode
         if FJMVersion.BaseVersion == version and (run_flags != 0 or io_mode != 0):
             raise FlipJumpWriteFjmException("version 0 does not support the run flags and io mode options")
-        if version in (FJMVersion.CompressedVersion, FJMVersion.CompressedSegmentsVersion):
+        if version.compressed:
             if lzma_preset not in range(10):
                 raise FlipJumpWriteFjmException("versions 3 and 4 require an LZMA preset (0-9, faster->smaller).")
             else:
@@ -160,13 +160,13 @@ class Writer:
                 f.write(pack(HEADER_EXTENSION_FORMAT, self.run_flags, self.io_mode, self.reserved))
 
             segment_table = pack_segments(self.segments, self.word_size)
-            if FJMVersion.CompressedSegmentsVersion == self.version:
+            if self.version.compressed_segments:
                 segment_table = self._compress_data(segment_table)
                 f.write(pack(SEGMENTS_SIZE_FORMAT, len(segment_table)))
             f.write(segment_table)
 
             fjm_data = _pack_words_little_endian(self.data, self.word_size)
-            if self.version in (FJMVersion.CompressedVersion, FJMVersion.CompressedSegmentsVersion):
+            if self.version.compressed:
                 fjm_data = self._compress_data(fjm_data, progress)
 
             f.write(fjm_data)
@@ -247,11 +247,7 @@ class Writer:
     ) -> None:
         self._validate_segment_addresses_not_overlapping(segment_start, segment_length)
 
-        if self.version in (
-            FJMVersion.RelativeJumpVersion,
-            FJMVersion.CompressedVersion,
-            FJMVersion.CompressedSegmentsVersion,
-        ):
+        if self.version.relative_jumps:
             self._validate_segment_data_not_overlapping(data_start, data_length)
 
     def _update_to_relative_jumps(self, segment_start: int, data_start: int, data_length: int) -> None:
@@ -305,11 +301,7 @@ class Writer:
 
         self._validate_segment_not_overlapping(segment_start, segment_length, data_start, data_length)
 
-        if self.version in (
-            FJMVersion.RelativeJumpVersion,
-            FJMVersion.CompressedVersion,
-            FJMVersion.CompressedSegmentsVersion,
-        ):
+        if self.version.relative_jumps:
             self._update_to_relative_jumps(segment_start, data_start, data_length)
 
         bisect.insort(self._sorted_segment_starts, segment_start)

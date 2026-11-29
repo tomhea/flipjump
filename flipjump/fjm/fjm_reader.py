@@ -109,7 +109,7 @@ class Reader:
         @return: the data words (decompressed if it was compressed).
         """
         file_data = fjm_file.read()
-        if self.version in (FJMVersion.CompressedVersion, FJMVersion.CompressedSegmentsVersion):
+        if self.version.compressed:
             file_data = self._decompress_data(file_data)
         return _unpack_words_little_endian(file_data, self.memory_width)
 
@@ -123,11 +123,7 @@ class Reader:
             # data is laid out as (flip-word, jump-word) op-pairs, so its length must be even
             #  (the relative-jump reconstruction below relies on this).
             self.memory_segments.append(MemorySegment(segment_start, segment_length))
-            if self.version in (
-                FJMVersion.RelativeJumpVersion,
-                FJMVersion.CompressedVersion,
-                FJMVersion.CompressedSegmentsVersion,
-            ):
+            if self.version.relative_jumps:
                 word = (1 << self.memory_width) - 1
                 for i in range(0, data_length, 2):
                     self.memory[segment_start + i] = data[data_start + i]
@@ -282,15 +278,6 @@ class FjmHeader:
         `fj --run --flat-memory` uses). 0 if there are no segments."""
         return max((start + length for start, length, _data_start, _data_length in self.segments), default=0)
 
-    @property
-    def relative_jumps(self) -> bool:
-        """are the jump words stored relative to their address? (versions 2 to 4)"""
-        return self.version in (
-            FJMVersion.RelativeJumpVersion,
-            FJMVersion.CompressedVersion,
-            FJMVersion.CompressedSegmentsVersion,
-        )
-
     def assert_runnable(self) -> None:
         """Check that a segment holds the first op (words 0 and 1), since execution starts at address 0."""
         _assert_first_op((start, length) for start, length, _, _ in self.segments)
@@ -325,7 +312,7 @@ def _read_segments(
     segment_size = SEGMENT_FIELDS * segment_field_size(memory_width)
     table_size = segment_num * segment_size
     stored_size = table_size
-    if FJMVersion.CompressedSegmentsVersion == version:
+    if version.compressed_segments:
         (stored_size,) = unpack(SEGMENTS_SIZE_FORMAT, fjm_file.read(SEGMENTS_SIZE_SIZE))
     try:
         remaining = max(0, os.fstat(fjm_file.fileno()).st_size - fjm_file.tell())
@@ -334,7 +321,7 @@ def _read_segments(
     table = fjm_file.read(min(stored_size, remaining))
     if len(table) != stored_size:
         raise struct.error(f'the segment table needs {stored_size} bytes, the file has {len(table)} left')
-    if FJMVersion.CompressedSegmentsVersion == version:
+    if version.compressed_segments:
         table = bytes(_decompress_in_chunks(table, None, table_size, 'segment table', max_size=table_size))
         if len(table) != table_size:
             actual = len(table) if len(table) < table_size else f'more than {table_size}'
@@ -387,7 +374,7 @@ def read_fjm_raw(
 ) -> Tuple[FjmHeader, Union[bytes, bytearray]]:
     """
     Read the .fjm's header and its data as raw bytes: the decompressed data, as little-endian w-bit words, indexed by
-    the segments. Jump words stay relative in versions 2-4 (see FjmHeader.relative_jumps). No python object is made
+    the segments. Jump words stay relative in versions 2-4 (see FJMVersion.relative_jumps). No python object is made
     per word, so this is the fast way to load.
     @param input_file: the path to the .fjm file
     @param on_progress: if given, called with the decompression's progress, a fraction in [0, 1]
@@ -397,7 +384,7 @@ def read_fjm_raw(
         header = _read_header(fjm_file, input_file)
         stored_data = fjm_file.read()
     file_data: Union[bytes, bytearray] = stored_data
-    if header.version in (FJMVersion.CompressedVersion, FJMVersion.CompressedSegmentsVersion):
+    if header.version.compressed:
         data_words = max((start + length for _, _, start, length in header.segments), default=0)
         file_data = _decompress_in_chunks(stored_data, on_progress, data_words * header.memory_width // 8)
         del stored_data

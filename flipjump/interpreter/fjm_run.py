@@ -403,7 +403,7 @@ def _load_native(
         raise FlipJumpReadFjmException(f"{fjm_path} changed while it was being loaded.")
 
     progress.update(_DECOMPRESS_SHARE)
-    relative_jumps = header.relative_jumps
+    relative_jumps = header.version.relative_jumps
     segments_count = max(1, len(header.segments))
     for index, (segment_start, _segment_length, data_start, data_length) in enumerate(header.segments):
         if data_length:
