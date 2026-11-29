@@ -19,7 +19,7 @@ from flipjump.utils.exceptions import (
     FlipJumpParsingException,
     FlipJumpPreprocessorException,
 )
-from tests.unit.unit_utils import MINIMAL_STARTUP, assemble_to_path, compile_and_get_reader
+from tests.unit.unit_utils import MINIMAL_STARTUP, assemble_to_path, compile_and_get_reader, add_segment_with_data
 
 # the word-indices of the first user op (right after the 2-op MINIMAL_STARTUP).
 FIRST_OP_FLIP_WORD = 4
@@ -182,12 +182,12 @@ def test_assert_first_op_assembled_requires_a_segment_at_address_zero(tmp_path: 
     from flipjump.fjm.fjm_writer import Writer
 
     not_at_zero = Writer(tmp_path / 'a.fjm', 16, FJMVersion.NormalVersion)
-    not_at_zero.add_simple_segment_with_data(2, [10, 20])  # first op at word 2, not 0
+    add_segment_with_data(not_at_zero, 2, [10, 20])  # first op at word 2, not 0
     with pytest.raises(FlipJumpAssemblerException):
         assert_first_op_assembled(not_at_zero)
 
     at_zero = Writer(tmp_path / 'b.fjm', 16, FJMVersion.NormalVersion)
-    at_zero.add_simple_segment_with_data(0, [10, 20])  # a segment holds the first op
+    add_segment_with_data(at_zero, 0, [10, 20])  # a segment holds the first op
     assert_first_op_assembled(at_zero)  # no raise
 
 

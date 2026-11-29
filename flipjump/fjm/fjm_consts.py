@@ -94,6 +94,22 @@ class FJMVersion(Enum):
     CompressedVersion = 3  # version 2 but data is lzma2-compressed
     CompressedSegmentsVersion = 4  # version 3 but the segment table is lzma2-compressed too
 
+    # each version keeps what the one before it added, so these compare the version numbers
+    @property
+    def relative_jumps(self) -> bool:
+        """are the jump words stored relative to their address? (versions 2 to 4)"""
+        return self.value >= FJMVersion.RelativeJumpVersion.value
+
+    @property
+    def compressed(self) -> bool:
+        """is the data lzma2-compressed? (versions 3 and 4)"""
+        return self.value >= FJMVersion.CompressedVersion.value
+
+    @property
+    def compressed_segments(self) -> bool:
+        """is the segment table lzma2-compressed? (version 4)"""
+        return self.value >= FJMVersion.CompressedSegmentsVersion.value
+
 
 SUPPORTED_VERSIONS_NAMES = {
     FJMVersion.BaseVersion: 'Base',

@@ -9,9 +9,10 @@ import array
 import bisect
 import lzma
 import sys
+from dataclasses import dataclass, field
 from pathlib import Path
 from struct import pack
-from typing import Callable, Dict, Iterable, List, MutableSequence, Optional, Sequence, Tuple, Union
+from typing import Callable, Dict, Iterable, List, MutableSequence, Optional, Tuple, Union
 
 from flipjump.fjm.fjm_consts import (
     FJ_MAGIC,
@@ -65,6 +66,33 @@ def _pack_words_little_endian(words: WordBuffer, word_size: int) -> 'bytes | mem
     return memoryview(words).cast('B')
 
 
+@dataclass(slots=True, eq=False)
+class _DisjointRanges:
+    """Ranges that don't overlap, each with an index (its segment's). Finding the one a new range overlaps is a
+    bisect: since the ranges are disjoint, if any of them overlaps the new one, one of its two sorted neighbours does.
+    """
+
+    starts: List[int] = field(default_factory=list)  # sorted
+    length_and_index: Dict[int, Tuple[int, int]] = field(default_factory=dict)  # by start
+
+    def overlapping(self, start: int, length: int) -> Optional[int]:
+        """Return the index of a range that [start, start + length) overlaps, or None. An empty range overlaps none."""
+        if length == 0:
+            return None
+        position = bisect.bisect_left(self.starts, start)
+        for neighbour in self.starts[max(0, position - 1) : position + 1]:  # noqa: E203
+            neighbour_length, index = self.length_and_index[neighbour]
+            if neighbour < start + length and start < neighbour + neighbour_length:
+                return index
+        return None
+
+    def add(self, start: int, length: int, index: int) -> None:
+        """add the range [start, start + length) (an empty one is not kept: it overlaps nothing)"""
+        if length:
+            bisect.insort(self.starts, start)
+            self.length_and_index[start] = length, index
+
+
 class Writer:
     """
     Used for creating a .fjm file in memory.
@@ -107,7 +135,7 @@ class Writer:
         io_mode = IO_MODE_NUMBERS[io_mode] if isinstance(io_mode, str) else io_mode
         if FJMVersion.BaseVersion == version and (run_flags != 0 or io_mode != 0):
             raise FlipJumpWriteFjmException("version 0 does not support the run flags and io mode options")
-        if version in (FJMVersion.CompressedVersion, FJMVersion.CompressedSegmentsVersion):
+        if version.compressed:
             if lzma_preset not in range(10):
                 raise FlipJumpWriteFjmException("versions 3 and 4 require an LZMA preset (0-9, faster->smaller).")
             else:
@@ -121,12 +149,9 @@ class Writer:
         self.reserved: int = 0
 
         self.segments: List[Tuple[int, int, int, int]] = []
-        # sorted views of the segments' start addresses, so overlap validation is a bisect over
-        # disjoint intervals rather than a scan (see _validate_segment_addresses_not_overlapping)
-        self._sorted_segment_starts: List[int] = []
-        self._segment_index_by_start: Dict[int, int] = {}
-        self._sorted_data_starts: List[int] = []
-        self._segment_index_by_data_start: Dict[int, int] = {}
+        # the segments' memory ranges, and their (non-empty) data ranges: each kind must not overlap
+        self._segment_ranges = _DisjointRanges()
+        self._data_ranges = _DisjointRanges()
         self.data = new_word_buffer(memory_width)
 
     def _compress_data(self, data: 'bytes | memoryview', progress: Optional[Callable[[float], None]] = None) -> bytes:
@@ -160,13 +185,13 @@ class Writer:
                 f.write(pack(HEADER_EXTENSION_FORMAT, self.run_flags, self.io_mode, self.reserved))
 
             segment_table = pack_segments(self.segments, self.word_size)
-            if FJMVersion.CompressedSegmentsVersion == self.version:
+            if self.version.compressed_segments:
                 segment_table = self._compress_data(segment_table)
                 f.write(pack(SEGMENTS_SIZE_FORMAT, len(segment_table)))
             f.write(segment_table)
 
             fjm_data = _pack_words_little_endian(self.data, self.word_size)
-            if self.version in (FJMVersion.CompressedVersion, FJMVersion.CompressedSegmentsVersion):
+            if self.version.compressed:
                 fjm_data = self._compress_data(fjm_data, progress)
 
             f.write(fjm_data)
@@ -182,76 +207,35 @@ class Writer:
             f'{hex(self.word_size * (word_start_address + word_length))})'
         )
 
-    @staticmethod
-    def _is_collision(start1: int, end1: int, start2: int, end2: int) -> bool:
-        if any(start2 <= address <= end2 for address in (start1, end1)):
-            return True
-        if any(start1 <= address <= end1 for address in (start2, end2)):
-            return True
-        return False
-
     def _validate_segment_addresses_not_overlapping(self, new_segment_start: int, new_segment_length: int) -> None:
-        # check only the new segment's two sorted neighbours: the stored segments are disjoint, so if any of
-        # them overlaps the new one, a neighbour does. `_segment_index_by_start` gives the message its `seg[i]`.
-        new_segment_end = new_segment_start + new_segment_length - 1
-        neighbours = []
-        position = bisect.bisect_left(self._sorted_segment_starts, new_segment_start)
-        if position > 0:
-            neighbours.append(position - 1)
-        if position < len(self._sorted_segment_starts):
-            neighbours.append(position)
-        for neighbour in neighbours:
-            start = self._sorted_segment_starts[neighbour]
-            i = self._segment_index_by_start[start]
+        i = self._segment_ranges.overlapping(new_segment_start, new_segment_length)
+        if i is not None:
             segment_start, segment_length, _, _ = self.segments[i]
-            segment_end = segment_start + segment_length - 1
-
-            if self._is_collision(segment_start, segment_end, new_segment_start, new_segment_end):
-                raise FlipJumpWriteFjmException(
-                    f"Overlapping segments addresses: "
-                    f"seg[{i}]={self.get_segment_addresses_repr(segment_start, segment_length)}"
-                    f" and "
-                    f"seg[{len(self.segments)}]="
-                    f"{self.get_segment_addresses_repr(new_segment_start, new_segment_length)}"
-                )
+            raise FlipJumpWriteFjmException(
+                f"Overlapping segments addresses: "
+                f"seg[{i}]={self.get_segment_addresses_repr(segment_start, segment_length)}"
+                f" and "
+                f"seg[{len(self.segments)}]="
+                f"{self.get_segment_addresses_repr(new_segment_start, new_segment_length)}"
+            )
 
     def _validate_segment_data_not_overlapping(self, new_data_start: int, new_data_length: int) -> None:
-        if new_data_length == 0:
-            return
-        # the same bisect as the address check above, for the same reason
-        new_data_end = new_data_start + new_data_length - 1
-
-        neighbours = []
-        position = bisect.bisect_left(self._sorted_data_starts, new_data_start)
-        if position > 0:
-            neighbours.append(self._sorted_data_starts[position - 1])
-        if position < len(self._sorted_data_starts):
-            neighbours.append(self._sorted_data_starts[position])
-        for start in neighbours:
-            i = self._segment_index_by_data_start[start]
+        i = self._data_ranges.overlapping(new_data_start, new_data_length)
+        if i is not None:
             _, _, data_start, data_length = self.segments[i]
-            if data_length == 0:
-                continue
-            data_end = data_start + data_length - 1
-
-            if self._is_collision(data_start, data_end, new_data_start, new_data_end):
-                raise FlipJumpWriteFjmException(
-                    f"Overlapping segments data: "
-                    f"seg[{i}]=data[{hex(data_start)}, {hex(data_end + 1)})"
-                    f" and "
-                    f"seg[{len(self.segments)}]=data[{hex(new_data_start)}, {hex(new_data_end + 1)})"
-                )
+            raise FlipJumpWriteFjmException(
+                f"Overlapping segments data: "
+                f"seg[{i}]=data[{hex(data_start)}, {hex(data_start + data_length)})"
+                f" and "
+                f"seg[{len(self.segments)}]=data[{hex(new_data_start)}, {hex(new_data_start + new_data_length)})"
+            )
 
     def _validate_segment_not_overlapping(
         self, segment_start: int, segment_length: int, data_start: int, data_length: int
     ) -> None:
         self._validate_segment_addresses_not_overlapping(segment_start, segment_length)
 
-        if self.version in (
-            FJMVersion.RelativeJumpVersion,
-            FJMVersion.CompressedVersion,
-            FJMVersion.CompressedSegmentsVersion,
-        ):
+        if self.version.relative_jumps:
             self._validate_segment_data_not_overlapping(data_start, data_length)
 
     def _update_to_relative_jumps(self, segment_start: int, data_start: int, data_length: int) -> None:
@@ -305,18 +289,11 @@ class Writer:
 
         self._validate_segment_not_overlapping(segment_start, segment_length, data_start, data_length)
 
-        if self.version in (
-            FJMVersion.RelativeJumpVersion,
-            FJMVersion.CompressedVersion,
-            FJMVersion.CompressedSegmentsVersion,
-        ):
+        if self.version.relative_jumps:
             self._update_to_relative_jumps(segment_start, data_start, data_length)
 
-        bisect.insort(self._sorted_segment_starts, segment_start)
-        self._segment_index_by_start[segment_start] = len(self.segments)
-        if data_length:
-            bisect.insort(self._sorted_data_starts, data_start)
-            self._segment_index_by_data_start[data_start] = len(self.segments)
+        self._segment_ranges.add(segment_start, segment_length, len(self.segments))
+        self._data_ranges.add(data_start, data_length, len(self.segments))
         self.segments.append((segment_start, segment_length, data_start, data_length))
 
     def add_data(self, data: Iterable[int], *, take: bool = False) -> int:
@@ -335,12 +312,3 @@ class Writer:
         # `+=` on an array only accepts another array; extend() takes any iterable of ints.
         self.data.extend(data)
         return data_start
-
-    def add_simple_segment_with_data(self, segment_start: int, data: Sequence[int]) -> None:
-        """
-        adds the data and a segment that contains exactly the data, to the fjm
-        @param segment_start: the start address of the segment in memory (in words)
-        @param data: [in]: a list of words
-        """
-        data_start = self.add_data(data)
-        self.add_segment(segment_start, len(data), data_start, len(data))

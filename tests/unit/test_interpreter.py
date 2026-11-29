@@ -17,6 +17,7 @@ from flipjump.interpreter.io_devices.FixedIO import FixedIO
 from flipjump.utils.classes import TerminationCause
 from flipjump import assemble_and_run
 from tests.unit.unit_utils import (
+    add_segment_with_data,
     CAT_PROGRAM,
     HELLO_NO_STL,
     HELLO_WORLD_OUTPUT,
@@ -56,7 +57,7 @@ def test_eof_termination_handbuilt(tmp_path: Path) -> None:
     # (3w + #w = 28), so the interpreter reads input - and an empty FixedIO raises EOF.
     fjm_path = tmp_path / 'eof.fjm'
     writer = Writer(fjm_path, 8, FJMVersion.NormalVersion)
-    writer.add_simple_segment_with_data(0, [0, 16, 0, 16])
+    add_segment_with_data(writer, 0, [0, 16, 0, 16])
     writer.write_to_file()
 
     statistics = fjm_run.run(fjm_path, io_device=FixedIO(b''), show_progress=False)

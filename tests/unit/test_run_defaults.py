@@ -15,7 +15,8 @@ from flipjump.fjm.fjm_consts import IO_MODE_NAMES, IO_MODE_PC, RUN_FLAG_FLAT_MEM
 from flipjump.fjm.fjm_reader import read_fjm_header
 from flipjump.interpreter.io_devices.cli_devices import IO_MODES
 from flipjump.interpreter.io_devices.StandardIO import StandardIO
-from flipjump.interpreter.fjm_run import FLAT_MEMORY_AUTO_MAX_WORDS
+from flipjump.interpreter import fjm_run
+from flipjump.interpreter.fjm_run import DEFAULT_FLAT_MAX_WORDS, FLAT_MEMORY_AUTO_MAX_WORDS
 from flipjump.utils.exceptions import FlipJumpFlatMemoryException
 from tests.unit.unit_utils import (
     MINIMAL_STARTUP,
@@ -29,9 +30,9 @@ from tests.unit.unit_utils import (
 pytestmark = pytest.mark.usefixtures('clean_flat_mode_env')
 
 
-def test_every_compiled_io_mode_names_a_real_io_device() -> None:
-    # the header's io modes and the --io devices are two tables; a mode with no device would break `fj --run`
-    assert set(IO_MODE_NAMES.values()) <= set(IO_MODES)
+def test_the_compiled_io_modes_are_the_io_devices() -> None:
+    # a mode with no device would break `fj --run`; a device with no mode could not be compiled into a .fjm
+    assert set(IO_MODE_NAMES.values()) == set(IO_MODES)
 
 
 def test_the_package_exports_the_run_header_api() -> None:
@@ -74,13 +75,13 @@ def test_run_follows_the_compiled_flat_memory_flag_and_the_overrides(
         )
         return seen[-1]
 
-    assert run() == (None, False, 'hybrid')
+    assert run() == (DEFAULT_FLAT_MAX_WORDS, False, 'hybrid')
     assert run(flat_memory=True) == (span, True, 'flat')
-    assert run(flat_memory=False) == (None, False, 'hybrid')
+    assert run(flat_memory=False) == (DEFAULT_FLAT_MAX_WORDS, False, 'hybrid')
     patch_run_header(fjm_path, run_flags=RUN_FLAG_FLAT_MEMORY)
     assert run() == (span, True, 'flat')
     assert run(flat_memory=True) == (span, True, 'flat')
-    assert run(flat_memory=False) == (None, False, 'hybrid')
+    assert run(flat_memory=False) == (DEFAULT_FLAT_MAX_WORDS, False, 'hybrid')
     assert run(flat_max_words=4) == (4, False, 'hybrid')
     assert run(flat_memory=False, flat_max_words=4) == (4, False, 'hybrid')
 
@@ -94,28 +95,76 @@ def test_a_small_program_runs_flat_from_the_api_too(tmp_path: Path, monkeypatch:
 
 
 @native_engine_required
-def test_a_failed_compiled_flat_memory_says_how_to_run_it_from_the_api(
+def test_a_failed_compiled_flat_memory_says_what_asked_for_it_from_the_api(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fjm_path = assemble_to_path(high_segment_program(FLAT_MEMORY_AUTO_MAX_WORDS), tmp_path, memory_width=32)
+    span = read_fjm_header(fjm_path).span_words
     patch_run_header(fjm_path, run_flags=RUN_FLAG_FLAT_MEMORY)
     monkeypatch.setenv('FLIPJUMP_TEST_FLAT_ALLOC_FAIL', '1')
-    with pytest.raises(
-        FlipJumpFlatMemoryException,
-        match=r'(?s)compiled into the \.fjm with --flat-memory.*Running it with --no-flat-memory might fix that',
-    ):
-        flipjump_quickstart.run(fjm_path, io_device=StandardIO(False), show_progress=False, print_termination=False)
-    with pytest.raises(
-        FlipJumpFlatMemoryException, match=r'(?s)--flat-memory was given.*Running it with --no-flat-memory might'
-    ):
-        flipjump_quickstart.run(
-            fjm_path, io_device=StandardIO(False), show_progress=False, print_termination=False, flat_memory=True
-        )
+    for flat_memory, source in ((None, 'fjm'), (True, 'flat_memory')):
+        with pytest.raises(FlipJumpFlatMemoryException) as failure:
+            flipjump_quickstart.run(
+                fjm_path,
+                io_device=StandardIO(False),
+                show_progress=False,
+                print_termination=False,
+                flat_memory=flat_memory,
+            )
+        assert (failure.value.source, failure.value.window_words) == (source, span)
+        assert '--' not in str(failure.value)  # a python caller gave no command-line flag: the message names none
     # the control: the advice works - flat_memory=False runs it (paged), whatever the .fjm says
     statistics = flipjump_quickstart.run(
         fjm_path, io_device=StandardIO(False), show_progress=False, print_termination=False, flat_memory=False
     )
     assert statistics.storage_mode == 'paged'
+
+
+def spy_engine_windows(monkeypatch: pytest.MonkeyPatch) -> List[Any]:
+    """record the flat_max_words of every native Memory made from now on (the argument is missing: None)"""
+    real_core = fjm_run._fjcore
+    windows: List[Any] = []
+
+    class Core:
+        def __getattr__(self, name: str) -> Any:
+            return getattr(real_core, name)
+
+        @staticmethod
+        def Memory(*args: Any, **kwargs: Any) -> Any:
+            windows.append(kwargs.get('flat_max_words'))
+            return real_core.Memory(*args, **kwargs)
+
+    monkeypatch.setattr(fjm_run, '_fjcore', Core())
+    return windows
+
+
+@native_engine_required
+@pytest.mark.parametrize(
+    'value, words', [(None, DEFAULT_FLAT_MAX_WORDS), ('4', 4), ('0x10', 16), ('010', 8), (' +6', 6), ('many', None)]
+)
+def test_python_reads_the_environment_window_and_hands_the_engine_a_number(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, value: Optional[str], words: Optional[int]
+) -> None:
+    fjm_path = assemble_to_path(high_segment_program(1 << 10), tmp_path, memory_width=32)
+    if value is not None:
+        monkeypatch.setenv('FLIPJUMP_FLAT_MAX_WORDS', value)
+    windows = spy_engine_windows(monkeypatch)
+    fjm_run.run(fjm_path, io_device=StandardIO(False))
+    assert windows == [DEFAULT_FLAT_MAX_WORDS if words is None else words]
+
+
+@native_engine_required
+def test_a_failed_flat_window_reports_the_array_the_engine_tried(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # the window ends between the program's two segments: the array holds only the low one
+    fjm_path = assemble_to_path(high_segment_program(1 << 20), tmp_path, memory_width=32)
+    low_segment_end = read_fjm_header(fjm_path).segments[0][1]
+    monkeypatch.setenv('FLIPJUMP_TEST_FLAT_ALLOC_FAIL', '1')
+    with pytest.raises(FlipJumpFlatMemoryException) as failure:
+        fjm_run.run(fjm_path, io_device=StandardIO(False), flat_max_words=1 << 12, flat_required=True)
+    assert low_segment_end < 1 << 12 and failure.value.window_words == low_segment_end
+    assert f'of {low_segment_end} words' in str(failure.value)  # the engine's own text says the same
 
 
 def test_the_api_rejects_two_flat_windows(tmp_path: Path) -> None:

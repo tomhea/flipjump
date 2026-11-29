@@ -21,6 +21,7 @@ try:
 except ImportError:
     _fjcore = None
 
+from flipjump.interpreter.fjm_run import DEFAULT_FLAT_MAX_WORDS
 from flipjump.utils.exceptions import IOReadOnEOF
 
 pytestmark = pytest.mark.skipif(_fjcore is None, reason='the native engine (_fjcore) is not built')
@@ -116,6 +117,19 @@ def test_flat_max_words_parameter_can_raise_the_limit() -> None:
     memory.add_segment((1 << 24) - 8, 8)
     _run_to_looping(memory)
     assert memory.storage_mode == 'flat'
+
+
+@pytest.mark.parametrize(
+    'second_segment_start, mode', [(DEFAULT_FLAT_MAX_WORDS - 8, 'flat'), (DEFAULT_FLAT_MAX_WORDS, 'hybrid')]
+)
+def test_the_engines_default_window_is_the_pythons(second_segment_start: int, mode: str) -> None:
+    # fjm_run passes its DEFAULT_FLAT_MAX_WORDS; a Memory made without a window must get the same one
+    memory = _fjcore.Memory(32)
+    memory.add_segment(0, 8)
+    memory.set_words(0, [128, 0])
+    memory.add_segment(second_segment_start, 8)
+    _run_to_looping(memory)
+    assert memory.storage_mode == mode
 
 
 def test_flat_max_words_env_var_limits_the_flat_window(monkeypatch: pytest.MonkeyPatch) -> None:

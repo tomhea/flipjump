@@ -4,6 +4,8 @@ defines FlipJumpException and its specific subtypes for the different failure po
 parsing, preprocessing, assembling, writing the fjm, runtime, and io errors.
 """
 
+from typing import Optional
+
 
 class FlipJumpException(Exception):
     pass
@@ -44,11 +46,17 @@ class FlipJumpRuntimeMemoryException(FlipJumpRuntimeException):
 
 
 class FlipJumpFlatMemoryException(FlipJumpRuntimeException):
-    """the flat memory a run asked for (--flat-memory, given or compiled into the .fjm) could not be allocated"""
+    """the flat memory a run required could not be allocated"""
 
-    def __init__(self, message: str, window_words: int):
+    def __init__(self, message: str, window_words: int, source: Optional[str] = None):
+        """
+        @param window_words: the size of the flat array that could not be allocated, in words
+        @param source: what required the flat memory (fjm_run.FlatWindow.source): 'flat_memory' (the run asked for
+        it), or 'fjm' (the .fjm asks for it); None if the caller of fjm_run.run required it
+        """
         super().__init__(message)
         self.window_words = window_words
+        self.source = source
 
 
 class IODeviceException(IOError, FlipJumpException):

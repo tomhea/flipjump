@@ -2,7 +2,8 @@
 the --io device selector.
 
 The CLI picks ONE complete IODevice (a "mode"); each device owns all of its channels (and
-its window, if any). Adding a new mode is one IO_MODES entry plus its device class.
+its window, if any). A new mode is its number and name in fjm_consts.IO_MODE_NAMES (a .fjm's
+header holds the number), its factory in _DEVICE_FACTORIES here, and its device class.
 
 an --io mode string is the mode name, optionally followed by whitespace-separated parameters
 that are passed to the mode's factory (no current mode takes parameters).
@@ -18,34 +19,42 @@ PcIO.headless(events_file, frames_dir) - they are not --io modes.
 
 from typing import Callable, Dict, List, Tuple
 
+from flipjump.fjm.fjm_consts import IO_MODE_NAMES, IO_MODE_PC, IO_MODE_STANDARD
 from flipjump.interpreter.io_devices.IODevice import IODevice
 from flipjump.interpreter.io_devices.StandardIO import StandardIO
 from flipjump.utils.exceptions import IODeviceException
 
 
-def _require_no_parameters(mode_name: str, parameters: List[str]) -> None:
+def _require_no_parameters(mode: int, parameters: List[str]) -> None:
     if parameters:
-        raise IODeviceException(f'the {mode_name!r} --io mode takes no parameters, got: {" ".join(parameters)!r}')
+        raise IODeviceException(
+            f'the {IO_MODE_NAMES[mode]!r} --io mode takes no parameters, got: {" ".join(parameters)!r}'
+        )
 
 
 def _make_standard(parameters: List[str]) -> IODevice:
-    _require_no_parameters('standard', parameters)
+    _require_no_parameters(IO_MODE_STANDARD, parameters)
     return StandardIO(True)
 
 
 def _make_pc(parameters: List[str]) -> IODevice:
-    _require_no_parameters('pc', parameters)
+    _require_no_parameters(IO_MODE_PC, parameters)
     # imported lazily: the interactive window needs pygame-ce (the optional `io` extra)
     from flipjump.interpreter.io_devices.pygame_window import PcIO
 
     return PcIO.interactive()
 
 
-# the --io modes - extend with one entry (+ its device class) to add a new complete device.
-# each factory gets the mode's parameter list (the whitespace-split tail of the --io string).
+# the device of each io mode, by its number. Each factory gets the mode's parameter list (the whitespace-split tail
+# of the --io string).
+_DEVICE_FACTORIES: Dict[int, Callable[[List[str]], IODevice]] = {
+    IO_MODE_STANDARD: _make_standard,
+    IO_MODE_PC: _make_pc,
+}
+
+# the --io modes, by their names (fjm_consts.IO_MODE_NAMES)
 IO_MODES: Dict[str, Callable[[List[str]], IODevice]] = {
-    'standard': _make_standard,
-    'pc': _make_pc,
+    IO_MODE_NAMES[mode]: factory for mode, factory in _DEVICE_FACTORIES.items()
 }
 
 

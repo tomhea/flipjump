@@ -18,7 +18,7 @@ import importlib
 import re
 from os import environ
 from pathlib import Path
-from typing import Any, NamedTuple, Optional, Deque
+from typing import Any, Deque, Literal, NamedTuple, Optional
 
 from flipjump.fjm import fjm_reader
 from flipjump.fjm.fjm_consts import RUN_FLAG_FLAT_MEMORY
@@ -31,7 +31,6 @@ except ImportError:  # the native engine is optional - fall back to the pure-pyt
 from flipjump.interpreter.debugging.breakpoints import BreakpointHandler, handle_breakpoint
 from flipjump.utils.classes import TerminationCause, RunStatistics
 from flipjump.utils.constants import LAST_OPS_DEBUGGING_LIST_DEFAULT_LENGTH
-from flipjump.utils.functions import readable_int
 from flipjump.utils.progress import ProgressBar
 from flipjump.utils.exceptions import (
     FlipJumpFlatMemoryException,
@@ -87,52 +86,48 @@ class TerminationStatistics:
         @param labels_handler: Used to find the label name for each address (from the last-opcodes` addresses).
         @param output_to_print: if specified and terminated not by looping - print the given output.
         """
-
-        flips_jumps_str = ''
-        if self.detailed_statistics and self.op_counter:
-            flips_percentage = self.flip_counter / self.op_counter * 100
-            jumps_percentage = self.jump_counter / self.op_counter * 100
-            flips_jumps_str = f'; {flips_percentage:.2f}% flips, {jumps_percentage:.2f}% jumps'
-
-        last_ops_str = ''
-        output_str = ''
-        if TerminationCause.Looping != self.termination_cause:
-            if self.last_ops_addresses is not None:
-                labels_handler_missing_string = (
-                    ''
-                    if labels_handler is not None and labels_handler.address_to_label
-                    else '**** You may want to use debugging flags for more debugging info ****\n\n'
-                )
-                last_ops_str = (
-                    f'\n\n{labels_handler_missing_string}'
-                    f'Last {len(self.last_ops_addresses)} ops were at these addresses '
-                    f'(The most-recent op, the one that failed, is first):\n  '
-                    + '\n  '.join(
-                        [self.beautify_address(address, labels_handler) for address in self.last_ops_addresses][::-1]
-                    )
-                )
-            else:
-                # last-ops tracking is off by default (it slows the engine); on an abnormal
-                # finish, point the user at how to get the last executed ops.
-                last_ops_str = (
-                    '\n\n**** Re-run with --debug-ops-list N (or the -d debug flags) '
-                    'to see the last executed ops ****'
-                )
-            if output_to_print is not None:
-                output_str = f"Program's output before it was terminated:  {output_to_print!r}\n\n"
-
-        termination_cause_str = str(self.termination_cause)
-        if self.memory_error_address is not None:
-            termination_cause_str += f" (address {hex(self.memory_error_address)})"
+        abnormal = TerminationCause.Looping != self.termination_cause
         print(
             f'\n'
-            f'{output_str}'
-            f'Finished by {termination_cause_str} after {self.run_time:.3f}s '
-            f'('
-            f'{self.op_counter:,} ops executed'
-            f'{flips_jumps_str}'
-            f').'
-            f'{last_ops_str}'
+            f'{self._output_str(output_to_print) if abnormal else ""}'
+            f'Finished by {self._termination_cause_str()} after {self.run_time:.3f}s '
+            f'({self.op_counter:,} ops executed{self._flips_jumps_str()}).'
+            f'{self._last_ops_str(labels_handler) if abnormal else ""}'
+        )
+
+    @staticmethod
+    def _output_str(output_to_print: Optional[bytes]) -> str:
+        if output_to_print is None:
+            return ''
+        return f"Program's output before it was terminated:  {output_to_print!r}\n\n"
+
+    def _termination_cause_str(self) -> str:
+        if self.memory_error_address is None:
+            return str(self.termination_cause)
+        return f"{self.termination_cause} (address {hex(self.memory_error_address)})"
+
+    def _flips_jumps_str(self) -> str:
+        if not self.detailed_statistics or not self.op_counter:
+            return ''
+        flips_percentage = self.flip_counter / self.op_counter * 100
+        jumps_percentage = self.jump_counter / self.op_counter * 100
+        return f'; {flips_percentage:.2f}% flips, {jumps_percentage:.2f}% jumps'
+
+    def _last_ops_str(self, labels_handler: Optional[BreakpointHandler]) -> str:
+        if self.last_ops_addresses is None:
+            # last-ops tracking is off by default (it slows the engine); on an abnormal
+            # finish, point the user at how to get the last executed ops.
+            return '\n\n**** Re-run with --debug-ops-list N (or the -d debug flags) to see the last executed ops ****'
+        labels_handler_missing_string = (
+            ''
+            if labels_handler is not None and labels_handler.address_to_label
+            else '**** You may want to use debugging flags for more debugging info ****\n\n'
+        )
+        addresses = [self.beautify_address(address, labels_handler) for address in self.last_ops_addresses][::-1]
+        return (
+            f'\n\n{labels_handler_missing_string}'
+            f'Last {len(self.last_ops_addresses)} ops were at these addresses '
+            f'(The most-recent op, the one that failed, is first):\n  ' + '\n  '.join(addresses)
         )
 
 
@@ -191,24 +186,34 @@ def _trace_flip(ip: int, flip_address: int, show_trace: bool) -> None:
 #
 # when nothing chooses the window, a program spanning at most 2^24 words runs fully flat: the array takes at most
 # 64 MB (4-byte cells, w<=32) or 128 MB (w=64), small enough to allocate without being asked. A larger program
-# gets the engine's default window.
+# gets DEFAULT_FLAT_MAX_WORDS.
 FLAT_MEMORY_AUTO_MAX_WORDS = 1 << 24
+# the window when nothing chooses one, and no FLIPJUMP_FLAT_MAX_WORDS sets one: 32 MB at w<=32, 64 MB at w=64. It is
+# the engine's own default too (FLAT_MAX_WORDS_DEFAULT in _fjcore.c), for a _fjcore.Memory made without a window.
+DEFAULT_FLAT_MAX_WORDS = 1 << 23
 
 
 class FlatWindow(NamedTuple):
     """the native engine's flat window for a run, and what chose it"""
 
-    words: Optional[int]  # None means the engine's own default (FLIPJUMP_FLAT_MAX_WORDS, else 2^23)
+    words: int
     required: bool  # flat memory was asked for: failing to allocate it is an error, not a slow fallback
     source: str  # 'flat_max_words', 'flat_memory' (given at run time), 'env', 'fjm' (compiled in), 'auto', 'default'
 
 
 def env_flat_max_words() -> int:
-    """Return FLIPJUMP_FLAT_MAX_WORDS parsed the way the engine parses it (strtoull: the leading number, with an
-    optional sign and base prefix). It is nonzero exactly when the engine uses it; 0 if unset or not a number."""
+    """Return the window FLIPJUMP_FLAT_MAX_WORDS sets: its leading number, read like C's strtoull(text, 0) (after
+    spaces and an optional sign, which is ignored; a 0x or 0 prefix for hex or octal). 0 if it is unset or not a
+    number: it sets no window.
+    The engine is always given the window, so this is the one place that reads the variable."""
     match = re.match(r'\s*[+-]?(0[xX][0-9a-fA-F]+|0[0-7]*|[1-9][0-9]*)', environ.get('FLIPJUMP_FLAT_MAX_WORDS', ''))
     digits = match.group(1) if match else '0'
     return int(digits, 16 if digits[:2].lower() == '0x' else 8 if digits[0] == '0' else 10)
+
+
+def default_flat_max_words() -> int:
+    """the window when no option chooses one: FLIPJUMP_FLAT_MAX_WORDS, else DEFAULT_FLAT_MAX_WORDS"""
+    return env_flat_max_words() or DEFAULT_FLAT_MAX_WORDS
 
 
 def flat_window(
@@ -221,10 +226,10 @@ def flat_window(
     Return the native engine's flat window for the run, in words. The first rule that applies wins:
       flat_max_words (--flat-max-words N)   - that window;
       flat_memory=True (--flat-memory)       - the program's span (its highest segment end), required;
-      FLIPJUMP_FLAT_MAX_WORDS                - the engine reads it (a window set by the environment);
+      FLIPJUMP_FLAT_MAX_WORDS                - its window (see env_flat_max_words);
       the .fjm asks for flat memory          - the span, required; unless flat_memory=False (--no-flat-memory);
-      otherwise                              - the span if it is at most FLAT_MEMORY_AUTO_MAX_WORDS, else the
-                                               engine's default window.
+      otherwise                              - the span if it is at most FLAT_MEMORY_AUTO_MAX_WORDS, else
+                                               DEFAULT_FLAT_MAX_WORDS.
     @param flat_memory: None - as the .fjm says; True / False - run in flat memory, or not, whatever it says
     @raises ValueError: if both flat_memory=True and flat_max_words are given (each one chooses a window)
     """
@@ -235,26 +240,14 @@ def flat_window(
     span = max(1, header.span_words)
     if flat_memory:
         return FlatWindow(span, True, 'flat_memory')
-    if env_flat_max_words():
-        return FlatWindow(None, False, 'env')
+    env_words = env_flat_max_words()
+    if env_words:
+        return FlatWindow(env_words, False, 'env')
     if flat_memory is None and header.run_flags & RUN_FLAG_FLAT_MEMORY:
         return FlatWindow(span, True, 'fjm')
     if span <= FLAT_MEMORY_AUTO_MAX_WORDS:
         return FlatWindow(span, False, 'auto')
-    return FlatWindow(None, False, 'default')
-
-
-def flat_memory_failure_message(flat_error: FlipJumpFlatMemoryException, window: FlatWindow) -> str:
-    """what to tell the user when the flat memory a run asked for could not be allocated"""
-    cause = {
-        'flat_memory': '--flat-memory was given',
-        'fjm': 'this program asks for flat memory (compiled into the .fjm with --flat-memory)',
-    }.get(window.source, 'flat memory was asked for')
-    fix = '\nRunning it with --no-flat-memory might fix that, at a cost of speed.' if window.required else ''
-    return (
-        f"flipjump: {cause}: the whole program in one array of {readable_int(flat_error.window_words)} words, "
-        f"and allocating it failed ({flat_error}).{fix}"
-    )
+    return FlatWindow(DEFAULT_FLAT_MAX_WORDS, False, 'default')
 
 
 def run(
@@ -279,43 +272,71 @@ def run(
     @param last_ops_debugging_list_length: The length of the last-ops list
     @param profile: if true use the featured loop and collect the full per-op statistics
     (flip/jump counters). by default the fast loop is used (which skips them).
-    @param flat_max_words: the native engine's flat-storage window, in words (default 2^23,
-    also settable with the FLIPJUMP_FLAT_MAX_WORDS environment variable). memory below the window
+    @param flat_max_words: the native engine's flat-storage window, in words (if None or 0: default_flat_max_words,
+    the FLIPJUMP_FLAT_MAX_WORDS environment variable, else DEFAULT_FLAT_MAX_WORDS). memory below the window
     runs flat; segments reaching above it keep the paged path for that part (hybrid). raising it
     costs startup time + footprint (4 or 8 bytes a word, w<=32 / w=64), never per-op speed.
     @param flat_required: the flat window must be allocated: if it cannot be, raise
     FlipJumpFlatMemoryException instead of falling back to the slower paged memory (native engine only)
     @return: the run's termination-statistics
     """
-    if io_device is None:
-        io_device = BrokenIO()
-
-    # Auto-enable when the featured loop runs (tracing / breakpoints / profiling)
-    use_featured_loop = profile or show_trace or breakpoint_handler is not None
-    if last_ops_debugging_list_length is None and use_featured_loop:
-        last_ops_debugging_list_length = LAST_OPS_DEBUGGING_LIST_DEFAULT_LENGTH
-
+    io_device = BrokenIO() if io_device is None else io_device
+    featured = profile or show_trace or breakpoint_handler is not None  # the featured loop (see the module docstring)
     header = fjm_reader.read_fjm_header(fjm_path)
     header.assert_runnable()  # a program must hold its first op at address 0 (both engines)
-    statistics = RunStatistics(header.memory_width, last_ops_debugging_list_length)
+    statistics = RunStatistics(header.memory_width, _last_ops_length(last_ops_debugging_list_length, featured))
     # the native engine loads the .fjm's words straight from its (decompressed) bytes: no python object per word
-    native = not use_featured_loop and is_native_engine_active() and header.memory_width <= NATIVE_MAX_MEMORY_WIDTH
+    native = not featured and is_native_engine_active() and header.memory_width <= NATIVE_MAX_MEMORY_WIDTH
     try:
-        with ProgressBar('  loading memory:  ', show_progress=show_progress) as progress:
-            if native:
-                mem = _load_native(fjm_path, header, flat_max_words, flat_required, progress)
-            else:
-                mem = fjm_reader.Reader(fjm_path)
+        mem = _load_memory(fjm_path, header, native, flat_max_words, flat_required, show_progress)
     except KeyboardInterrupt:
         return TerminationStatistics(statistics, TerminationCause.KeyboardInterrupt)
+    loop: RunLoop = 'native' if native else 'featured' if featured else 'fast'
+    return _run_loop(loop, mem, header.memory_width, io_device, statistics, breakpoint_handler, show_trace)
 
-    try:
+
+def _last_ops_length(requested: Optional[int], featured: bool) -> Optional[int]:
+    """the length of the last-ops list: the featured loop (tracing, breakpoints, profiling) keeps one by default"""
+    if requested is None and featured:
+        return LAST_OPS_DEBUGGING_LIST_DEFAULT_LENGTH
+    return requested
+
+
+def _load_memory(
+    fjm_path: Path,
+    header: FjmHeader,
+    native: bool,
+    flat_max_words: Optional[int],
+    flat_required: bool,
+    show_progress: bool,
+) -> Any:
+    """load the program: into the native engine's memory if `native`, else into a Reader (see run's parameters)"""
+    with ProgressBar('  loading memory:  ', show_progress=show_progress) as progress:
         if native:
-            return _end_of_run(io_device, _run_native(mem, header.memory_width, io_device, statistics))
-        if use_featured_loop:
-            io_device.attach_memory(ReaderDeviceMemory(mem))
-            return _end_of_run(io_device, _run_featured(mem, io_device, statistics, breakpoint_handler, show_trace))
+            return _load_native(fjm_path, header, flat_max_words or default_flat_max_words(), flat_required, progress)
+        return fjm_reader.Reader(fjm_path)
+
+
+RunLoop = Literal['native', 'featured', 'fast']  # the run-loops (see the module docstring)
+
+
+def _run_loop(
+    loop: RunLoop,
+    mem: Any,
+    memory_width: int,
+    io_device: IODevice,
+    statistics: RunStatistics,
+    breakpoint_handler: Optional[BreakpointHandler],
+    show_trace: bool,
+) -> TerminationStatistics:
+    """Run the loaded program on the `loop` ('native', 'featured' or 'fast'). A memory error and Ctrl+C end the run
+    with their termination cause."""
+    try:
+        if loop == 'native':
+            return _end_of_run(io_device, _run_native(mem, memory_width, io_device, statistics))
         io_device.attach_memory(ReaderDeviceMemory(mem))
+        if loop == 'featured':
+            return _end_of_run(io_device, _run_featured(mem, io_device, statistics, breakpoint_handler, show_trace))
         return _end_of_run(io_device, _run_fast(mem, io_device, statistics))
 
     except FlipJumpRuntimeMemoryException as mem_e:
@@ -368,8 +389,19 @@ _DECOMPRESS_SHARE = 0.5
 _LOAD_PROGRESS_SEGMENTS = 4096
 
 
+# the largest window the engine takes: it holds the window in a C uint64
+_ENGINE_MAX_FLAT_WORDS = (1 << 64) - 1
+
+
+def _flat_array_words(header: FjmHeader, flat_max_words: int) -> int:
+    """the size of the flat array the engine allocates for the window: it ends where the highest segment part below
+    the window ends (mem_decide_storage in _fjcore.c)"""
+    ends = (min(start + length, flat_max_words) for start, length, _, _ in header.segments if start < flat_max_words)
+    return max(ends, default=0)
+
+
 def _load_native(
-    fjm_path: Path, header: FjmHeader, flat_max_words: Optional[int], flat_required: bool, progress: ProgressBar
+    fjm_path: Path, header: FjmHeader, flat_max_words: int, flat_required: bool, progress: ProgressBar
 ) -> Any:
     """
     Load the .fjm straight into a native _fjcore.Memory: add its segments, choose its storage (so the words go
@@ -380,9 +412,8 @@ def _load_native(
     """
     assert _fjcore is not None
     fjm_reader.validate_segments(header.segments, data_words=None)  # the data pool is checked later, with the data
-    core = _fjcore.Memory(
-        header.memory_width, flat_max_words=flat_max_words if flat_max_words else 0, flat_required=flat_required
-    )
+    flat_max_words = min(flat_max_words, _ENGINE_MAX_FLAT_WORDS)
+    core = _fjcore.Memory(header.memory_width, flat_max_words=flat_max_words, flat_required=flat_required)
     try:
         for segment_start, segment_length, _data_start, _data_length in header.segments:
             core.add_segment(segment_start, segment_length)
@@ -392,7 +423,7 @@ def _load_native(
         progress.clear()  # the engine may warn on stderr (a flat allocation that fell back to paged)
         core.decide_storage()
     except MemoryError as memory_error:
-        window = min(header.span_words, flat_max_words) if flat_max_words else header.span_words
+        window = _flat_array_words(header, flat_max_words)
         raise FlipJumpFlatMemoryException(str(memory_error), window) from memory_error
 
     def on_decompress_progress(fraction: float) -> None:
@@ -403,7 +434,7 @@ def _load_native(
         raise FlipJumpReadFjmException(f"{fjm_path} changed while it was being loaded.")
 
     progress.update(_DECOMPRESS_SHARE)
-    relative_jumps = header.relative_jumps
+    relative_jumps = header.version.relative_jumps
     segments_count = max(1, len(header.segments))
     for index, (segment_start, _segment_length, data_start, data_length) in enumerate(header.segments):
         if data_length:

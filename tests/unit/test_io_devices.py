@@ -12,7 +12,8 @@ import io
 import os
 import subprocess  # nosec B404 - a test drives the fj CLI
 import sys
-from typing import Tuple
+import time
+from typing import Callable, Tuple
 
 import pytest
 
@@ -69,6 +70,43 @@ def test_fixed_io_incomplete_output_allowed() -> None:
     for _ in range(3):
         device.write_bit(True)
     assert device.get_output(allow_incomplete_output=True) == b''
+
+
+def test_fixed_io_bits_and_bytes_share_one_stream() -> None:
+    device = FixedIO(b'\x35\x66\x5a')
+    assert [device.read_bit() for _ in range(3)] == [True, False, True]  # the low 3 bits of 0x35
+    assert device.read_byte() == (0x35 >> 3) | ((0x66 & 0b111) << 5)  # mid-byte: the next 8 bits of the stream
+    assert [device.read_bit() for _ in range(5)] == [bool((0x66 >> i) & 1) for i in range(3, 8)]
+    assert device.read_byte() == 0x5A
+    with pytest.raises(IOReadOnEOF):
+        device.read_byte()
+    for bit in (True, False, True):
+        device.write_bit(bit)
+    device.write_byte(0b11001010)
+    for _ in range(5):
+        device.write_bit(False)
+    device.write_byte(ord('A'))
+    assert device.get_output() == bytes([0b01010101, 0b00000110]) + b'A'
+
+
+# a program's whole output can be this big (a frame stream, a long print): each byte must cost the same
+BIG_IO_BYTES = 400_000
+
+
+def _seconds(times: int, action: Callable[[], None]) -> float:
+    start = time.perf_counter()
+    for _ in range(times):
+        action()
+    return time.perf_counter() - start
+
+
+def test_fixed_io_reads_and_writes_a_big_stream_in_linear_time() -> None:
+    data = bytes(range(256)) * (BIG_IO_BYTES // 256)
+    device = FixedIO(data)
+    assert _seconds(len(data), lambda: device.write_byte(device.read_byte())) < 1
+    assert device.get_output() == data
+    with pytest.raises(IOReadOnEOF):
+        device.read_byte()
 
 
 def test_broken_io_raises_on_any_access() -> None:
@@ -179,6 +217,12 @@ def test_standard_io_not_verbose_keeps_the_output_off_stdout(monkeypatch: pytest
         device.write_bit(bool((ord('B') >> i) & 1))
     assert stdout.getvalue() == '' and device.get_output() == b'AB'
     assert not device.outputs_live
+
+
+def test_standard_io_writes_a_big_stream_in_linear_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    device, _ = _standard_io(monkeypatch, output_verbose=False)
+    assert _seconds(BIG_IO_BYTES, lambda: device.write_byte(0x41)) < 1
+    assert device.get_output() == b'A' * BIG_IO_BYTES
 
 
 ALEF = '\u05d0'  # a Hebrew letter: the UTF-8 bytes D7 90

@@ -42,7 +42,7 @@ from flipjump.utils.constants import (
     MACRO_SEPARATOR_STRING,
 )
 from flipjump.utils.exceptions import FlipJumpFlatMemoryException, FlipJumpReadFjmException, IODeviceException
-from flipjump.utils.functions import bad_define_message, get_file_tuples, get_temp_directory_suffix
+from flipjump.utils.functions import bad_define_message, get_file_tuples, get_temp_directory_suffix, readable_int
 
 ErrorFunc = Callable[[str], None]
 
@@ -141,9 +141,22 @@ def run(in_fjm_path: Path, debug_file: Optional[Path], args: argparse.Namespace,
             flat_max_words=args.flat_max_words,
         )
     except FlipJumpFlatMemoryException as flat_error:
-        sys.exit(str(flat_error))  # what failed, and how to run it anyway (fjm_run.flat_memory_failure_message)
+        sys.exit(flat_memory_failure_message(flat_error))
     finally:
         io_device.close()  # release the device this run created (e.g. the pc window), also when the run raised
+
+
+def flat_memory_failure_message(flat_error: FlipJumpFlatMemoryException) -> str:
+    """what failed, what asked for it, and the flag that runs the program anyway"""
+    cause = {
+        'flat_memory': '--flat-memory was given',
+        'fjm': 'this program asks for flat memory (compiled into the .fjm with --flat-memory)',
+    }.get(flat_error.source or '', 'flat memory was asked for')
+    return (
+        f"flipjump: {cause}: the whole program in one array of {readable_int(flat_error.window_words)} words, "
+        f"and allocating it failed ({flat_error}).\n"
+        "Running it with --no-flat-memory might fix that, at a cost of speed."
+    )
 
 
 def parse_unpinned_cells(texts: List[str], error_func: ErrorFunc) -> List[UnpinnedCell]:

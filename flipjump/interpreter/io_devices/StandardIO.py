@@ -24,7 +24,7 @@ class StandardIO(IODevice):
         @param output_verbose: if true print program's output
         """
         self.output_verbose = output_verbose
-        self._output = b''
+        self._output = bytearray()
         self._shown = codecs.getincrementaldecoder(ENCODING)('replace')  # output bytes -> stdout's characters
 
         self._input = b''  # the bytes of the last character read from stdin, that the program did not read yet
@@ -68,9 +68,8 @@ class StandardIO(IODevice):
         self.bits_to_write_in_output_byte += 1
 
         if 8 == self.bits_to_write_in_output_byte:
-            curr_output: bytes = self.current_output_byte.to_bytes(1, 'little')
-            self._show(curr_output)
-            self._output += curr_output
+            self._show(bytes((self.current_output_byte,)))
+            self._output.append(self.current_output_byte)
             self.current_output_byte = 0
             self.bits_to_write_in_output_byte = 0
 
@@ -84,7 +83,7 @@ class StandardIO(IODevice):
             super().write_byte(byte)
             return
         self._show(bytes((byte,)))
-        self._output += bytes((byte,))
+        self._output.append(byte)
 
     def get_output(self, *, allow_incomplete_output: bool = False) -> bytes:
         if not allow_incomplete_output and 0 != self.bits_to_write_in_output_byte:
@@ -92,4 +91,4 @@ class StandardIO(IODevice):
                 "tries to get output when an unaligned number of bits was outputted " "(doesn't divide 8)"
             )
 
-        return self._output
+        return bytes(self._output)

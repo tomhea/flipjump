@@ -551,11 +551,18 @@ def _expand_pad(
 
 
 def _expand_macro_call(
-    preprocessor_data: PreprocessorData, op: MacroCall, params_dict: Dict[str, Expr], labels_prefix: str, padded: bool
+    preprocessor_data: PreprocessorData,
+    op: MacroCall,
+    params_dict: Dict[str, Expr],
+    labels_prefix: str,
+    padded: bool,
+    moving: bool,
 ) -> None:
-    """Expand a macro call. `padded` says a `pad` right before it found it to be a relocatable table's call."""
+    """Expand a macro call. `padded` says a `pad` right before it found it to be a relocatable table's call, and
+    `moving` that the table is moving to the pool (_expand_pad): the mover ends the table after the expansion."""
+    mover = preprocessor_data.mover
     declared = op.macro_name in preprocessor_data.macros  # (if not, prepare_macro_call says so)
-    if preprocessor_data.mover is not None and declared and not padded and is_relocatable(op.macro_name):
+    if mover is not None and declared and not padded and is_relocatable(op.macro_name):
         _refuse_relocatable(
             preprocessor_data, op, 'needs a `pad` right before its call: the pool places it at that alignment'
         )
@@ -563,6 +570,9 @@ def _expand_macro_call(
     next_macro_path = _sub_path(labels_prefix, f"{op.code_position.short_str()}:{op.macro_name}")
     with preprocessor_data.prepare_macro_call(op):
         resolve_macro_aux(preprocessor_data, op.macro_name, op.arguments, next_macro_path)
+    if moving:
+        assert mover is not None
+        mover.end()
 
 
 def _expand_rep(
@@ -664,10 +674,8 @@ def resolve_macro_aux(
             table_call, table_moves = _expand_pad(preprocessor_data, ops, op_index, params_dict, labels_prefix)
 
         elif isinstance(op, MacroCall):
-            _expand_macro_call(preprocessor_data, op, params_dict, labels_prefix, op_index == table_call)
-            if op_index == table_call and table_moves:
-                assert mover is not None
-                mover.end()
+            padded = op_index == table_call
+            _expand_macro_call(preprocessor_data, op, params_dict, labels_prefix, padded, padded and table_moves)
 
         elif isinstance(op, RepCall):
             _expand_rep(preprocessor_data, op, params_dict, labels_prefix)

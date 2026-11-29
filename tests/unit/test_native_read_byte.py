@@ -197,7 +197,7 @@ def test_reset_drops_the_buffered_input_bits(tmp_path: Path) -> None:
     fjm_path = assemble_to_path(ONE_BIT_PROGRAM, tmp_path, use_stl=True)
     header = fjm_reader.read_fjm_header(fjm_path)
     with ProgressBar('', show_progress=False) as progress:
-        core = fjm_run._load_native(fjm_path, header, None, False, progress)
+        core = fjm_run._load_native(fjm_path, header, fjm_run.DEFAULT_FLAT_MAX_WORDS, False, progress)
     core.freeze()
     calls = []
     for do_reset in (True, False, True):
@@ -220,7 +220,7 @@ def test_reinit_drops_the_buffered_input_bits(tmp_path: Path) -> None:
     fjm_path = assemble_to_path(ONE_BIT_PROGRAM, tmp_path, use_stl=True)
     header = fjm_reader.read_fjm_header(fjm_path)
     with ProgressBar('', show_progress=False) as progress:
-        core = fjm_run._load_native(fjm_path, header, None, False, progress)
+        core = fjm_run._load_native(fjm_path, header, fjm_run.DEFAULT_FLAT_MAX_WORDS, False, progress)
     calls = []
     for do_reinit in (False, True):
         if do_reinit:
@@ -229,7 +229,7 @@ def test_reinit_drops_the_buffered_input_bits(tmp_path: Path) -> None:
                 core.add_segment(start, length)
             _raw_header, data = fjm_reader.read_fjm_raw(fjm_path)
             for start, _length, data_start, data_length in header.segments:
-                core.set_words_bytes(start, data, data_start, data_length, header.relative_jumps)
+                core.set_words_bytes(start, data, data_start, data_length, header.version.relative_jumps)
         io = RecordingIO(b'\x05\x05')
         core.run(io.read_bit, io.write_bit, IOReadOnEOF, write_byte=io.write_byte, read_byte=io.read_byte)
         calls.append([e[0] for e in io.events if e[0] in ('read', 'rbyte')])

@@ -198,7 +198,7 @@ def test_reset_starts_the_device_stream_on_a_byte_boundary(tmp_path: Path) -> No
     fjm_path = assemble_to_path(ELEVEN_BITS_PROGRAM, tmp_path, use_stl=True)
     header = fjm_reader.read_fjm_header(fjm_path)
     with ProgressBar('', show_progress=False) as progress:
-        core = fjm_run._load_native(fjm_path, header, None, False, progress)
+        core = fjm_run._load_native(fjm_path, header, fjm_run.DEFAULT_FLAT_MAX_WORDS, False, progress)
     core.freeze()
     kinds = []
     for _ in range(2):
