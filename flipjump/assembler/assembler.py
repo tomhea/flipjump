@@ -11,12 +11,11 @@ from array import array
 from collections import defaultdict
 from contextlib import contextmanager
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import Callable, Iterator, List, Dict, Mapping, MutableSequence, Tuple, Optional, Union
 
 from flipjump.fjm.fjm_writer import Writer, new_word_buffer
 from flipjump.utils.constants import WFLIP_LABEL_PREFIX, DEFAULT_MAX_MACRO_RECURSION_DEPTH
-from flipjump.utils.functions import save_debugging_labels, write_defines_file
+from flipjump.utils.functions import save_debugging_labels
 from flipjump.utils.progress import ProgressBar
 from flipjump.assembler.fj_parser import parse_macro_tree
 from flipjump.utils.exceptions import (
@@ -528,19 +527,6 @@ def _validated_writer(fjm_writer: Optional[Writer], memory_width: Optional[int])
 
 
 @contextmanager
-def _defines_as_a_file(defines: Optional[Mapping[str, Union[int, str]]]) -> Iterator[Optional[Path]]:
-    """For the block, write the defines as a temporary .fj file of constants, and yield its path (None if there are
-    no defines)."""
-    if not defines:
-        yield None
-        return
-    with TemporaryDirectory(suffix='__defines') as directory:
-        defines_file = Path(directory) / '_defines.fj'
-        write_defines_file(defines, defines_file)
-        yield defines_file
-
-
-@contextmanager
 def _no_cyclic_gc() -> Iterator[None]:
     """For the block, switch python's cyclic garbage collector off (and back on after, if it was on).
     The collector only finds objects that refer to each other in a cycle, by walking every live object again and
@@ -591,13 +577,11 @@ def assemble(
     fjm_writer = _validated_writer(fjm_writer, memory_width)
     memory_width = fjm_writer.word_size
     debugging = debugging_file_path is not None  # then, also make the labels that only the debugging file reads
-    with _defines_as_a_file(defines) as defines_file, _no_cyclic_gc():
-        if defines_file is not None:  # parsed first (before the stl), so the defines override the stl's constants too
-            input_files = [('d1', defines_file), *input_files]
+    with _no_cyclic_gc():
         try:
             with ProgressBar('  parsing:         ', show_progress=show_progress) as progress:
                 macros = parse_macro_tree(
-                    input_files, memory_width, warning_as_errors, defines_file, progress.get_active_update_function()
+                    input_files, memory_width, warning_as_errors, defines, progress.get_active_update_function()
                 )
 
             with ProgressBar('  macro resolve:   ', show_progress=show_progress) as progress:

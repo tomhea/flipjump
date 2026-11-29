@@ -224,7 +224,7 @@ def test_cli_define_of_a_parser_builtin_is_refused(tmp_path: Path) -> None:
 
 
 def test_cli_define_value_may_use_the_builtin_width(tmp_path: Path) -> None:
-    # the defines file is read before the stl (see test_ptr_cell_bits.py), so a define's value may use the parser
+    # the defines are read before the stl (see test_ptr_cell_bits.py), so a define's value may use the parser
     # builtin `w` (32 here: w + 33 is 65), but not an stl constant such as `dw` (write 2*w)
     computed = _assemble_with(tmp_path, 'computed', DEFINE_PROG, 'GREET = w + 33')
     literal = _assemble_with(tmp_path, 'literal', DEFINE_PROG, 'GREET = 65')
@@ -250,7 +250,7 @@ def test_cli_define_without_a_value_is_refused(tmp_path: Path, capsys: pytest.Ca
 
 
 def test_cli_define_with_a_malformed_name_is_refused(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    # the name must be a (possibly dotted) identifier: else the error would point at the generated defines file
+    # the name must be a (possibly dotted) identifier, the full name of a constant
     for bad in ('2GREET', 'a..b', 'a.', 'GREET GREET'):
         with _exits_saying(capsys, 'a define needs a (possibly dotted) name'):
             _assemble_with(tmp_path, 'bad', DEFINE_PROG, bad + ' = 1')
@@ -271,7 +271,7 @@ def test_cli_define_repeated_for_a_declared_name_takes_the_last(tmp_path: Path) 
 
 def test_cli_define_refusal_names_the_define(tmp_path: Path) -> None:
     # the error names the -D, not a line of a file: not of the user's program (a position that exists there, and is
-    # wrong), and not of the defines file (which the user never wrote)
+    # wrong), and not of a file the user never wrote
     fj_path = tmp_path / 'prog.fj'
     fj_path.write_text(DEFINE_PROG)
     with pytest.raises(FlipJumpParsingException) as excinfo:
