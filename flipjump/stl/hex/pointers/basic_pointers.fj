@@ -93,7 +93,7 @@ ns hex {
         //  Time Complexity: w(0.5@+4)
         // Space Complexity: w(0.5@+22)
         //   Sets to_jump (and with it to_flip and the shared shadow) to point to the given pointer.
-        // @note: must stay an alias of set_flip_and_jump_pointers: setting to_jump alone breaks the shadow invariant.
+        // An alias of hex.pointers.set_flip_and_jump_pointers.
         // ptr is a hex[:w/4] that holds an address.
         // @requires stl.ptr_init (or stl.startup_and_init_all).
         def set_jump_pointer ptr {
@@ -103,7 +103,7 @@ ns hex {
         //  Time Complexity: w(0.5@+4)
         // Space Complexity: w(0.5@+22)
         //   Sets to_flip (and with it to_jump and the shared shadow) to point to the given pointer.
-        // @note: an alias of set_flip_and_jump_pointers (see set_jump_pointer).
+        // An alias of hex.pointers.set_flip_and_jump_pointers.
         // ptr is a hex[:w/4] that holds an address.
         // @requires stl.ptr_init (or stl.startup_and_init_all).
         def set_flip_pointer ptr {
@@ -112,7 +112,7 @@ ns hex {
 
         //  Time Complexity: 2@+6           (two advance_bits on average: the carry stops on 1 bit in 2)
         // Space Complexity: (w-#w)(@+18)
-        //   to_flip = to_jump{+w} = to_ptr_var += 2w      (a binary increment from bit #w, without re-arming)
+        //   to_flip = to_jump{+w} = to_ptr_var += 2w
         // @Assumes: the armed address is dw-aligned.
         // @requires stl.ptr_init (or stl.startup_and_init_all).
         def advance @ done {
@@ -162,7 +162,7 @@ ns hex {
 ns hex {
     //  Time Complexity: w(0.5@+4)
     // Space Complexity: w(0.5@+22)
-        //   like:  ;*ptr
+    //   like:  ;*ptr
     //   Jump to the address the pointer points to.
     // ptr is a hex[:w/4] that holds an address.
     // @requires stl.ptr_init (or stl.startup_and_init_all).

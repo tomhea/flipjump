@@ -83,7 +83,7 @@ ns hex {
     // Space Complexity: n(w(0.44@+13) + 9@+136)
     //   Like:  stack[sp+1:][:M] = hex[:n];  sp += n.
     //   Pushes the given hex[:n] to the next M cells in the stack. Increments sp by M.
-    // M is (n+1)/2, which is because the function pushes the entire parameter as bytes.
+    // M is (n+1)/2.
     //
     // Note: This macro pushes bytes to the stack (2 hexs in one stack-cell).
     //
@@ -123,7 +123,7 @@ ns hex {
     //   Like:  sp -= M
     //          hex[:n] = stack[sp+1:][:M]
     //   Pops multiple stack cell into the given hex[:n]. Decrements sp by M.
-    // M is (n+1)/2, which is because the function pops all the parameters as bytes.
+    // M is (n+1)/2.
     //
     // Note: The pops assume that they were pushed as bytes to the stack (2 hexs in one stack-cell).
     //       So this macro pops bytes.

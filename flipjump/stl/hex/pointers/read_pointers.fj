@@ -59,7 +59,6 @@ ns hex {
     // Space Complexity: n((w-#w)(@+18) + 2@+49)
     //   like:  dst[:n] = *ptr[:n]
     // dst is a hex[:n]. ptr is a hex[:w/4] that holds an address, which we assume is dw-aligned.
-    // Arms ptr once; the armed fields then advance a cell at a time (see hex.pointers.xor_cells_from_inners_ptrs).
     // @Assumes: n >= 1, and dst does not overlap ptr.
     // @requires stl.ptr_init (or stl.startup_and_init_all).
     def read_hex n, dst, ptr {
@@ -84,7 +83,6 @@ ns hex {
     // Space Complexity: n((w-#w)(@+18) + 4@+89)
     //   like:  dst[:2n] = *ptr[:n]
     // dst is a hex[:2n]. ptr is a hex[:w/4] that holds an address, which we assume is dw-aligned.
-    // Arms ptr once; the armed fields then advance a cell at a time (see hex.pointers.xor_cells_from_inners_ptrs).
     // @Assumes: n >= 1, and dst does not overlap ptr.
     // @requires stl.ptr_init (or stl.startup_and_init_all).
     def read_byte n, dst, ptr {
@@ -98,7 +96,6 @@ ns hex {
     // Space Complexity: w(0.88@+25) + (4+3*PTR_WIDE/4)@ + 36(PTR_WIDE/4) + 71
     //   like:  dst[:PTR_WIDE/4] = *ptr
     //          ptr++
-    //   The pair-walking form of read_cell; its write twin is write_cell_and_inc.
     // dst is a hex[:PTR_WIDE/4]. ptr is a hex[:w/4] that holds an address, which we assume is dw-aligned.
     // @requires hex.add.init (or hex.init) and stl.ptr_init (or stl.startup_and_init_all).
     def read_cell_and_inc dst, ptr {
@@ -215,13 +212,13 @@ ns hex {
         //   dst[:w/4] = table + idx*size*2w    (the address of the idx-th size-ops entry of the array at table)
         //
         // table is a constant address; size is a constant (> 0); idx is an unsigned hex[:idx_n] (idx_n <= w/4).
-        // idx is scaled in the sw = min(w/4, idx_n + ceil(#(size*2w)/4)) hexes it needs: by shifts if size*2w is a
-        //   power of 2 (as in hex.ptr_index n), else by hex.mul_const. Then dst = table + the scaled idx.
+        // sw = min(w/4, idx_n + ceil(#(size*2w)/4)), the hexes idx*size*2w needs.
         // @requires hex.add.init (or hex.init)
         def entry_address dst, table, size, idx_n, idx {
             .entry_address dst, table, size*dw, idx_n, idx, (idx_n+((#(size*dw))+3)/4 < w/4) ? idx_n+((#(size*dw))+3)/4 : w/4
         }
-        // the same, with c = size*2w and sw = the hexes idx*c needs.
+        //   dst[:w/4] = table + idx*c      (c = size*2w)
+        // table, c are constants (c > 0); idx is an unsigned hex[:idx_n]; sw = the hexes idx*c needs (<= w/4).
         // @requires hex.add.init (or hex.init)
         def entry_address dst, table, c, idx_n, idx, sw @ scaled, end {
             ..zero sw, scaled

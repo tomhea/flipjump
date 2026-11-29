@@ -42,7 +42,7 @@ ns hex {
     //  Time Complexity: w(0.5@+4) + (1+7*PTR_WIDE/4)@ + 12(PTR_WIDE/4) + PTR_WIDE/2 + 21   (at w=64)
     // Space Complexity: w(0.5@+22) + (1+7*PTR_WIDE/4)@ + 100(PTR_WIDE/4) + 16
     //   like:  *ptr = src[:PTR_WIDE/4]
-    //   Writes a whole cell (all PTR_WIDE bits) in one dereference. The read twin is hex.read_cell.
+    //   Writes a whole cell (all PTR_WIDE bits) in one dereference.
     // src is a hex[:PTR_WIDE/4]. ptr is a hex[:w/4] holding a dw-aligned address.
     // @note: at the defaults (PTR_CELL_BITS=8, no wide table) this is exactly write_byte.
     // @requires stl.ptr_init (or stl.startup_and_init_all).
@@ -89,7 +89,6 @@ ns hex {
     // Space Complexity:  n((w-#w)(@+18) + 8@+110)
     //   like:  *ptr[:n] = src[:n]
     // src is a hex[:n]. ptr is a hex[:w/4] that holds an address, which we assume is dw-aligned.
-    // Arms ptr once; the armed fields then advance a cell at a time (see hex.pointers.write_cells).
     // @Assumes: n >= 1, and src does not overlap ptr.
     // @requires stl.ptr_init (or stl.startup_and_init_all).
     def write_hex n, ptr, src {
@@ -113,7 +112,6 @@ ns hex {
     // Space Complexity: n((w-#w)(@+18) + 15@+210)
     //   like:  *ptr[:n] = src[:2n]
     // src is a hex[:2n]. ptr is a hex[:w/4] that holds an address, which we assume is dw-aligned.
-    // Arms ptr once; the armed fields then advance a cell at a time (see hex.pointers.write_cells).
     // @Assumes: n >= 1, and src does not overlap ptr.
     // @requires stl.ptr_init (or stl.startup_and_init_all).
     def write_byte n, ptr, src {
@@ -126,7 +124,6 @@ ns hex {
     // Space Complexity: w(0.88@+25) + (4+7*PTR_WIDE/4)@ + 100(PTR_WIDE/4) + 71
     //   like:  *ptr = src[:PTR_WIDE/4]
     //          ptr++
-    //   The pair-walking form of write_cell; its read twin is read_cell_and_inc.
     // src is a hex[:PTR_WIDE/4]. ptr is a hex[:w/4] that holds an address, which we assume is dw-aligned.
     // @requires hex.add.init (or hex.init) and stl.ptr_init (or stl.startup_and_init_all).
     def write_cell_and_inc ptr, src {
@@ -170,7 +167,12 @@ ns hex {
     //  Time Complexity: 15@+49
     // Space Complexity: 15@+216
     //   *armed = src[:2]    (hex.write_byte without its arm)
-    // The same armed address, and @Assumes, as hex.read_back.
+    // armed is the address the last pointer operation used (0 before any): for an _and_inc op, ptr before the inc;
+    //   for an n-cell op, its last cell; for an _nth_ op, the index-th cell past ptr.
+    // @Assumes: on every path to here, no other pointer operation ran since that one (push, pop, stl.call and
+    //   stl.return count too).
+    // @Assumes: armed is dw-aligned (so not after ptr_wflip_2nd_word, stl.call or stl.return).
+    // @Assumes: the armed cell is a narrow one (not after read_cell / write_cell / zero_cell with a wide table).
     // src is a hex[:2].
     // @requires stl.ptr_init (or stl.startup_and_init_all).
     def write_back src < hex.pointers.read_byte {
@@ -189,11 +191,9 @@ ns hex {
         //  Time Complexity: n((7h+3)@ + 12h+26)
         // Space Complexity: n((w-#w)(@+18) + (7h+1)@ + 100h+10)
         //   use after:  hex.pointers.set_flip_and_jump_pointers ptr
-        //   does:       *(ptr+i*2w) = src[i*h:(i+1)*h]      for i in range(n)     (the armed fields end at ptr+(n-1)*2w)
+        //   does:       *ptr[:n] = src[:n*h]     (h hexes to each cell: *(ptr+i*2w) = src[i*h:(i+1)*h])
         //
-        // .ret_after_read_byte is set once for all n reads (each read still sets and clears to_flip+w, because
-        //   xor_hex_to_flip_ptr uses it too). Between the cells, the armed fields advance by 2w instead of being
-        //   set again.
+        // The armed fields end at ptr+(n-1)*2w.
         // src is a hex[:n*h]; h (1 or 2) is the hexes written to each cell.
         // @requires stl.ptr_init (or stl.startup_and_init_all).
         def write_cells n, h, src < .ret_after_read_byte, .to_flip {
@@ -214,7 +214,7 @@ ns hex {
 
         //  Time Complexity: (7h+1)@ + 12h+20
         // Space Complexity: (7h+1)@ + 100h+10
-        //   *armed[:h] = src[:h]     (like write_hex / write_byte without the arm, and with .ret_after_read_byte set)
+        //   *armed = src[:h]
         // @Assumes: .ret_after_read_byte jumps to to_flip.
         // @requires stl.ptr_init (or stl.startup_and_init_all).
         def write_cell h, src @ read, cleanup < .read_byte, .to_flip, .to_jump {

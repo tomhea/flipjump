@@ -167,8 +167,7 @@ ns hex {
     //   dst[:n] = (a[:n] << 4f) / b[:n]    (signed fixed-point divide, truncated toward zero)
     //
     // a,b,dst are signed Q-format hex[:n] with f fraction-hexes (dst may alias a/b). div0 is an address.
-    // The dividend a << 4f is formed in 2n hexes by copying a f hexes up (no shift runs).
-    //   The quotient is truncated to n hexes (it wraps modulo 2^4n).
+    // The quotient is truncated to n hexes (it wraps modulo 2^4n).
     // @Assumes: 0 < f <= n.
     // @requires hex.add.init & hex.sub.init & hex.cmp.init (or hex.init)
     def fixed_div n, f, dst, a, b, div0 @ wide_a, quotient, remainder, end {
