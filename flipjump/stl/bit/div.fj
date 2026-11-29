@@ -1,7 +1,7 @@
 ns bit {
     // Complexity: n(5@+11)
     //   dst[:n], src[:n] = src[:n] / 10, src[:n] % 10.
-    // dst and src must differ.
+    // @Assumes: dst != src.
     def div10 n, dst, src @ zero, do_div, end {
         .zero n, dst
         stl.comp_if1 (n > 3), do_div   // n>=4: run the windowed division
@@ -62,7 +62,7 @@ ns bit {
     //        Also it supports only one convention for the sign of the reminder.
     //        For a faster & better division see hex.div, hex.idiv (require hex.init).
     // q,a,b,r are bit[:n].
-    // @Assumes: q and r overlap neither a nor b (a and b are negated and restored in place).
+    // @Assumes: q and r overlap neither a nor b.
     def idiv n, a, b, q, r @ negative_a, negative_b, one_negative, neg_b_1, do_div, neg_b_2, neg_ans, end {
         .if0 n, b, end
         .mov negative_a, a+dw*(n-1)
@@ -160,7 +160,7 @@ ns bit {
     //        Also it supports only one convention for the sign of the reminder.
     //        For a faster & better division see hex.div, hex.idiv (require hex.init).
     // q,a,b,r are bit[:n].
-    // @Assumes: q and r overlap neither a nor b (a and b are negated and restored in place).
+    // @Assumes: q and r overlap neither a nor b.
     def idiv_loop n, a, b, q, r @ negative_a, negative_b, one_negative, neg_b_1, do_div, neg_b_2, neg_ans, end {
         .if0 n, b, end
         .mov negative_a, a+dw*(n-1)

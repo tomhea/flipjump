@@ -64,7 +64,8 @@ ns hex {
     //   dst ^= src
     //   src = 0
     //
-    // both dst,src are hexes. dst and src must differ (xor_zero x, x leaves x).
+    // both dst,src are hexes.
+    // @Assumes: dst != src.
     def xor_zero dst, src {
         .double_xor dst, src, src
     }
@@ -73,7 +74,7 @@ ns hex {
     // Space Complexity: n(@+28)
     //   dst[:n] ^= src[:n]
     //   src[:n] = 0
-    // dst and src must not overlap (xor_zero n, x, x leaves x).
+    // @Assumes: dst and src do not overlap.
     def xor_zero n, dst, src {
         rep (n, i) .xor_zero dst+i*dw, src+i*dw
     }

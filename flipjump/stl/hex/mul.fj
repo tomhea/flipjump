@@ -19,9 +19,7 @@ ns hex {
     // Space Complexity: n(3@+54)
     //   res[n] += a[n] * b[1]
     //
-    // b must not be one of res's hexes: b is xored into .mul.dst at the start and again at the end, so a changed b
-    //   leaves .mul.dst wrong for every later multiply.
-    // res must not overlap a, except res == a.
+    // @Assumes: b is not one of res's hexes, and res does not overlap a (res == a is fine).
     // @requires hex.add.init & hex.mul.init (or hex.init)
     def add_mul n, res, a, b {
         rep(n > 0, i) .mul.chain n, res, a, b
@@ -103,8 +101,7 @@ ns hex {
         //
         // The two carry clears and the n hex add_muls run as one chain of jumps through .ret (see chain_step).
         // @Assumes: n >= 1.
-        // b must not be one of res's hexes: b is xored into .dst at the start and again at the end, so a changed b
-        //   leaves .dst wrong for every later multiply.
+        // @Assumes: b is not one of res's hexes.
         // @requires hex.add.init & hex.mul.init (or hex.init)
         def chain n, res, a, b @ head, tail, return < .dst, .ret, ..tables.res {
             ..xor .dst, b
@@ -123,8 +120,8 @@ ns hex {
         //  Time Complexity: 2@+30      (2.5@+26 when prev_return is 0)
         // Space Complexity: 2@+15      (2.5@+11 when prev_return is 0)
         //   clear_carry as one step of a chain: it also moves .ret from prev_return to this macro's end.
-        // @Assumes: .ret holds prev_return (0 if it's clear). As with hex.tables.chained_jump, no other user of .ret
-        //   (add_mul, mul, clear_carry) may run until the chain clears .ret.
+        // @Assumes: .ret holds prev_return (0 if it's clear), and no other user of .ret (add_mul, mul, clear_carry)
+        //   runs until the chain clears it.
         // @requires hex.add.init & hex.mul.init (or hex.init)
         def chained_clear_carry prev_return @ return < .ret, .add_carry_dst {
             ..add.clear_carry
@@ -138,7 +135,7 @@ ns hex {
         // Space Complexity: 2@+26
         //   The chained form of add_mul: jumps to the add_mul flow of x, and returns to this macro's end,
         //   with the result in hex.tables.res (not yet xored into res).
-        // @Assumes: .ret holds prev_return (see chained_clear_carry).
+        // @Assumes: .ret holds prev_return.
         //
         // res, x are hex.
         // @requires hex.add.init & hex.mul.init (or hex.init)
@@ -154,7 +151,7 @@ ns hex {
         // Space Complexity: 3@+54
         //   prev_res ^= hex.tables.res;  hex.tables.res = 0
         //   then chained_add_mul res, x (chained to the previous step's end).
-        // @Assumes: the previous step's end is this macro's start (see hex.tables.chained_jump).
+        // @Assumes: the previous step's end is this macro's start.
         //
         // prev_res, res, x are hex.
         // @requires hex.add.init & hex.mul.init (or hex.init)

@@ -83,7 +83,7 @@ ns hex {
     // @NOTE: a,b are SIGNED numbers. If you want a division with unsigned ints, use the div macro.
     //
     // q,a are hex[:n], while r,b are hex[:nb]. div0 is the bit-address this function will jump to in-case b is zero.
-    // q,r must not alias a,b; a must not alias b (a and b are negated in place, then restored).
+    // @Assumes: q and r overlap neither a nor b, and a and b do not overlap.
     // @Assumes: n >= 1 and nb >= 1.
     // @requires hex.add.init & hex.sub.init & hex.cmp.init (or hex.init)
     def idiv n, nb, q, r, a, b, div0, rem_opt\

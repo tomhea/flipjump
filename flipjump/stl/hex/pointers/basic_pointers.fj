@@ -113,7 +113,7 @@ ns hex {
         //  Time Complexity: 2@+6           (two advance_bits on average: the carry stops on 1 bit in 2)
         // Space Complexity: (w-#w)(@+18)
         //   to_flip = to_jump{+w} = to_ptr_var += 2w      (a binary increment from bit #w, without re-arming)
-        // @Assumes: the armed address is dw-aligned (an offset below 2w in to_flip is kept).
+        // @Assumes: the armed address is dw-aligned.
         // @requires stl.ptr_init (or stl.startup_and_init_all).
         def advance @ done {
             rep(w-#w, i) .advance_bit #w+i, done

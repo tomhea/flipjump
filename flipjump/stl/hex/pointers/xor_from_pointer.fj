@@ -61,7 +61,7 @@ ns hex {
         // Space Complexity: (w-#w)(@+18) + h(@+28) + 9
         //   prev_dst[:h] ^= read_byte[:h];  read_byte[:h] = 0    (a cell sets only h hexes of read_byte)
         //   the armed fields += 2w;  then read_cell_chained, the chain's next read.
-        // @Assumes: the previous read of the chain ends where this macro starts (see hex.tables.chained_jump).
+        // @Assumes: the previous read of the chain ends where this macro starts.
         // @requires stl.ptr_init (or stl.startup_and_init_all).
         def read_cell_step h, prev_dst @ start < .read_byte {
           start:
