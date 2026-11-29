@@ -998,7 +998,7 @@ def validate_current_file(files_seen: Set[Union[str, Path]]) -> None:
 
 def lex_parse_curr_file(lexer: FJLexer, parser: FJParser) -> None:
     global curr_text, curr_namespace, curr_file_is_the_defines
-    curr_text = curr_file.open('r', encoding='utf-8').read()
+    curr_text = curr_file.read_text(encoding='utf-8')
     curr_namespace = []
     curr_file_is_the_defines = parser._parsing_the_defines_file()
 
