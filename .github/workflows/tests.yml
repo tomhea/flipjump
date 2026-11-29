@@ -143,6 +143,26 @@ jobs:
           pytest --compile -n auto --catalog --ignore=tests/unit --junitxml=./catalog-compile-test-results.xml
           pytest --run -n auto --catalog --ignore=tests/unit --junitxml=./catalog-run-test-results.xml
 
+  # flipjump as a user gets it: installed by pip (with its native engine), and run from outside the checkout.
+  installed_package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.15'
+      - name: Install flipjump
+        run: |
+          python -m pip install --upgrade pip
+          pip install .
+      - name: Run it from outside the checkout
+        working-directory: ${{ runner.temp }}
+        run: |
+          python -c "import flipjump, sys; sys.exit('${{ github.workspace }}' in flipjump.__file__)"
+          python ${{ github.workspace }}/tests/wheel_smoke.py
+          fj ${{ github.workspace }}/programs/print_tests/hello_world.fj
+
   # The interactive screen-window tests (pygame). pygame is an optional dependency
   # (the `io` extra), so it isn't in the main test deps - the window tests
   # importorskip it everywhere else. This job installs it (on a python with prebuilt
@@ -182,7 +202,7 @@ jobs:
   # This allows us to have a branch protection rule this entire workflow
   deploy-status:
     runs-on: ubuntu-latest
-    needs: [ test_py_os_variations, linters_checkers, test_full, unit_tests, catalog_tests, screen_tests ]
+    needs: [ test_py_os_variations, linters_checkers, test_full, unit_tests, catalog_tests, installed_package, screen_tests ]
     if: always()
     steps:
       - name: Successful deploy
