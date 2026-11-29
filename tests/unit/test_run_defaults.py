@@ -11,11 +11,11 @@ import pytest
 
 import flipjump
 from flipjump import flipjump_quickstart
-from flipjump.fjm.fjm_consts import IO_MODE_NAMES, IO_MODE_PC, RUN_FLAG_FLAT_MEMORY
-from flipjump.fjm.fjm_reader import read_fjm_header
+from flipjump.fjm.fjm_consts import FJMVersion, IO_MODE_NAMES, IO_MODE_PC, IO_MODE_STANDARD, RUN_FLAG_FLAT_MEMORY
+from flipjump.fjm.fjm_reader import FjmHeader, read_fjm_header
 from flipjump.interpreter.io_devices.cli_devices import IO_MODES
 from flipjump.interpreter.io_devices.StandardIO import StandardIO
-from flipjump.interpreter.fjm_run import FLAT_MEMORY_AUTO_MAX_WORDS
+from flipjump.interpreter.fjm_run import FLAT_MEMORY_AUTO_MAX_WORDS, FlatWindow, env_flat_max_words, flat_window
 from flipjump.utils.exceptions import FlipJumpFlatMemoryException
 from tests.unit.unit_utils import (
     MINIMAL_STARTUP,
@@ -126,6 +126,26 @@ def test_the_api_rejects_two_flat_windows(tmp_path: Path) -> None:
     flipjump_quickstart.run(fjm_path, flat_memory=False, flat_max_words=4, **run_kwargs)  # the control
 
 
+@pytest.mark.parametrize(
+    'value, words',
+    [('16', 16), ('0x10', 16), ('0X10', 16), ('010', 8), ('+16', 16), (' 16', 16), ('16 words', 16)]
+    + [('', 0), ('0', 0), ('many', 0), ('0x', 0)],  # 0: the engine does not use it
+)
+def test_the_env_window_is_read_like_the_engine_reads_it(
+    monkeypatch: pytest.MonkeyPatch, value: str, words: int
+) -> None:
+    monkeypatch.setenv('FLIPJUMP_FLAT_MAX_WORDS', value)
+    assert env_flat_max_words() == words
+
+
+@pytest.mark.parametrize('span', [0, 1])
+def test_the_flat_window_is_at_least_one_word(span: int) -> None:
+    header = FjmHeader(32, FJMVersion.NormalVersion, 0, 0, [(0, span, 0, 0)] if span else [])
+    assert header.span_words == span
+    assert flat_window(header, flat_memory=True) == FlatWindow(1, True, 'flat_memory')
+    assert flat_window(header) == FlatWindow(1, False, 'auto')
+
+
 @pytest.mark.parametrize('flat_memory', [False, True])
 def test_assemble_compiles_flat_memory_in(tmp_path: Path, flat_memory: bool) -> None:
     fj_path = tmp_path / 'p.fj'
@@ -191,3 +211,32 @@ def _run_test_output_through(debug: Any) -> Any:
         return True
 
     return run_test_output
+
+
+@pytest.mark.parametrize(
+    'helper', ['assemble', 'assemble_and_run', 'assemble_and_debug', 'assemble_and_run_test_output']
+)
+def test_the_compiled_io_mode_is_standard_by_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, helper: str
+) -> None:
+    fj_path = tmp_path / 'p.fj'
+    fj_path.write_text(MINIMAL_STARTUP + '\nstartup\nloop: ;loop\n')
+    io_modes: List[int] = []
+    real_debug = flipjump_quickstart.debug
+
+    def debug(fjm_path: Path, *args: Any, **kwargs: Any) -> Any:
+        io_modes.append(read_fjm_header(fjm_path).io_mode)
+        kwargs['io_device'] = StandardIO(False)  # whatever was compiled in: no window in a test
+        return real_debug(fjm_path, *args, **kwargs)
+
+    monkeypatch.setattr(flipjump_quickstart, 'debug', debug)
+    monkeypatch.setattr(flipjump_quickstart, 'run_test_output', _run_test_output_through(debug))
+    kwargs: Dict[str, Any] = {'use_stl': False, 'memory_width': 32, 'show_progress': False}
+    if helper == 'assemble':
+        flipjump_quickstart.assemble([fj_path], tmp_path / 'p.fjm', **kwargs)
+        io_modes.append(read_fjm_header(tmp_path / 'p.fjm').io_mode)
+    elif helper == 'assemble_and_run_test_output':
+        flipjump_quickstart.assemble_and_run_test_output([fj_path], b'', b'', print_termination=False, **kwargs)
+    else:
+        getattr(flipjump_quickstart, helper)([fj_path], print_termination=False, **kwargs)
+    assert io_modes == [IO_MODE_STANDARD]

@@ -19,6 +19,7 @@ import pytest
 from flipjump import flipjump_quickstart
 from flipjump.fjm.fjm_consts import FJMVersion
 from flipjump.fjm.fjm_reader import read_fjm_header
+from flipjump.fjm.fjm_writer import Writer
 from flipjump.interpreter import fjm_run
 from flipjump.interpreter.io_devices.FixedIO import FixedIO
 from flipjump.utils import progress as progress_module
@@ -81,6 +82,19 @@ def test_on_a_terminal_it_draws_a_bar_and_ends_with_the_time(monkeypatch: pytest
     assert any(' 75%' in frame and '0:25 left' in frame and '#' * 22 in frame for frame in frames)
     shown = _screen_row(terminal.getvalue())  # the bar is overwritten, all of it
     assert re.fullmatch(r'  stage:  \d+\.\d{3}s *', shown) and terminal.getvalue().endswith('\n')
+
+
+@pytest.mark.parametrize('fraction, seconds, shown', [(0.02, 1, True), (0.019, 100, False), (0.9, 0.99, False)])
+def test_the_time_left_is_shown_from_2_percent_and_1_second(
+    monkeypatch: pytest.MonkeyPatch, fraction: float, seconds: float, shown: bool
+) -> None:
+    terminal = _terminal(monkeypatch)
+    now = [1000.0]
+    monkeypatch.setattr(progress_module, 'time', lambda: now[0])
+    with ProgressBar('  stage:  ') as bar:
+        now[0] += seconds
+        bar.update(fraction)
+        assert (' left' in _screen_row(terminal.getvalue())) == shown
 
 
 def test_show_progress_false_prints_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -201,6 +215,49 @@ def test_the_loading_bar_moves_forward(tmp_path: Path, monkeypatch: pytest.Monke
         fjm_run._load_native(fjm_path, read_fjm_header(fjm_path), None, False, bar)
     _assert_moves_forward_within_0_1(recorder.values)
     assert recorder.values[-1] == 1.0
+
+
+@native_engine_required
+def test_loading_a_program_of_many_segments_moves_the_bar(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _terminal(monkeypatch)
+    writer = Writer(tmp_path / 'many.fjm', 16, FJMVersion.NormalVersion)
+    writer.add_simple_segment_with_data(0, [64, 0])  # flip word 4, jump to itself
+    for start in range(4, 4 * 10_000, 4):
+        writer.add_simple_segment_with_data(start, [0, 0])
+    writer.write_to_file()
+    loading: List[float] = []
+    real_update = vars(ProgressBar)['update']
+
+    def recording_update(self: ProgressBar, done: float) -> None:
+        if self.init_message == '  loading memory:  ':
+            loading.append(done)
+        real_update(self, done)
+
+    monkeypatch.setattr(ProgressBar, 'update', recording_update)
+    fjm_run.run(tmp_path / 'many.fjm', io_device=FixedIO(b''), show_progress=True)
+    _assert_moves_forward_within_0_1(loading)
+    assert any(0.5 < done < 1 for done in loading)  # the segments' part, after the data is read
+
+
+@native_engine_required
+def test_the_loading_bar_is_cleared_before_the_engine_can_warn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    _terminal(monkeypatch)
+    monkeypatch.setenv('FLIPJUMP_TEST_FLAT_ALLOC_FAIL', '1')  # the engine warns, and falls back to paged memory
+    fjm_path = tmp_path / 'cat.fjm'
+    flipjump_quickstart.assemble([CAT_PROGRAM], fjm_path, show_progress=False)
+    stderr_at_clear: List[str] = []
+    real_clear = vars(ProgressBar)['clear']
+
+    def recording_clear(self: ProgressBar) -> None:
+        stderr_at_clear.append(capfd.readouterr().err)
+        real_clear(self)
+
+    monkeypatch.setattr(ProgressBar, 'clear', recording_clear)
+    fjm_run.run(fjm_path, io_device=FixedIO(b''), show_progress=True)
+    assert stderr_at_clear and stderr_at_clear[0] == ''
+    assert 'FLIPJUMP_NO_FLAT' in ''.join(stderr_at_clear) + capfd.readouterr().err  # the control: it warned
 
 
 # the functions that took print_time in flipjump 1.5: they take show_progress, and print_time no more

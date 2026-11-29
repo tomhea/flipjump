@@ -98,6 +98,12 @@ def test_wflip_op(tmp_path: Path) -> None:
     assert reader.get_memory()[FIRST_OP_FLIP_WORD] == 0x100
 
 
+def test_wflip_of_the_word_at_address_0(tmp_path: Path) -> None:
+    # address 0 is a number like any other, not a reference to resolve
+    reader = compile_and_get_reader(_program('wflip 0, 0x5, l\nl:\n;l\n'), tmp_path)
+    assert reader.get_memory()[FIRST_OP_FLIP_WORD] == 0
+
+
 def test_wflip_zero_value(tmp_path: Path) -> None:
     reader = compile_and_get_reader(_program('wflip 0x100, 0, l\nl:\n;l\n'), tmp_path)
     # nothing to flip: one op that only jumps on
