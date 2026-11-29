@@ -613,6 +613,7 @@ D_SCAFFOLD_USERS = {
     'd06_distance_in_one_piece',
     'd19_offset_into_a_segment_gap',
     'd20_label_at_a_segment_end',
+    'd21_code_ends_at_a_power_of_two',
 }
 D_CASES: Dict[str, Tuple[int, bool, Optional[str]]] = {
     # operands across segments that are not emitted in rising address order
@@ -667,6 +668,7 @@ D_CASES: Dict[str, Tuple[int, bool, Optional[str]]] = {
         r'of its segment, where the program without the pool lands at 0x4000',
     ),
     'd20_label_at_a_segment_end': (32, False, SAME),  # kept inline
+    'd21_code_ends_at_a_power_of_two': (32, False, SAME),
 }
 D_UNPINS = {
     'd15_jump_through_unarmed_word': {JUMPED: 1},

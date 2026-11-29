@@ -242,8 +242,9 @@ class TableMover:
         """Have the pool place every queued table. Give each moved table its address and its labels, and append the
         moved tables to the result stream, by address."""
         data = self.data
-        # the program without the moved tables ends where its code ends, or past the highest address an operand reaches
-        program_end = max(self.code_end, data.curr_address, self.guard.reach + 1)
+        # the program without the moved tables ends where its code ends, or past the highest address an operand reaches.
+        # A label may be declared right at the end, so the pool starts above it.
+        program_end = max(self.code_end, data.curr_address, self.guard.reach) + 1
         addresses = self.pool.place_deferred(self.tables, data.labels, program_end)
         moved = [index for index, address in enumerate(addresses) if address]  # (the others stayed inline)
         op_bits = 2 * data.memory_width
