@@ -118,6 +118,7 @@ The pool does not check these, so a program that depends on one of them may run 
 - what the padding ops of a `pad` hold.
 - a flip of a dispatch word at or above the `pad` alignment of the table armed in it.
 - a dispatch word that is armed without a jump, and jumped through by the wflip that disarms it.
+- an index past a table's last op: without the pool it lands on the code after the table, with it in an empty place.
 
 `__relocatable__` is a reserved namespace: a macro whose innermost namespace has that name is a table the pool may move.
 

@@ -16,6 +16,7 @@ from flipjump import flipjump_quickstart
 from flipjump.assembler import assembler
 from flipjump.assembler.inner_classes.table_pool import (
     DEFAULT_MAX_SLOT_OPS,
+    DEFAULT_SPREAD_MIN_TABLES,
     BlockPool,
     UnpinnedCell,
 )
@@ -431,8 +432,8 @@ def add_table_pool_arguments(group: argparse._ArgumentGroup) -> None:
         "from the first power of two above the program to the top of memory). max-slot-ops: the widest table it "
         f"moves, in ops (default {DEFAULT_MAX_SLOT_OPS}). spread-factor, spread-min-tables: a group of at least "
         "spread-min-tables tables gets spread-factor times the slots it needs, so its tables take the cheapest ones "
-        "(defaults 1, 256). pin-incomplete-groups=1: pin a group's dispatch word even when some of its tables "
-        "stayed in place",
+        f"(defaults 1, {DEFAULT_SPREAD_MIN_TABLES}). pin-incomplete-groups=1: pin a group's dispatch word even when "
+        "some of its tables stayed in place. May be given more than once",
     )
 
     group.add_argument(
@@ -444,7 +445,7 @@ def add_table_pool_arguments(group: argparse._ArgumentGroup) -> None:
         "(OPS fj ops from LABEL). Use this flag if your program uses pointers and you want its words pinned: list "
         "every cell the program reads or writes through a pointer, and every cell whose dispatch word is jumped "
         "through while no table is armed in it. If you miss one, the program runs wrong. An empty list (\"\") pins "
-        "every word",
+        "every word. May be given more than once",
     )
 
 
