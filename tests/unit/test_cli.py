@@ -22,7 +22,7 @@ from flipjump.fjm.fjm_consts import FJMVersion
 from flipjump.fjm.fjm_reader import Reader, read_fjm_header
 from flipjump.interpreter import fjm_run
 from flipjump.flipjump_cli import add_arguments, get_argument_parser, get_version, parse_arguments
-from flipjump.interpreter.fjm_run import FLAT_MEMORY_AUTO_MAX_WORDS
+from flipjump.interpreter.fjm_run import DEFAULT_FLAT_MAX_WORDS, FLAT_MEMORY_AUTO_MAX_WORDS
 from tests.unit.test_cli_debugger import feed_answers
 from tests.unit.unit_utils import (
     HELLO_NO_STL,
@@ -442,9 +442,9 @@ def test_cli_small_span_runs_flat_without_flags(tmp_path: Path, monkeypatch: pyt
 @native_engine_required
 @pytest.mark.usefixtures('clean_flat_mode_env')
 def test_cli_big_span_needs_the_flag(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    # span 2^24 + 4 > 2^24: no automatic window (the engine default -> 'hybrid'); --flat-memory -> 'flat'
+    # span 2^24 + 4 > 2^24: no automatic window (the default one -> 'hybrid'); --flat-memory -> 'flat'
     seen = _run_modes(tmp_path, monkeypatch, _BIG_TOP, [], ['--flat-memory'])
-    assert seen == [(None, 'hybrid'), (_BIG_TOP + 4, 'flat')]
+    assert seen == [(DEFAULT_FLAT_MAX_WORDS, 'hybrid'), (_BIG_TOP + 4, 'flat')]
 
 
 # hexlib programs whose tables are declared relocatable (hex.exact_xor's and its kin's, the bit shifts')

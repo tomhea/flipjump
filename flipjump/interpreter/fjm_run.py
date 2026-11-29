@@ -191,24 +191,34 @@ def _trace_flip(ip: int, flip_address: int, show_trace: bool) -> None:
 #
 # when nothing chooses the window, a program spanning at most 2^24 words runs fully flat: the array takes at most
 # 64 MB (4-byte cells, w<=32) or 128 MB (w=64), small enough to allocate without being asked. A larger program
-# gets the engine's default window.
+# gets DEFAULT_FLAT_MAX_WORDS.
 FLAT_MEMORY_AUTO_MAX_WORDS = 1 << 24
+# the window when nothing chooses one, and no FLIPJUMP_FLAT_MAX_WORDS sets one: 32 MB at w<=32, 64 MB at w=64. It is
+# the engine's own default too (FLAT_MAX_WORDS_DEFAULT in _fjcore.c), for a _fjcore.Memory made without a window.
+DEFAULT_FLAT_MAX_WORDS = 1 << 23
 
 
 class FlatWindow(NamedTuple):
     """the native engine's flat window for a run, and what chose it"""
 
-    words: Optional[int]  # None means the engine's own default (FLIPJUMP_FLAT_MAX_WORDS, else 2^23)
+    words: int
     required: bool  # flat memory was asked for: failing to allocate it is an error, not a slow fallback
     source: str  # 'flat_max_words', 'flat_memory' (given at run time), 'env', 'fjm' (compiled in), 'auto', 'default'
 
 
 def env_flat_max_words() -> int:
-    """Return FLIPJUMP_FLAT_MAX_WORDS parsed the way the engine parses it (strtoull: the leading number, with an
-    optional sign and base prefix). It is nonzero exactly when the engine uses it; 0 if unset or not a number."""
+    """Return the window FLIPJUMP_FLAT_MAX_WORDS sets: its leading number, read like C's strtoull(text, 0) (after
+    spaces and an optional sign, which is ignored; a 0x or 0 prefix for hex or octal). 0 if it is unset or not a
+    number: it sets no window.
+    The engine is always given the window, so this is the one place that reads the variable."""
     match = re.match(r'\s*[+-]?(0[xX][0-9a-fA-F]+|0[0-7]*|[1-9][0-9]*)', environ.get('FLIPJUMP_FLAT_MAX_WORDS', ''))
     digits = match.group(1) if match else '0'
     return int(digits, 16 if digits[:2].lower() == '0x' else 8 if digits[0] == '0' else 10)
+
+
+def default_flat_max_words() -> int:
+    """the window when no option chooses one: FLIPJUMP_FLAT_MAX_WORDS, else DEFAULT_FLAT_MAX_WORDS"""
+    return env_flat_max_words() or DEFAULT_FLAT_MAX_WORDS
 
 
 def flat_window(
@@ -221,10 +231,10 @@ def flat_window(
     Return the native engine's flat window for the run, in words. The first rule that applies wins:
       flat_max_words (--flat-max-words N)   - that window;
       flat_memory=True (--flat-memory)       - the program's span (its highest segment end), required;
-      FLIPJUMP_FLAT_MAX_WORDS                - the engine reads it (a window set by the environment);
+      FLIPJUMP_FLAT_MAX_WORDS                - its window (see env_flat_max_words);
       the .fjm asks for flat memory          - the span, required; unless flat_memory=False (--no-flat-memory);
-      otherwise                              - the span if it is at most FLAT_MEMORY_AUTO_MAX_WORDS, else the
-                                               engine's default window.
+      otherwise                              - the span if it is at most FLAT_MEMORY_AUTO_MAX_WORDS, else
+                                               DEFAULT_FLAT_MAX_WORDS.
     @param flat_memory: None - as the .fjm says; True / False - run in flat memory, or not, whatever it says
     @raises ValueError: if both flat_memory=True and flat_max_words are given (each one chooses a window)
     """
@@ -235,13 +245,14 @@ def flat_window(
     span = max(1, header.span_words)
     if flat_memory:
         return FlatWindow(span, True, 'flat_memory')
-    if env_flat_max_words():
-        return FlatWindow(None, False, 'env')
+    env_words = env_flat_max_words()
+    if env_words:
+        return FlatWindow(env_words, False, 'env')
     if flat_memory is None and header.run_flags & RUN_FLAG_FLAT_MEMORY:
         return FlatWindow(span, True, 'fjm')
     if span <= FLAT_MEMORY_AUTO_MAX_WORDS:
         return FlatWindow(span, False, 'auto')
-    return FlatWindow(None, False, 'default')
+    return FlatWindow(DEFAULT_FLAT_MAX_WORDS, False, 'default')
 
 
 def flat_memory_failure_message(flat_error: FlipJumpFlatMemoryException, window: FlatWindow) -> str:
@@ -279,8 +290,8 @@ def run(
     @param last_ops_debugging_list_length: The length of the last-ops list
     @param profile: if true use the featured loop and collect the full per-op statistics
     (flip/jump counters). by default the fast loop is used (which skips them).
-    @param flat_max_words: the native engine's flat-storage window, in words (default 2^23,
-    also settable with the FLIPJUMP_FLAT_MAX_WORDS environment variable). memory below the window
+    @param flat_max_words: the native engine's flat-storage window, in words (if None or 0: default_flat_max_words,
+    the FLIPJUMP_FLAT_MAX_WORDS environment variable, else DEFAULT_FLAT_MAX_WORDS). memory below the window
     runs flat; segments reaching above it keep the paged path for that part (hybrid). raising it
     costs startup time + footprint (4 or 8 bytes a word, w<=32 / w=64), never per-op speed.
     @param flat_required: the flat window must be allocated: if it cannot be, raise
@@ -303,7 +314,8 @@ def run(
     try:
         with ProgressBar('  loading memory:  ', show_progress=show_progress) as progress:
             if native:
-                mem = _load_native(fjm_path, header, flat_max_words, flat_required, progress)
+                window = flat_max_words or default_flat_max_words()
+                mem = _load_native(fjm_path, header, window, flat_required, progress)
             else:
                 mem = fjm_reader.Reader(fjm_path)
     except KeyboardInterrupt:
@@ -368,8 +380,19 @@ _DECOMPRESS_SHARE = 0.5
 _LOAD_PROGRESS_SEGMENTS = 4096
 
 
+# the largest window the engine takes: it holds the window in a C uint64
+_ENGINE_MAX_FLAT_WORDS = (1 << 64) - 1
+
+
+def _flat_array_words(header: FjmHeader, flat_max_words: int) -> int:
+    """the size of the flat array the engine allocates for the window: it ends where the highest segment part below
+    the window ends (mem_decide_storage in _fjcore.c)"""
+    ends = (min(start + length, flat_max_words) for start, length, _, _ in header.segments if start < flat_max_words)
+    return max(ends, default=0)
+
+
 def _load_native(
-    fjm_path: Path, header: FjmHeader, flat_max_words: Optional[int], flat_required: bool, progress: ProgressBar
+    fjm_path: Path, header: FjmHeader, flat_max_words: int, flat_required: bool, progress: ProgressBar
 ) -> Any:
     """
     Load the .fjm straight into a native _fjcore.Memory: add its segments, choose its storage (so the words go
@@ -380,9 +403,8 @@ def _load_native(
     """
     assert _fjcore is not None
     fjm_reader.validate_segments(header.segments, data_words=None)  # the data pool is checked later, with the data
-    core = _fjcore.Memory(
-        header.memory_width, flat_max_words=flat_max_words if flat_max_words else 0, flat_required=flat_required
-    )
+    flat_max_words = min(flat_max_words, _ENGINE_MAX_FLAT_WORDS)
+    core = _fjcore.Memory(header.memory_width, flat_max_words=flat_max_words, flat_required=flat_required)
     try:
         for segment_start, segment_length, _data_start, _data_length in header.segments:
             core.add_segment(segment_start, segment_length)
@@ -392,7 +414,7 @@ def _load_native(
         progress.clear()  # the engine may warn on stderr (a flat allocation that fell back to paged)
         core.decide_storage()
     except MemoryError as memory_error:
-        window = min(header.span_words, flat_max_words) if flat_max_words else header.span_words
+        window = _flat_array_words(header, flat_max_words)
         raise FlipJumpFlatMemoryException(str(memory_error), window) from memory_error
 
     def on_decompress_progress(fraction: float) -> None:

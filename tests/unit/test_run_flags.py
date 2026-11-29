@@ -31,6 +31,7 @@ from flipjump.fjm.fjm_consts import (
 from flipjump.fjm.fjm_reader import Reader, read_fjm_header
 from flipjump.fjm.fjm_writer import Writer
 from flipjump.interpreter import fjm_run
+from flipjump.interpreter.fjm_run import DEFAULT_FLAT_MAX_WORDS
 from flipjump.interpreter.io_devices.StandardIO import StandardIO
 from flipjump.utils.exceptions import FlipJumpReadFjmException, FlipJumpWriteFjmException
 from flipjump.utils.progress import ProgressBar
@@ -204,16 +205,16 @@ def _run_and_spy(
 def test_the_compiled_flat_memory_runs_flat_and_the_flat_memory_flags_override_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # a span over the automatic limit: without the flag the engine's default window ('hybrid')
+    # a span over the automatic limit: without the flag the default window ('hybrid')
     fjm_path = assemble_to_path(high_segment_program(_BIG_TOP), tmp_path, memory_width=32)
     span = _BIG_TOP + 4
-    assert _run_and_spy(fjm_path, monkeypatch, []) == (None, False, 'hybrid')
+    assert _run_and_spy(fjm_path, monkeypatch, []) == (DEFAULT_FLAT_MAX_WORDS, False, 'hybrid')
     assert _run_and_spy(fjm_path, monkeypatch, ['--flat-memory']) == (span, True, 'flat')
-    assert _run_and_spy(fjm_path, monkeypatch, ['--no-flat-memory']) == (None, False, 'hybrid')
+    assert _run_and_spy(fjm_path, monkeypatch, ['--no-flat-memory']) == (DEFAULT_FLAT_MAX_WORDS, False, 'hybrid')
     patch_run_header(fjm_path, run_flags=RUN_FLAG_FLAT_MEMORY)
     assert _run_and_spy(fjm_path, monkeypatch, []) == (span, True, 'flat')
     assert _run_and_spy(fjm_path, monkeypatch, ['--flat-memory']) == (span, True, 'flat')
-    assert _run_and_spy(fjm_path, monkeypatch, ['--no-flat-memory']) == (None, False, 'hybrid')
+    assert _run_and_spy(fjm_path, monkeypatch, ['--no-flat-memory']) == (DEFAULT_FLAT_MAX_WORDS, False, 'hybrid')
     # the explicit window options still win over the compiled flag
     assert _run_and_spy(fjm_path, monkeypatch, ['--flat-max-words', '4']) == (4, False, 'hybrid')
 
@@ -262,12 +263,14 @@ def test_an_unforced_flat_window_still_falls_back_to_paged(
 # --- the lean native load ---
 
 
-def _lean_load(fjm_path: Path, flat_max_words: Optional[int] = None) -> Any:
+def _lean_load(fjm_path: Path, flat_max_words: int = DEFAULT_FLAT_MAX_WORDS) -> Any:
     with ProgressBar('', show_progress=False) as progress:
         return fjm_run._load_native(fjm_path, read_fjm_header(fjm_path), flat_max_words, False, progress)
 
 
-def _assert_loaded_like_the_reader(fjm_path: Path, flat_max_words: Optional[int] = None, core: Any = None) -> None:
+def _assert_loaded_like_the_reader(
+    fjm_path: Path, flat_max_words: int = DEFAULT_FLAT_MAX_WORDS, core: Any = None
+) -> None:
     reader = Reader(fjm_path)
     memory: Any = _lean_load(fjm_path, flat_max_words) if core is None else core
     mismatches = [address for address, value in reader.memory.items() if memory.get_word(address) != value]
@@ -298,8 +301,8 @@ def test_the_lean_load_equals_the_reader(tmp_path: Path, version: FJMVersion, me
 
 
 @native_engine_required
-@pytest.mark.parametrize('flat_max_words', [None, 4, 0x4001])
-def test_the_lean_load_equals_the_reader_in_every_storage_mode(tmp_path: Path, flat_max_words: Optional[int]) -> None:
+@pytest.mark.parametrize('flat_max_words', [DEFAULT_FLAT_MAX_WORDS, 4, 0x4001])
+def test_the_lean_load_equals_the_reader_in_every_storage_mode(tmp_path: Path, flat_max_words: int) -> None:
     # 'flat', and two 'hybrid' windows - one cutting into the second segment: the words above the
     # window must land in the paged part
     fjm_path = assemble_to_path(_TWO_SEGMENTS, tmp_path, memory_width=32, fjm_version=FJMVersion.CompressedVersion)
@@ -474,9 +477,9 @@ def test_the_environment_window_wins_over_the_automatic_one_and_the_run_flag(
 ) -> None:
     fjm_path = assemble_to_path(high_segment_program(1 << 10), tmp_path, memory_width=32)
     monkeypatch.setenv('FLIPJUMP_FLAT_MAX_WORDS', '4')
-    assert _run_and_spy(fjm_path, monkeypatch, []) == (None, False, 'hybrid')
+    assert _run_and_spy(fjm_path, monkeypatch, []) == (4, False, 'hybrid')
     patch_run_header(fjm_path, run_flags=RUN_FLAG_FLAT_MEMORY)
-    assert _run_and_spy(fjm_path, monkeypatch, []) == (None, False, 'hybrid')
+    assert _run_and_spy(fjm_path, monkeypatch, []) == (4, False, 'hybrid')
     # ...but an explicit --flat-memory still wins over the environment
     assert _run_and_spy(fjm_path, monkeypatch, ['--flat-memory'])[1:] == (True, 'flat')
 
