@@ -30,9 +30,9 @@ from tests.unit.unit_utils import (
 pytestmark = pytest.mark.usefixtures('clean_flat_mode_env')
 
 
-def test_every_compiled_io_mode_names_a_real_io_device() -> None:
-    # the header's io modes and the --io devices are two tables; a mode with no device would break `fj --run`
-    assert set(IO_MODE_NAMES.values()) <= set(IO_MODES)
+def test_the_compiled_io_modes_are_the_io_devices() -> None:
+    # a mode with no device would break `fj --run`; a device with no mode could not be compiled into a .fjm
+    assert set(IO_MODE_NAMES.values()) == set(IO_MODES)
 
 
 def test_the_package_exports_the_run_header_api() -> None:
