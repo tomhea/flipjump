@@ -527,16 +527,31 @@ def test_cli_pool_tables_refuses_a_program_that_leaves_its_tables_no_room(tmp_pa
 
 
 def test_pin_all_but_cells_are_labels_and_labels_with_ops() -> None:
-    cells = flipjump_cli.parse_unpinned_cells('a, b:4,f1:l3:go---d,f1:l3:go---d:2', _no_error)
+    cells = flipjump_cli.parse_unpinned_cells(['a, b:4,f1:l3:go---d,f1:l3:go---d:2'], _no_error)
     assert cells == ['a', ('b', 4), 'f1:l3:go---d', ('f1:l3:go---d', 2)]  # a macro's own label holds colons too
-    assert flipjump_cli.parse_unpinned_cells('', _no_error) == []  # no cell: pin every word
+    assert flipjump_cli.parse_unpinned_cells([''], _no_error) == []  # no cell: pin every word
+
+
+def test_pin_all_but_given_twice_lists_the_cells_of_both() -> None:
+    assert flipjump_cli.parse_unpinned_cells(['a', 'b:4', ''], _no_error) == ['a', ('b', 4)]
 
 
 @pytest.mark.parametrize('text', ['d0:x', 'x:\u00b2', 'x:0', ':2', 'a,,b', ',', 'a:'])
 def test_pin_all_but_refuses_a_cell_it_cannot_read(text: str) -> None:
     errors: List[str] = []
-    flipjump_cli.parse_unpinned_cells(text, errors.append)
+    flipjump_cli.parse_unpinned_cells([text], errors.append)
     assert errors and 'expects LABEL or LABEL:OPS' in errors[0]
+
+
+def test_pool_options_given_twice_take_the_options_of_both() -> None:
+    options = flipjump_cli.parse_pool_options(['max-slot-ops=8', 'spread-factor=2'], _no_error)
+    assert options == {'max_slot_ops': 8, 'spread_factor': 2}
+
+
+def test_pool_options_refuse_an_option_given_twice() -> None:
+    errors: List[str] = []
+    flipjump_cli.parse_pool_options(['max-slot-ops=8', 'max-slot-ops=16'], errors.append)
+    assert errors == ['--pool-options gives max-slot-ops twice.']
 
 
 def _pool_summary(tmp_path: Path, capsys: pytest.CaptureFixture[str], source: str, *options: str) -> List[str]:
@@ -566,9 +581,8 @@ def test_cli_pool_summary_lists_what_stayed_as_it_was_and_why(
     assert summary[0].startswith('  table pool:      no table moved; 0 words pinned')
     assert summary[1:] == ['    tables kept in place: 1 - it is wider than any slot']
     summary = _pool_summary(tmp_path, capsys, source)
-    assert summary[0].startswith('  table pool:      1 tables moved, from 0x') and summary[0].endswith(
-        '; 0 words pinned'
-    )
+    moved = r'  table pool:      1 tables moved, to \[0x[0-9a-f]+, 0x[0-9a-f]+\); 0 words pinned'
+    assert re.fullmatch(moved, summary[0])
     assert summary[1:] == ['    words not pinned: 1 - an op jumps through it without arming it']
 
 

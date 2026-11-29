@@ -338,13 +338,19 @@ class BlockPool:
             raise FlipJumpPreprocessorException(f'pool_base is an address or {AFTER_PROGRAM!r}, not {pool_base!r}')
         if max_slot_ops < 1:
             raise FlipJumpPreprocessorException(f'max_slot_ops is the widest table a slot holds, not {max_slot_ops}')
+        if spread_factor < 1:
+            raise FlipJumpPreprocessorException(f'spread_factor multiplies a group\'s slots, so not {spread_factor}')
+        if isinstance(pool_base, int) and not 0 <= pool_base < 1 << memory_width:
+            raise FlipJumpPreprocessorException(f'pool_base must be an address of the memory, not {pool_base}')
+        if pool_end is not None and pool_end <= (0 if isinstance(pool_base, str) else pool_base):
+            raise FlipJumpPreprocessorException(f'pool_end must be above pool_base, not {pool_end}')
         # the options
         self.memory_width = memory_width
         self.after_program = pool_base == AFTER_PROGRAM  # the base is chosen once the program's end is known
         self.pool_base = 1 << memory_width if isinstance(pool_base, str) else pool_base
         self.pool_end = pool_end
         self.max_slot_ops = max_slot_ops
-        self.spread_factor = max(1, spread_factor)
+        self.spread_factor = spread_factor
         self.spread_min_tables = spread_min_tables
         self.pin_incomplete_groups = pin_incomplete_groups
         self.heat = heat
@@ -687,10 +693,27 @@ class BlockPool:
         group is hot (an inline table at `A` is then armed with `A ^ base`: slower, still right)."""
         pinned: Dict[Expr, int] = {}
         for group, block in self.blocks.items():
-            if block.base is not None and block.taken:
-                if self.pin_incomplete_groups or block.hot is not None or not block.broken:
-                    pinned[self.census[group].word] = block.base
+            if block.base is not None and block.taken and self._may_pin(block):
+                pinned[self.census[group].word] = block.base
         return pinned
+
+    def _may_pin(self, block: Block) -> bool:
+        """May the word of `block`'s group be pinned? Not if a table of it got no slot, unless the options say so."""
+        return self.pin_incomplete_groups or block.hot is not None or not block.broken
+
+    def unpinned_groups(self) -> Dict[str, int]:
+        """Count the groups whose word pinned_words leaves out, by why: the group got no block (its tables went to the
+        overflow region), or a table of it stayed in place for being too wide."""
+        unpinned: Dict[str, int] = {}
+        for block in self.blocks.values():
+            why = None
+            if block.base is None:
+                why = 'its group got no block'
+            elif block.taken and not self._may_pin(block):
+                why = 'a table of its group is wider than any slot'
+            if why is not None:
+                unpinned[why] = unpinned.get(why, 0) + 1
+        return unpinned
 
     def unpinned_cells(self, labels: LabelsDict) -> Tuple[List[Tuple[int, int]], List[str]]:
         """Return pin_all_but's cells as address ranges [(start, end)] - sorted, and joined where they overlap (the

@@ -107,7 +107,7 @@ GOLDEN: Dict[str, Dict[str, Any]] = {
             'groups': 41,
             'pinned_words': 13,
             'broken_groups': 30,
-            'unpins': {},
+            'unpins': {'a table of its group is wider than any slot': 12},
             'heat': {
                 'hot_groups': 3,
                 'hot_groups_missing': 0,
@@ -318,7 +318,7 @@ EXTRA: Dict[str, Tuple[Callable[[Heat], BlockPool], Dict[str, Any]]] = {
                 'groups': 7,
                 'pinned_words': 7,
                 'broken_groups': 0,
-                'unpins': {},
+                'unpins': {'its group got no block': 34},
                 'heat': {
                     'hot_groups': 3,
                     'hot_groups_missing': 0,

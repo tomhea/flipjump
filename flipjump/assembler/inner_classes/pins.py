@@ -28,6 +28,7 @@ def pins_that_hold(ops: OpStream, labels: Dict[str, int], pool: BlockPool, warni
     if missing:
         pin_all_but_warning(missing, warning_as_errors)
     pinned, conflicts = resolve_pinned(pool.pinned_words(), labels, pool.memory_width, unpinned_cells)
+    pool.unpins.update(pool.unpinned_groups())
     if conflicts:
         pool.unpins['two groups pin it at different bases'] = conflicts
     if pinned:
@@ -98,9 +99,10 @@ def unpin(stream: OpStream, labels: Dict[str, int], pinned: Dict[int, int], pool
       window: such a flip changes a value or moves within the armed table;
     - no wflip flips across it and the next word;
     - the only ops that jump through it are its arms (`wflip word, table, word's op`): any other jump may find it
-      unarmed, holding its base too. That is a `;x` op, and a wflip that flips the address of the word's op into
-      another jump word (a label of a value computed from labels counts too). With pin_all_but, an `a;b` op may jump through it as well: pin_all_but names
-      the cells that are jumped through at rest, so such a jump comes after an arm (as `stl.fret` after `stl.fcall`).
+      unarmed, holding its base too. Such a jump is a `;x` op, or one through a jump word that a wflip flipped the
+      address of the word's op into (or a value computed from it). With pin_all_but, those may jump through it as
+      well: pin_all_but names the cells that are jumped through at rest, so such a jump comes after an arm (as
+      `stl.fret` after `stl.fcall`).
 
     By design, these are not checked (the README lists them too). A program that depends on one of them may run
     differently with the pool:
