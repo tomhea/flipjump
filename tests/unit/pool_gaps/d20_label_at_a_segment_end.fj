@@ -1,0 +1,30 @@
+// D20: L is declared at the end of the first segment (4*dw). A later segment continues at that address with a moved
+// table. Without the pool, `;L` lands on the table's first op and prints A.; had the table moved, L would land on the
+// op after it. `;L` is folded to a number before that segment starts, so the table stays inline.
+startup
+    ;main
+    ;0
+L:
+segment 0x2000
+main:
+    ;L
+segment 4*dw
+    pad 4
+    my.__relocatable__.table T, a, b, c, d
+  end:
+    wflip x+w, T, fin
+  a:
+    outc 65
+    ;fin
+  b:
+    outc 66
+    ;fin
+  c:
+    outc 67
+    ;fin
+  d:
+    outc 68
+  fin:
+    outc 46
+    halt
+x:  ;2*dw

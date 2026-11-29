@@ -99,7 +99,9 @@ class OffsetGuard:
       `a ^ b`). The stl stores pointers and retargets jumps this way, and those stay right: every use of the address
       is of the pooled one.
     - a number used as an address (`;0x280` names no label);
-    - what the padding ops of a `pad` hold.
+    - what the padding ops of a `pad` hold;
+    - an index past a table's last op: without the pool it lands on the code after the table, with it in an empty
+      place of the table's slot.
 
     The preprocessor checks the operands whose labels it knows; labels-resolve checks the rest. An operand that lands
     on code not emitted yet is pending. Until that code is emitted, a table about to move out of a place below it
@@ -169,7 +171,14 @@ class OffsetGuard:
             return 'the op before it falls through to it'
         if any(pending.target >= anchor and not self._emitted(pending.target) for pending in self._pending):
             return 'an operand reaches over its place'
+        if anchor == self._segment_start and self._an_earlier_segment_ends_at_a_label(anchor):
+            return 'a label of an earlier segment is at its place'
         return None
+
+    def _an_earlier_segment_ends_at_a_label(self, address: int) -> bool:
+        """Does an earlier segment end at `address`, with a label there? That label belongs to the earlier segment,
+        and an operand may already name it as a number. (Slow: only for a table at the start of a segment.)"""
+        return any(end == address for _, end in self._closed) and address in self.labels.values()
 
     def table_moved(self, anchor: int, table: str, shift: int, plain_start: int) -> None:
         """Record that a table moved out of `anchor`. `table` is its start label, `plain_start` its plain address;
@@ -179,11 +188,30 @@ class OffsetGuard:
 
     def tables_placed(self, extents: Iterable[Tuple[int, int]], inline_end: int) -> None:
         """Record where the moved tables went: `extents` are their (start, end), in the order they moved.
-        `inline_end` is where the pool starts, now that it is placed."""
+        `inline_end` is where the pool starts, now that it is placed. The expansion is done: every segment is known,
+        so the operands still pending are checked now."""
         self.inline_end = inline_end
         self.tables = sorted(
             MovedTable(start, end, label, plain) for (start, end), (label, plain) in zip(extents, self.moved_tables)
         )
+        self._close_the_expansion()
+
+    def _close_the_expansion(self) -> None:
+        """Close the last inline segment, and check the operands still pending, now that every segment is known."""
+        if self.emitting is None:
+            return
+        bisect.insort(self._closed, (self._segment_start, self.emitting()))
+        self.emitting = None
+        for pending in self._pending:
+            if self._shift_at(pending.target) != pending.shift:
+                self.refuse(pending.operand, self._why_pending_misses(pending), pending.where)
+        self._pending = []
+
+    def _why_pending_misses(self, pending: Pending) -> str:
+        target, shift = pending.target, pending.shift
+        if self._shift_at(target) is None:
+            return self._lands_past_its_segment(target, shift)
+        return f'lands at {hex(target)}, on code that moved: without the pool it lands at {hex(target + shift)}'
 
     def pad_realigned(self, address: int, ops_alignment: int, shift: int, pad_end: int) -> None:
         """Record that the `pad` at `address` pads another number of ops than without the pool: its padding ends at
@@ -263,7 +291,8 @@ class OffsetGuard:
 
     def _shift_at(self, address: int) -> Optional[int]:
         """Return the shift of the op at `address`. None if no op of the plain program is there: a place in the pool
-        outside its tables, or the padding of a `pad` that pads another number of ops."""
+        outside its tables, the padding of a `pad` that pads another number of ops, or a place past the end of a
+        segment whose plain place is in the next segment (once every segment is known)."""
         if address >= self.inline_end:
             table = self.table_at(address)
             return None if table is None else table.shift
@@ -271,7 +300,26 @@ class OffsetGuard:
         if piece == 0:
             return 0
         cut = self.cuts[piece - 1]
-        return None if address < cut.pad_end else cut.shift
+        if address < cut.pad_end or self._past_its_segment(address, cut.shift):
+            return None
+        return cut.shift
+
+    def _past_its_segment(self, address: int, shift: int) -> bool:
+        """Is `address` past the end of the segment below it, where its plain place, `address + shift`, reaches the
+        next segment? Known only once the expansion is done."""
+        if self.emitting is not None:
+            return False
+        index = bisect.bisect_right(self._closed, address, key=_start) - 1
+        if index < 0 or address < self._closed[index][1]:
+            return False
+        next_start = self._closed[index + 1][0] if index + 1 < len(self._closed) else self.inline_end
+        return address + shift >= next_start
+
+    def _lands_past_its_segment(self, target: int, shift: int) -> str:
+        return (
+            f'lands at {hex(target)}, past the end of its segment, where the program without the pool lands at '
+            f'{hex(target + shift)}'
+        )
 
     def _label_shift(self, label: str, address: int) -> int:
         """Return the shift of `label`, which is at `address`."""
@@ -332,6 +380,9 @@ class OffsetGuard:
             )
         if target >= self.inline_end:
             return self._lands_in_the_pool(target)
+        shift = self._label_shift(label, address)
+        if self._past_its_segment(target, shift):
+            return self._lands_past_its_segment(target, shift)
         piece, aim = self._piece(label, address), bisect.bisect_right(self.anchors, target)
         if aim and target < self.cuts[aim - 1].pad_end:
             return f'lands in the padding of {self.cuts[aim - 1].description}'
