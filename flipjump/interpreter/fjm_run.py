@@ -18,7 +18,7 @@ import importlib
 import re
 from os import environ
 from pathlib import Path
-from typing import Any, NamedTuple, Optional, Deque
+from typing import Any, Deque, Literal, NamedTuple, Optional
 
 from flipjump.fjm import fjm_reader
 from flipjump.fjm.fjm_consts import RUN_FLAG_FLAT_MEMORY
@@ -86,52 +86,48 @@ class TerminationStatistics:
         @param labels_handler: Used to find the label name for each address (from the last-opcodes` addresses).
         @param output_to_print: if specified and terminated not by looping - print the given output.
         """
-
-        flips_jumps_str = ''
-        if self.detailed_statistics and self.op_counter:
-            flips_percentage = self.flip_counter / self.op_counter * 100
-            jumps_percentage = self.jump_counter / self.op_counter * 100
-            flips_jumps_str = f'; {flips_percentage:.2f}% flips, {jumps_percentage:.2f}% jumps'
-
-        last_ops_str = ''
-        output_str = ''
-        if TerminationCause.Looping != self.termination_cause:
-            if self.last_ops_addresses is not None:
-                labels_handler_missing_string = (
-                    ''
-                    if labels_handler is not None and labels_handler.address_to_label
-                    else '**** You may want to use debugging flags for more debugging info ****\n\n'
-                )
-                last_ops_str = (
-                    f'\n\n{labels_handler_missing_string}'
-                    f'Last {len(self.last_ops_addresses)} ops were at these addresses '
-                    f'(The most-recent op, the one that failed, is first):\n  '
-                    + '\n  '.join(
-                        [self.beautify_address(address, labels_handler) for address in self.last_ops_addresses][::-1]
-                    )
-                )
-            else:
-                # last-ops tracking is off by default (it slows the engine); on an abnormal
-                # finish, point the user at how to get the last executed ops.
-                last_ops_str = (
-                    '\n\n**** Re-run with --debug-ops-list N (or the -d debug flags) '
-                    'to see the last executed ops ****'
-                )
-            if output_to_print is not None:
-                output_str = f"Program's output before it was terminated:  {output_to_print!r}\n\n"
-
-        termination_cause_str = str(self.termination_cause)
-        if self.memory_error_address is not None:
-            termination_cause_str += f" (address {hex(self.memory_error_address)})"
+        abnormal = TerminationCause.Looping != self.termination_cause
         print(
             f'\n'
-            f'{output_str}'
-            f'Finished by {termination_cause_str} after {self.run_time:.3f}s '
-            f'('
-            f'{self.op_counter:,} ops executed'
-            f'{flips_jumps_str}'
-            f').'
-            f'{last_ops_str}'
+            f'{self._output_str(output_to_print) if abnormal else ""}'
+            f'Finished by {self._termination_cause_str()} after {self.run_time:.3f}s '
+            f'({self.op_counter:,} ops executed{self._flips_jumps_str()}).'
+            f'{self._last_ops_str(labels_handler) if abnormal else ""}'
+        )
+
+    @staticmethod
+    def _output_str(output_to_print: Optional[bytes]) -> str:
+        if output_to_print is None:
+            return ''
+        return f"Program's output before it was terminated:  {output_to_print!r}\n\n"
+
+    def _termination_cause_str(self) -> str:
+        if self.memory_error_address is None:
+            return str(self.termination_cause)
+        return f"{self.termination_cause} (address {hex(self.memory_error_address)})"
+
+    def _flips_jumps_str(self) -> str:
+        if not self.detailed_statistics or not self.op_counter:
+            return ''
+        flips_percentage = self.flip_counter / self.op_counter * 100
+        jumps_percentage = self.jump_counter / self.op_counter * 100
+        return f'; {flips_percentage:.2f}% flips, {jumps_percentage:.2f}% jumps'
+
+    def _last_ops_str(self, labels_handler: Optional[BreakpointHandler]) -> str:
+        if self.last_ops_addresses is None:
+            # last-ops tracking is off by default (it slows the engine); on an abnormal
+            # finish, point the user at how to get the last executed ops.
+            return '\n\n**** Re-run with --debug-ops-list N (or the -d debug flags) to see the last executed ops ****'
+        labels_handler_missing_string = (
+            ''
+            if labels_handler is not None and labels_handler.address_to_label
+            else '**** You may want to use debugging flags for more debugging info ****\n\n'
+        )
+        addresses = [self.beautify_address(address, labels_handler) for address in self.last_ops_addresses][::-1]
+        return (
+            f'\n\n{labels_handler_missing_string}'
+            f'Last {len(self.last_ops_addresses)} ops were at these addresses '
+            f'(The most-recent op, the one that failed, is first):\n  ' + '\n  '.join(addresses)
         )
 
 
@@ -284,36 +280,63 @@ def run(
     FlipJumpFlatMemoryException instead of falling back to the slower paged memory (native engine only)
     @return: the run's termination-statistics
     """
-    if io_device is None:
-        io_device = BrokenIO()
-
-    # Auto-enable when the featured loop runs (tracing / breakpoints / profiling)
-    use_featured_loop = profile or show_trace or breakpoint_handler is not None
-    if last_ops_debugging_list_length is None and use_featured_loop:
-        last_ops_debugging_list_length = LAST_OPS_DEBUGGING_LIST_DEFAULT_LENGTH
-
+    io_device = BrokenIO() if io_device is None else io_device
+    featured = profile or show_trace or breakpoint_handler is not None  # the featured loop (see the module docstring)
     header = fjm_reader.read_fjm_header(fjm_path)
     header.assert_runnable()  # a program must hold its first op at address 0 (both engines)
-    statistics = RunStatistics(header.memory_width, last_ops_debugging_list_length)
+    statistics = RunStatistics(header.memory_width, _last_ops_length(last_ops_debugging_list_length, featured))
     # the native engine loads the .fjm's words straight from its (decompressed) bytes: no python object per word
-    native = not use_featured_loop and is_native_engine_active() and header.memory_width <= NATIVE_MAX_MEMORY_WIDTH
+    native = not featured and is_native_engine_active() and header.memory_width <= NATIVE_MAX_MEMORY_WIDTH
     try:
-        with ProgressBar('  loading memory:  ', show_progress=show_progress) as progress:
-            if native:
-                window = flat_max_words or default_flat_max_words()
-                mem = _load_native(fjm_path, header, window, flat_required, progress)
-            else:
-                mem = fjm_reader.Reader(fjm_path)
+        mem = _load_memory(fjm_path, header, native, flat_max_words, flat_required, show_progress)
     except KeyboardInterrupt:
         return TerminationStatistics(statistics, TerminationCause.KeyboardInterrupt)
+    loop: RunLoop = 'native' if native else 'featured' if featured else 'fast'
+    return _run_loop(loop, mem, header.memory_width, io_device, statistics, breakpoint_handler, show_trace)
 
-    try:
+
+def _last_ops_length(requested: Optional[int], featured: bool) -> Optional[int]:
+    """the length of the last-ops list: the featured loop (tracing, breakpoints, profiling) keeps one by default"""
+    if requested is None and featured:
+        return LAST_OPS_DEBUGGING_LIST_DEFAULT_LENGTH
+    return requested
+
+
+def _load_memory(
+    fjm_path: Path,
+    header: FjmHeader,
+    native: bool,
+    flat_max_words: Optional[int],
+    flat_required: bool,
+    show_progress: bool,
+) -> Any:
+    """load the program: into the native engine's memory if `native`, else into a Reader (see run's parameters)"""
+    with ProgressBar('  loading memory:  ', show_progress=show_progress) as progress:
         if native:
-            return _end_of_run(io_device, _run_native(mem, header.memory_width, io_device, statistics))
-        if use_featured_loop:
-            io_device.attach_memory(ReaderDeviceMemory(mem))
-            return _end_of_run(io_device, _run_featured(mem, io_device, statistics, breakpoint_handler, show_trace))
+            return _load_native(fjm_path, header, flat_max_words or default_flat_max_words(), flat_required, progress)
+        return fjm_reader.Reader(fjm_path)
+
+
+RunLoop = Literal['native', 'featured', 'fast']  # the run-loops (see the module docstring)
+
+
+def _run_loop(
+    loop: RunLoop,
+    mem: Any,
+    memory_width: int,
+    io_device: IODevice,
+    statistics: RunStatistics,
+    breakpoint_handler: Optional[BreakpointHandler],
+    show_trace: bool,
+) -> TerminationStatistics:
+    """Run the loaded program on the `loop` ('native', 'featured' or 'fast'). A memory error and Ctrl+C end the run
+    with their termination cause."""
+    try:
+        if loop == 'native':
+            return _end_of_run(io_device, _run_native(mem, memory_width, io_device, statistics))
         io_device.attach_memory(ReaderDeviceMemory(mem))
+        if loop == 'featured':
+            return _end_of_run(io_device, _run_featured(mem, io_device, statistics, breakpoint_handler, show_trace))
         return _end_of_run(io_device, _run_fast(mem, io_device, statistics))
 
     except FlipJumpRuntimeMemoryException as mem_e:
