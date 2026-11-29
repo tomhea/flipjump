@@ -161,7 +161,7 @@ def test_add_segment_length_less_than_data_raises(tmp_path: Path) -> None:
 def test_add_segment_overlapping_raises(tmp_path: Path) -> None:
     writer = Writer(tmp_path / 'x.fjm', 16, FJMVersion.NormalVersion)
     add_segment_with_data(writer, 0, [0, 0, 0, 0])
-    with pytest.raises(FlipJumpWriteFjmException):
+    with pytest.raises(FlipJumpWriteFjmException, match=r'seg\[0\]=\[0x0, 0x40\) and seg\[1\]=\[0x20, 0x40\)'):
         add_segment_with_data(writer, 2, [0, 0])
 
 
@@ -250,7 +250,7 @@ def test_add_segment_overlapping_data_raises(tmp_path: Path) -> None:
     writer = Writer(tmp_path / 'x.fjm', 16, FJMVersion.RelativeJumpVersion)
     data_start = writer.add_data([1, 2, 3, 4])
     writer.add_segment(0, 4, data_start, 4)
-    with pytest.raises(FlipJumpWriteFjmException):
+    with pytest.raises(FlipJumpWriteFjmException, match=r'seg\[0\]=data\[0x0, 0x4\) and seg\[1\]=data\[0x2, 0x4\)'):
         writer.add_segment(64, 2, data_start + 2, 2)
 
 
