@@ -120,45 +120,44 @@ def show_memory_address(
      or the closest label to it.
     """
     w = mem.memory_width
-
     if address % w != 0 or address < 0 or address >= (1 << w):
-        show_message(
-            body_message=f"Failed while trying to read {user_query}:\n"
-            f" The requested memory address ({address}) must be aligned"
-            f" (must be divisible by {w}),\n"
-            f" Can't be negative, and must be smaller than {hex(1 << w)}.",
-            title_message='Bad memory address',
-        )
-        return
-
-    try:
+        title, body = 'Bad memory address', _bad_memory_address_message(user_query, address, w)
+    else:
         variable_prefix, address, label_name = handle_read_f_j(variable_prefix, address, label_name, w)
+        title, body = _memory_reading(variable_prefix, user_query, address, mem, label_name)
+    show_message(body_message=body, title_message=title)
 
+
+def _bad_memory_address_message(user_query: str, address: int, w: int) -> str:
+    return (
+        f"Failed while trying to read {user_query}:\n"
+        f" The requested memory address ({address}) must be aligned"
+        f" (must be divisible by {w}),\n"
+        f" Can't be negative, and must be smaller than {hex(1 << w)}."
+    )
+
+
+def _memory_reading(
+    variable_prefix: Optional[Tuple[str, int, int]], user_query: str, address: int, mem: fjm_reader.Reader, label: str
+) -> Tuple[str, str]:
+    """Return the (title, body) that show the word at `address`, or the variable there if `variable_prefix` (see
+    show_memory_address), or why it could not be read. `label` ends the body."""
+    try:
         if variable_prefix is None:
-            memory_word_value = mem.get_word(address)
-            show_message(
-                body_message=f'Reading {user_query}:\n'
-                f'memory[{hex(address)}] = {memory_word_value}  (or {hex(memory_word_value)}).'
-                f'{label_name}',
-                title_message='Read Memory',
-            )
-            return
-
+            word = mem.get_word(address)
+            return 'Read Memory', f'Reading {user_query}:\nmemory[{hex(address)}] = {word}  (or {hex(word)}).{label}'
         value, first_address, last_address = calculate_variable_value(variable_prefix, address, mem)
-        show_message(
-            body_message=f'Reading the variable {user_query}:\n'
-            f'memory[{hex(first_address)}, {hex(last_address)})'
-            f' = {value}  (or {hex(value)}).'
-            f'{label_name}',
-            title_message='Reading FlipJump Variable',
+        return (
+            'Reading FlipJump Variable',
+            f'Reading the variable {user_query}:\n'
+            f'memory[{hex(first_address)}, {hex(last_address)}) = {value}  (or {hex(value)}).{label}',
         )
-
     except FlipJumpException as fje:
-        show_message(
-            body_message=f"Failed while trying to read {user_query}:\n"
+        return (
+            'Read Memory Failure',
+            f"Failed while trying to read {user_query}:\n"
             f"Failed to read address {address}, with the error: {fje}.\n"
             f"Maybe this memory region isn't initialized in the currently running .fjm?",
-            title_message='Read Memory Failure',
         )
 
 
