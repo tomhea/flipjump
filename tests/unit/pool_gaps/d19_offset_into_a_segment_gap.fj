@@ -1,0 +1,10 @@
+// D19: `L + 0x3d80`, from a label after a moved table, lands at the start of the later `segment 0x4000` without the
+// pool. With the pool, L's code moved and the segment's did not, so the operand lands in the empty gap below the
+// segment: it is refused once every segment is known.
+startup
+    dead x
+L:
+    ;L + 0x3d80
+x:  ;0
+segment 0x4000
+    rows

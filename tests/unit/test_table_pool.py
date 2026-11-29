@@ -982,6 +982,14 @@ def test_a_pool_refuses_what_it_cannot_be() -> None:
         BlockPool(W, max_slot_ops=0)
     with pytest.raises(FlipJumpPreprocessorException, match="pool_base is an address or 'after_program'"):
         BlockPool(W, 'somewhere')
+    with pytest.raises(FlipJumpPreprocessorException, match='spread_factor multiplies .* not 0'):
+        BlockPool(W, spread_factor=0)
+    for base in (-64, 1 << W):
+        refusal = f'pool_base must be an address of the memory, not {base}$'
+        with pytest.raises(FlipJumpPreprocessorException, match=refusal):
+            BlockPool(W, base)
+    with pytest.raises(FlipJumpPreprocessorException, match='pool_end must be above pool_base, not 4096'):
+        BlockPool(W, 4096, pool_end=4096)
 
 
 def test_a_pool_of_another_width_is_refused(tmp_path: Path) -> None:

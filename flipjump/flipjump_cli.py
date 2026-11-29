@@ -145,13 +145,11 @@ def run(in_fjm_path: Path, debug_file: Optional[Path], args: argparse.Namespace,
         io_device.close()  # release the device this run created (e.g. the pc window), also when the run raised
 
 
-def parse_unpinned_cells(text: str, error_func: ErrorFunc) -> List[UnpinnedCell]:
-    """Parse --pin-all-but's value: `a,b:4` -> ['a', ('b', 4)] (see BlockPool's pin_all_but). An empty value is no
-    cell: every word is pinned."""
+def parse_unpinned_cells(texts: List[str], error_func: ErrorFunc) -> List[UnpinnedCell]:
+    """Parse --pin-all-but's values (it may be given several times): `a,b:4` -> ['a', ('b', 4)] (see BlockPool's
+    pin_all_but). An empty value is no cell: `""` alone pins every word."""
     cells: List[UnpinnedCell] = []
-    if not text.strip():
-        return cells
-    for item in text.split(','):
+    for item in (item for text in texts if text.strip() for item in text.split(',')):
         cell = _parse_unpinned_cell(item.strip())
         if cell is None:
             error_func(f'--pin-all-but expects LABEL or LABEL:OPS (OPS a positive number), got {item.strip()!r}')
@@ -175,18 +173,23 @@ def _parse_unpinned_cell(item: str) -> Optional[UnpinnedCell]:
 POOL_OPTIONS = ('pool-base', 'pool-end', 'max-slot-ops', 'spread-factor', 'spread-min-tables', 'pin-incomplete-groups')
 
 
-def parse_pool_options(text: str, error_func: ErrorFunc) -> Dict[str, Any]:
-    """Parse --pool-options' value: `max-slot-ops=64,spread-factor=2` -> {'max_slot_ops': 64, 'spread_factor': 2}."""
+def parse_pool_options(texts: List[str], error_func: ErrorFunc) -> Dict[str, Any]:
+    """Parse --pool-options' values (it may be given several times): `max-slot-ops=64,spread-factor=2` ->
+    {'max_slot_ops': 64, 'spread_factor': 2}. A name given twice is an error."""
     options: Dict[str, Any] = {}
-    for item in text.split(','):
+    for item in (item for text in texts for item in text.split(',')):
         name, _, number = item.strip().partition('=')
         try:
             if name not in POOL_OPTIONS:
                 raise ValueError
-            options[name.replace('-', '_')] = int(number, 0)
+            value = int(number, 0)
         except ValueError:
             names = ', '.join(POOL_OPTIONS)
             error_func(f'--pool-options expects NAME=NUMBER,... (NAME: {names}), got {item.strip()!r}')
+            continue
+        if name.replace('-', '_') in options:
+            error_func(f'--pool-options gives {name} twice.')
+        options[name.replace('-', '_')] = value
     return options
 
 
@@ -270,7 +273,8 @@ def assemble(
 def print_table_pool_summary(table_pool: BlockPool) -> None:
     """Print what the pool did: the tables it moved and the words it pinned, then what it left as it was, by why."""
     if table_pool.moved:
-        moved = f'{table_pool.moved} tables moved, from {hex(table_pool.pool_base)}'
+        first = min(site.address for site in table_pool.table_sites if site.address)
+        moved = f'{table_pool.moved} tables moved, to [{hex(first)}, {hex(table_pool.end)})'
     else:
         moved = 'no table moved'
     print(f'  table pool:      {moved}; {len(table_pool.pinned)} words pinned')
@@ -421,6 +425,7 @@ def add_table_pool_arguments(group: argparse._ArgumentGroup) -> None:
 
     group.add_argument(
         '--pool-options',
+        action='append',
         metavar='NAME=NUMBER,...',
         help="with --pool-tables: the pool's layout. pool-base, pool-end: the bit addresses it lies between (default: "
         "from the first power of two above the program to the top of memory). max-slot-ops: the widest table it "
@@ -432,6 +437,7 @@ def add_table_pool_arguments(group: argparse._ArgumentGroup) -> None:
 
     group.add_argument(
         '--pin-all-but',
+        action='append',
         metavar='LABEL[:OPS],...',
         help="with --pool-tables: pin every dispatch word (fewer ops) except the words of these cells. Without it, a "
         "program that uses pointers pins nothing. A cell is LABEL (from LABEL up to the next label) or LABEL:OPS "

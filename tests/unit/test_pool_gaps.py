@@ -142,6 +142,8 @@ FALLBACKS: Dict[Tuple[str, str], Tuple[Dict[str, int], Dict[str, int]]] = {
     ('c01_raw_read_bit_ptr', 'cli'): POINTERS,
     ('c16_runtime_write_upper_half', 'cli'): POINTERS,
     ('c03_pinned_in_reserve', 'cli'): ({}, {'no op of its own': 1}),
+    # one of its numbers (10048) is the address of x's op: flipped into a jump word, it may jump to x unarmed
+    ('c10_wflip_area_crosses_pool', 'cli'): ({}, {JUMPED: 1}),
     ('c08_retarget_xor', 'cli'): ({}, {'armed with a value computed from labels': 1}),
     ('c08b_retarget_xor_labelled', 'cli'): ({}, {'armed with a value computed from labels': 1}),
     ('c20_dollar_across_table', 'cli'): ({REACHES: 1}, {}),
@@ -409,8 +411,11 @@ def test_a_table_an_earlier_offset_reaches_over_stays_inline(tmp_path: Path, mon
     pool = BlockPool(W, 1 << (W - 1))
     assert build_and_run(PENDING, tmp_path, pool, name='pooled')[0] == b'B'
     assert kept_by_the_guard(pool) == {REACHES: 1} and pool.moved == 0
-    # the control: moved, the program miscompiles
+    # the control: moved, the program is refused once the expansion is done; and with no refusal, it miscompiles
     every_table_moves(monkeypatch)
+    with pytest.raises(FlipJumpException, match=r'`here \+ 192` .* lands at 0x140, on code that moved'):
+        build_and_run(PENDING, tmp_path, BlockPool(W, 1 << (W - 1)), name='moved')
+    no_refusals(monkeypatch)
     assert build_and_run(PENDING, tmp_path, BlockPool(W, 1 << (W - 1)), name='moved')[0] != b'B'
 
 
@@ -606,6 +611,9 @@ D_SCAFFOLD_USERS = {
     'd03_segment_far_between',
     'd05_value_moves_with_label',
     'd06_distance_in_one_piece',
+    'd19_offset_into_a_segment_gap',
+    'd20_label_at_a_segment_end',
+    'd21_code_ends_at_a_power_of_two',
 }
 D_CASES: Dict[str, Tuple[int, bool, Optional[str]]] = {
     # operands across segments that are not emitted in rising address order
@@ -651,11 +659,22 @@ D_CASES: Dict[str, Tuple[int, bool, Optional[str]]] = {
     'd15_jump_through_unarmed_word': (32, True, SAME),
     'd16_number_arm_of_unpadded_table': (32, True, SAME),
     'd17_label_value_then_dispatch': (32, True, SAME),
+    'd18_indirect_jump_to_unarmed_word': (32, True, SAME),
+    # labels and offsets at the edges of segments
+    'd19_offset_into_a_segment_gap': (
+        32,
+        False,
+        r'the operand `L \+ 15744` of the op at 0x[0-9a-f]+ \(in the top level\) lands at 0x[0-9a-f]+, past the end '
+        r'of its segment, where the program without the pool lands at 0x4000',
+    ),
+    'd20_label_at_a_segment_end': (32, False, SAME),  # kept inline
+    'd21_code_ends_at_a_power_of_two': (32, False, SAME),
 }
 D_UNPINS = {
     'd15_jump_through_unarmed_word': {JUMPED: 1},
     'd16_number_arm_of_unpadded_table': {JUMPED: 1},
     'd17_label_value_then_dispatch': {NO_TABLE: 1},
+    'd18_indirect_jump_to_unarmed_word': {JUMPED: 1},
 }
 # each program's control: the check that keeps it the same program, switched off
 D_CONTROLS: Dict[str, Callable[[pytest.MonkeyPatch], None]] = {
@@ -670,6 +689,9 @@ D_CONTROLS: Dict[str, Callable[[pytest.MonkeyPatch], None]] = {
     'd15_jump_through_unarmed_word': _keep_every_pin,
     'd16_number_arm_of_unpadded_table': _keep_every_pin,
     'd17_label_value_then_dispatch': _keep_every_pin,
+    'd18_indirect_jump_to_unarmed_word': _keep_every_pin,
+    'd19_offset_into_a_segment_gap': no_refusals,
+    'd20_label_at_a_segment_end': _moved_unrefused,
 }
 # d15's and d16's miscompiles never halt: they run into the 30 s timeout (with --slow)
 D_CONTROL_PARAMS = [
