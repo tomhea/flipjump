@@ -79,17 +79,24 @@ class Reader:
     memory: Dict[int, int]
     zeros_boundaries: List[Tuple[int, int]]
 
-    def __init__(self, input_file: Path, *, garbage_handling: GarbageHandling = GarbageHandling.Stop):
+    def __init__(
+        self,
+        input_file: Path,
+        *,
+        garbage_handling: GarbageHandling = GarbageHandling.Stop,
+        header: Optional['FjmHeader'] = None,
+    ):
         """
         The .fjm-file reader
         @param input_file: the path to the .fjm file
         @param garbage_handling: how to handle access to memory not in any segment
+        @param header: the file's header, if the caller has read it (read_fjm_header): then it is not read again
         """
         self.garbage_handling = garbage_handling
 
         try:
             with open(input_file, 'rb') as fjm_file:
-                header = _read_header(fjm_file, input_file)
+                header = _header_and_skip_to_data(fjm_file, input_file, header)
                 self.magic, self.reserved = FJ_MAGIC, 0  # (_read_header checked both)
                 self.memory_width, self.version = header.memory_width, header.version
                 self.run_flags, self.io_mode = header.run_flags, header.io_mode
@@ -271,6 +278,7 @@ class FjmHeader:
     run_flags: int
     io_mode: int
     segments: List[Tuple[int, int, int, int]]
+    data_offset: int  # where the data starts in the file, in bytes
 
     @property
     def span_words(self) -> int:
@@ -349,7 +357,16 @@ def _read_header(fjm_file: BinaryIO, input_file: Path) -> FjmHeader:
         segments = _read_segments(fjm_file, memory_width, version, segment_num)
     except struct.error as se:
         raise FlipJumpReadFjmException(f"Bad file {input_file}, can't unpack. Maybe it's not a .fjm file?") from se
-    return FjmHeader(memory_width, version, run_flags, io_mode, segments)
+    return FjmHeader(memory_width, version, run_flags, io_mode, segments, fjm_file.tell())
+
+
+def _header_and_skip_to_data(fjm_file: BinaryIO, input_file: Path, header: Optional[FjmHeader]) -> FjmHeader:
+    """Return the .fjm's header, and leave the file at the start of the data: read the header, or skip `header`, the
+    one the caller has read."""
+    if header is None:
+        return _read_header(fjm_file, input_file)
+    fjm_file.seek(header.data_offset)
+    return header
 
 
 def read_fjm_header(input_file: Path) -> FjmHeader:
@@ -370,7 +387,7 @@ _DECOMPRESS_CHUNK = 1 << 20
 
 
 def read_fjm_raw(
-    input_file: Path, on_progress: Optional[Callable[[float], None]] = None
+    input_file: Path, on_progress: Optional[Callable[[float], None]] = None, *, header: Optional[FjmHeader] = None
 ) -> Tuple[FjmHeader, Union[bytes, bytearray]]:
     """
     Read the .fjm's header and its data as raw bytes: the decompressed data, as little-endian w-bit words, indexed by
@@ -378,10 +395,11 @@ def read_fjm_raw(
     per word, so this is the fast way to load.
     @param input_file: the path to the .fjm file
     @param on_progress: if given, called with the decompression's progress, a fraction in [0, 1]
+    @param header: the file's header, if the caller has read it (read_fjm_header): then it is not read again
     @return: the header, and the data (a bytearray when it was decompressed)
     """
     with open(input_file, 'rb') as fjm_file:
-        header = _read_header(fjm_file, input_file)
+        header = _header_and_skip_to_data(fjm_file, input_file, header)
         stored_data = fjm_file.read()
     file_data: Union[bytes, bytearray] = stored_data
     if header.version.compressed:

@@ -32,7 +32,7 @@ The Interpreter ([fjm_run.py](interpreter/fjm_run.py)) dispatches each run to on
   5. a program of at most 2^24 words: the whole program.
   6. otherwise: 2^23 words.
 
-  The array costs 4 bytes a word (8 at w=64) and the time to fill it at startup; it never changes the speed of an op. If rule 2 or 4 picked N and the array can't be allocated, the run stops and says so; otherwise it runs paged. `FLIPJUMP_NO_FLAT=1` forces paged memory. The mode that ran is `TerminationStatistics.storage_mode`. `fj` and `flipjump.run` / `debug` follow these rules (`fjm_run.flat_window`); `fjm_run.run` takes the window it is given (else the environment variable's, else 2^23 words).
+  The array costs 4 bytes a word (8 at w=64) and the time to fill it at startup; it never changes the speed of an op. If rule 2 or 4 picked N (or `fjm_run.run` got `flat_required=True`) and the array can't be allocated, the run stops and says so; otherwise it runs paged. `FLIPJUMP_NO_FLAT=1` forces paged memory. The mode that ran is `TerminationStatistics.storage_mode`. `fj`, `flipjump.run` / `debug` and `fjm_run.run` follow these rules (`fjm_run.flat_window`), with the same options: `flat_max_words` and `flat_memory`.
 
   The program loads straight from the `.fjm`'s bytes into the flat array (`Memory.set_words_bytes`, after the storage mode is decided): no Python object per word. `Memory.freeze()` / `reset()` snapshot a loaded flat program and restore it with one memcpy, to re-run it on many inputs.
 - **The pure-python fast loop** - the fallback when the native engine isn't built (~4M fj-ops/s). Stores the memory in a dictionary {address: value}, with the memory accesses and IO/termination checks inlined into the loop.
@@ -59,7 +59,7 @@ For example:
 
 - The [flipjump_cli.py](flipjump_cli.py) file is the main FlipJump cli-script. run with --help to see its capabilities. The `fj` utility runs the main() of this file.
 - The [flipjump_quickstart.py](flipjump_quickstart.py) file contains the fundamental assemble/run functions that are exposed to the users. They are wrappers to the inner api. These are the functions that will be exported when you `import flipjump`.
-- The [native.py](native.py) file gives python code the native engine's memory (`flipjump.native.Memory`), to load words and run them itself. Its docstring has an example.
+- The [native.py](native.py) file gives python code the native engine's memory (`flipjump.native.Memory`), to load words and run them itself; a run returns a `RunResult` with named fields. Its docstring has an example.
 
 ### FJM versions
 

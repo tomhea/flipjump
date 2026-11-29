@@ -9,7 +9,7 @@ ask for it (wide_bits>0, two tables coexisting).
 
 the knob-efficacy test is the control of the output tests: if -D reached nothing, every width would be the same
 binary, and "it still works at 16" would be vacuous (a constant is substituted where it is USED, at parse time, so
-a defines file read after the stl reaches nothing).
+a define read after the stl reaches nothing).
 """
 
 import subprocess  # nosec B404 - the test drives the fj CLI
@@ -20,6 +20,7 @@ from typing import Dict, Union
 import pytest
 
 from flipjump import assemble, run_test_output
+from flipjump.utils.exceptions import FlipJumpParsingException
 
 REPO = Path(__file__).resolve().parents[2]
 POINTER_PROGRAMS = [
@@ -109,7 +110,7 @@ def test_ptr_cell_bits_actually_reaches_the_decoder_table(tmp_path: Path) -> Non
     assert binaries[(8, 16)] != binaries[(16, 0)], 'the wide table aliased PTR_CELL_BITS instead of joining it'
 
 
-def test_ptr_cell_bits_is_overridable_because_the_defines_file_precedes_the_stl() -> None:
+def test_ptr_cell_bits_is_overridable_because_the_defines_precede_the_stl() -> None:
     # PTR_CELL_BITS is declared in runlib.fj and used in basic_pointers.fj, both stl files: an override read after
     # the stl would arrive too late
     from flipjump.utils.functions import get_stl_paths
@@ -192,6 +193,7 @@ def test_the_api_defines_actually_reach_the_parse(tmp_path: Path) -> None:
 def test_the_api_refuses_a_malformed_define(tmp_path: Path, defines: Dict[str, Union[int, str]]) -> None:
     prog = tmp_path / 'prog.fj'
     prog.write_text('GREET = 0x5\nstl.startup\nstl.loop\n')
-    with pytest.raises(ValueError, match='define'):
+    with pytest.raises(FlipJumpParsingException, match='Errors found in the -D defines') as refusal:
         assemble([prog], tmp_path / 'o.fjm', memory_width=32, show_progress=False, defines=defines)
+    assert f'Error in the define of "{next(iter(defines))}"' in str(refusal.value)
     assemble([prog], tmp_path / 'o.fjm', memory_width=32, show_progress=False, defines={'GREET': 1})  # the control

@@ -12,6 +12,8 @@ from typing import List, Tuple
 import pytest
 
 from flipjump import assemble
+from flipjump.assembler.fj_parser import parse_macro_tree
+from flipjump.assembler.inner_classes.ops import INITIAL_MACRO_NAME
 from flipjump.fjm.fjm_reader import Reader
 from flipjump.utils.exceptions import (
     FlipJumpException,
@@ -227,21 +229,49 @@ def test_a_pad_of_too_many_ops_is_refused_by_name(tmp_path: Path, memory_width: 
         assemble([fj_path], tmp_path / 'pad.fjm', memory_width=memory_width, show_progress=False, use_stl=False)
 
 
-# a program whose constant N a define may override
-DEFINABLE_PROGRAM = MINIMAL_STARTUP + '\nN = 3\nstartup\nloop:\n    ;loop + N - N\n'
+# a program whose constants N and a.b.N a define may override
+DEFINABLE_PROGRAM = MINIMAL_STARTUP + '''
+N = 3
+ns a {
+  ns b {
+    N = 4
+  }
+}
+startup
+loop:
+    ;loop + N - N
+'''
 
 
 @pytest.mark.parametrize(
     'defines, error',
     [
-        ({'N': 'undefined_name'}, 'Error in the define of "N" (-D N=...):\n  can\'t evaluate its value'),
-        ({'N': '1 +'}, 'Syntax Error in the -D defines, at "N = 1 +"'),
-        ({'N': '5 $ 6'}, 'the -D defines, at "N = 5 $ 6"'),
+        (
+            {'N': 'undefined_name'},
+            'Syntax Error in the define of "N" (-D N=undefined_name):\n  Can\'t evaluate expression:  undefined_name.',
+        ),
+        ({'N': '1 +'}, 'Syntax Error in the define of "N" (-D N=1 +)'),
+        ({'a.b.N': '1 +'}, 'Syntax Error in the define of "a.b.N" (-D a.b.N=1 +)'),
+        ({'N': '5 $ 6'}, 'Syntax Error in the define of "N" (-D N=5 $ 6)'),
+        ({'N': '5 ` 6'}, 'Lexing Error in the define of "N" (-D N=5 ` 6): `'),
+        ({'N': '..x'}, 'Syntax Error in the define of "N" (-D N=..x)'),
+        ({'N': '5 ; 6'}, 'Syntax Error in the define of "N" (-D N=5 ; 6)'),
         ({'M': 7}, 'Error in the define of "M" (-D M=...):\n  override of non-defined constant "M"'),
+        ({'2M': 7}, 'Error in the define of "2M" (-D 2M=...):\n  a define needs a (possibly dotted) name'),
     ],
-    ids=['a value with no value', 'a syntax error', 'a bad token', 'an unused define'],
+    ids=[
+        'a value with no value',
+        'a syntax error',
+        'a namespaced syntax error',
+        'a bad token',
+        'a lexing error',
+        'too many leading dots',
+        'an op for a value',
+        'an unused define',
+        'a bad name',
+    ],
 )
-def test_an_error_in_a_define_names_the_define_and_never_the_defines_file(
+def test_an_error_in_a_define_names_the_define_and_never_a_file(
     tmp_path: Path, defines: dict, error: str  # type: ignore[type-arg]
 ) -> None:
     fj_path = tmp_path / 'p.fj'
@@ -250,7 +280,27 @@ def test_an_error_in_a_define_names_the_define_and_never_the_defines_file(
         assemble([fj_path], tmp_path / 'p.fjm', memory_width=64, show_progress=False, use_stl=False, defines=defines)
     message = str(raised.value)
     assert error in message and 'Errors found in the -D defines.' in message
-    assert '_defines.fj' not in message and str(tmp_path) not in message
+    assert 'file ' not in message and '.fj' not in message and str(tmp_path) not in message
+
+
+def test_a_define_overrides_a_namespaced_constant(tmp_path: Path) -> None:
+    fj_path = tmp_path / 'p.fj'
+    fj_path.write_text(DEFINABLE_PROGRAM.replace(';loop + N - N', ';loop + a.b.N - 4'))
+    jumps = []
+    for defines in ({}, {'a.b.N': 'w - 59'}):  # the control: no define, a.b.N = 4. w - 59 is 5
+        assemble([fj_path], tmp_path / 'p.fjm', memory_width=64, show_progress=False, use_stl=False, defines=defines)
+        jumps.append(Reader(tmp_path / 'p.fjm').get_memory()[FIRST_OP_JUMP_WORD])
+    assert jumps[1] == jumps[0] + 1
+
+
+def test_the_defines_are_parsed_in_memory(tmp_path: Path) -> None:
+    # the parser takes the defines themselves: the program starts at its own first file
+    fj_path = tmp_path / 'p.fj'
+    fj_path.write_text(DEFINABLE_PROGRAM)
+
+    macros = parse_macro_tree([('f1', fj_path)], 64, True, {'N': '5', 'a.b.N': 'N + 1'})
+
+    assert macros[INITIAL_MACRO_NAME].code_position.file == str(fj_path.absolute())
 
 
 def test_a_pooled_assembly_leaves_none_of_its_data_to_the_cyclic_collector(tmp_path: Path) -> None:

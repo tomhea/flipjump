@@ -226,7 +226,7 @@ def test_the_cli_closes_the_device_it_created(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, program: str, raises: bool
 ) -> None:
     device = ClosingScreen()
-    monkeypatch.setattr(flipjump.flipjump_cli, 'make_io_device', lambda mode: device)
+    monkeypatch.setattr(flipjump.flipjump_quickstart, 'make_io_device', lambda mode: device)
     fjm_path = assemble_to_path(program, tmp_path, use_stl=True)
     with pytest.raises(IODeviceException) if raises else contextlib.nullcontext():
         assemble_run_according_to_cmd_line_args(cmd_line_args=['--run', '-s', str(fjm_path)])

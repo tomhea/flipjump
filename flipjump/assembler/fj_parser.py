@@ -8,7 +8,7 @@ import os
 import re
 from os import path
 from pathlib import Path
-from typing import Any, Callable, Set, List, Tuple, Dict, Optional, Union
+from typing import Any, Callable, Mapping, Set, List, Tuple, Dict, Optional, Union
 
 import sly
 
@@ -20,6 +20,7 @@ from sly.yacc import YaccProduction as ParsedRule
 
 from flipjump.utils.progress import safe_print
 from flipjump.utils.exceptions import FlipJumpExprException, FlipJumpParsingException
+from flipjump.utils.functions import bad_define_message
 from flipjump.assembler.inner_classes.expr import Expr, get_minimized_expr as _get_minimized_expr
 from flipjump.assembler.inner_classes.ops import (
     get_used_labels,
@@ -41,8 +42,6 @@ from flipjump.assembler.inner_classes.ops import (
 
 curr_file: Path
 curr_file_short_name: str
-curr_file_is_the_defines: bool = False  # the -D defines are being parsed: a file the user did not write
-curr_text: str
 curr_namespace: List[str]
 all_errors: str
 error_occurred: bool
@@ -99,23 +98,23 @@ def _record_error(error_string: str) -> None:
     safe_print(error_string)
 
 
-def _place(lineno: int) -> str:
-    """Return where line `lineno` of what is being parsed is, for an error: its file and line - or, in the -D
-    defines, the text of the define itself."""
-    if not curr_file_is_the_defines:
-        return str(get_position(lineno))
-    lines = curr_text.splitlines()
-    define = lines[lineno - 1].strip() if 0 < lineno <= len(lines) else ''
-    return f'the -D defines, at "{define}"'
+def _file_place(lineno: int) -> str:
+    """Return where line `lineno` of the file being parsed is, for an error: the file and the line."""
+    return str(get_position(lineno))
 
 
-def _parsed_source() -> str:
-    """Return what is being parsed, for the header of its errors."""
-    return 'the -D defines' if curr_file_is_the_defines else f'file {curr_file}'
+def _define_place(name: str, value: str) -> Callable[[int], str]:
+    """Return where an error in the -D define `name = value` is: the define itself. It is no file, and has one line."""
+    place = f'the define of "{name}" (-D {name}={value})'
+    return lambda _lineno: place
+
+
+# where line N of the text being parsed is, for an error (see lex_parse)
+curr_place: Callable[[int], str] = _file_place
 
 
 def syntax_error(lineno: int, msg: str = '') -> None:
-    _record_error(f"Syntax Error in {_place(lineno)}" + (f":\n  {msg}" if msg else ''))
+    _record_error(f"Syntax Error in {curr_place(lineno)}" + (f":\n  {msg}" if msg else ''))
 
 
 def syntax_error_at(code_position: CodePosition, msg: str = '') -> None:
@@ -123,8 +122,7 @@ def syntax_error_at(code_position: CodePosition, msg: str = '') -> None:
 
 
 def define_error(name: str, msg: str) -> None:
-    """Record an error in the -D define of `name`. It names the define, not a line: the defines reach the parser as a
-    file the user did not write."""
+    """Record an error in the -D define of `name`. It names the define: a define is no file."""
     _record_error(f'Error in the define of "{name}" (-D {name}=...):\n  {msg}')
 
 
@@ -314,7 +312,7 @@ class FJLexer(sly.Lexer):
         return t
 
     def error(self, t: Token) -> None:
-        _record_error(f"Lexing Error in {_place(self.lineno)}: {t.value[0]}")
+        _record_error(f"Lexing Error in {curr_place(self.lineno)}: {t.value[0]}")
 
         self.index += 1
 
@@ -374,7 +372,6 @@ class FJParser(sly.Parser):
         memory_width: int,
         warning_as_errors: bool,
         first_file: Tuple[str, Path],
-        defines_file: Optional[Path] = None,
     ):
         self.consts: Dict[str, Expr] = {'w': Expr(memory_width)}
         self.warning_as_errors: bool = warning_as_errors
@@ -385,17 +382,10 @@ class FJParser(sly.Parser):
         # dicts. FJParser reads only the position of `None`, so these keep only that one: nothing is lost.
         self._line_positions = _NoneOnlyPositions()
         self._index_positions = _NoneOnlyPositions()
-        # The -D defines: a .fj file of constants, parsed first. A constant it sets overrides the program's
-        # declaration of it (it does not declare one).
-        self.defines_file: Optional[Path] = defines_file.resolve() if defines_file else None
-        self.defines: Dict[str, int] = {}  # each define's value
-        self.used_defines: Set[str] = set()  # the defines that overrode a declaration
-
-    def _parsing_the_defines_file(self) -> bool:
-        try:
-            return self.defines_file is not None and curr_file.resolve() == self.defines_file
-        except OSError:
-            return False
+        # The -D defines, parsed first (see parse_defines). A define replaces the program's declaration of its
+        # constant (it does not declare one); its value is in consts.
+        self.defines: Set[str] = set()
+        self.used_defines: Set[str] = set()  # the defines that replaced a declaration
 
     def validate_free_macro_name(self, name: MacroName, lineno: int) -> None:
         if name in self.macros:
@@ -599,10 +589,10 @@ class FJParser(sly.Parser):
     def error(self, token: Optional[Token]) -> None:
         if token is None:
             _record_error(
-                f'Syntax Error in {_place(self.line_position(None))}. Maybe missing }} or {{ before this line?'
+                f'Syntax Error in {curr_place(self.line_position(None))}. Maybe missing }} or {{ before this line?'
             )
         else:
-            _record_error(f'Syntax Error in {_place(token.lineno)}, token=("{token.type}", {token.value})')
+            _record_error(f'Syntax Error in {curr_place(token.lineno)}, token=("{token.type}", {token.value})')
 
     # Parsing Rules:
 
@@ -795,22 +785,9 @@ class FJParser(sly.Parser):
     def statement(self, p: ParsedRule) -> None:
         name = self.ns_full_name(p.ID)
 
-        if curr_file_is_the_defines:
-            # a -D line. It does not DECLARE the constant, it overrides whatever declares it.
-            evaluated = p.expr.eval_new(self.consts)
-            try:
-                self.defines[name] = int(evaluated)
-            except FlipJumpExprException:
-                define_error(name, f'can\'t evaluate its value:  {str(evaluated)}.')
-                return
-            # No "already declared?" check: an override is satisfied only by the declaration it replaces.
-            # The value is visible from here on, so a later define can use an earlier one.
-            self.consts[name] = Expr(self.defines[name])
-            return
-
         if name in self.defines:
             # -D wins. Behave exactly as if this line had never been written. The value is
-            # already in self.consts - the defines file put it there when it was read.
+            # already in self.consts - parse_defines put it there.
             self.used_defines.add(name)
             return
 
@@ -977,7 +954,7 @@ def exit_if_errors(source: Optional[str] = None) -> None:
     parsed)."""
     if error_occurred:
         raise FlipJumpParsingException(
-            f'Errors found in {source or _parsed_source()}. Assembly stopped.\n\nThe Errors:\n{all_errors}'
+            f'Errors found in {source or f"file {curr_file}"}. Assembly stopped.\n\nThe Errors:\n{all_errors}'
         )
 
 
@@ -996,17 +973,53 @@ def validate_current_file(files_seen: Set[Union[str, Path]]) -> None:
     files_seen.add(abs_path)
 
 
+def lex_parse(
+    lexer: FJLexer,
+    parser: FJParser,
+    text: str,
+    place: Callable[[int], str],
+    namespace: Optional[List[str]] = None,
+) -> None:
+    """
+    Lex and parse `text` into the parser. Its errors are recorded (exit_if_errors stops on them).
+    @param place: says where line N of the text is, for an error (_file_place, or a define's _define_place)
+    @param namespace: the namespace the text is in (by default, none)
+    """
+    global curr_place, curr_namespace
+    curr_place, curr_namespace = place, namespace or []
+    try:
+        parser.parse(lexer.tokenize(text))
+    finally:
+        curr_place = _file_place
+
+
 def lex_parse_curr_file(lexer: FJLexer, parser: FJParser) -> None:
-    global curr_text, curr_namespace, curr_file_is_the_defines
-    curr_text = curr_file.read_text(encoding='utf-8')
-    curr_namespace = []
-    curr_file_is_the_defines = parser._parsing_the_defines_file()
-
-    lex_res = lexer.tokenize(curr_text)
+    lex_parse(lexer, parser, curr_file.read_text(encoding='utf-8'), _file_place)
     exit_if_errors()
 
-    parser.parse(lex_res)
-    exit_if_errors()
+
+def parse_defines(lexer: FJLexer, parser: FJParser, defines: Mapping[str, Union[int, str]]) -> None:
+    """
+    Parse the -D defines, before every file: each one replaces the declaration of its constant in the files (the
+    stl's too). A define's value may use `w` and the defines before it. Its errors name the define.
+    @param defines: the constants' full names (a.b.NAME), and their values (a number, or an fj expression)
+    """
+    for name, value in defines.items():
+        _parse_define(lexer, parser, name, str(value))
+    exit_if_errors('the -D defines')
+
+
+def _parse_define(lexer: FJLexer, parser: FJParser, name: str, value: str) -> None:
+    """Parse the define `name = value` into the parser: evaluate its value now, and make it replace `name`."""
+    bad = bad_define_message(name, value)
+    if bad is not None:
+        define_error(name, bad)
+        return
+    *namespaces, base_name = name.split('.')
+    parser.consts.pop(name, None)  # a define replaces the constant (only `w` is declared before the defines)
+    lex_parse(lexer, parser, f'{base_name} = {value}\n', _define_place(name, value), namespaces)
+    if name in parser.consts:  # its value was evaluated
+        parser.defines.add(name)
 
 
 # ---- the stl-prefix parse cache ----
@@ -1095,33 +1108,30 @@ def _parse_files_into_parser(
     global curr_file, curr_file_short_name
     files_seen: Set[Union[str, Path]] = set()
 
-    prefix_length = _stl_prefix_length(input_files)
+    # the cached stl parse is made without defines, so a parse with defines parses the stl itself
+    prefix_length = 0 if parser.defines else _stl_prefix_length(input_files)
     cache_key = _stl_cache_key(input_files, prefix_length, memory_width, warning_as_errors) if prefix_length else None
-    try:
-        first_uncached_index = 0
-        if cache_key is not None and cache_key in _stl_prefix_cache:
-            _restore_parser_from_cache(parser, _stl_prefix_cache[cache_key])
-            # the skipped prefix files still need their name/path-uniqueness validated
-            for curr_file_short_name, curr_file in input_files[:prefix_length]:
-                validate_current_file(files_seen)
-            first_uncached_index = prefix_length
-
-        # the progress is measured in bytes of source, a file at a time (a cached prefix counts as done)
-        sizes = [os.path.getsize(path) for _, path in input_files] if on_progress is not None else []
-        total_size, parsed_size = max(1, sum(sizes)), sum(sizes[:first_uncached_index])
-        for file_index, (curr_file_short_name, curr_file) in enumerate(
-            input_files[first_uncached_index:], first_uncached_index
-        ):
+    first_uncached_index = 0
+    if cache_key is not None and cache_key in _stl_prefix_cache:
+        _restore_parser_from_cache(parser, _stl_prefix_cache[cache_key])
+        # the skipped prefix files still need their name/path-uniqueness validated
+        for curr_file_short_name, curr_file in input_files[:prefix_length]:
             validate_current_file(files_seen)
-            if on_progress is not None:
-                on_progress(parsed_size / total_size)
-                parsed_size += sizes[file_index]
-            lex_parse_curr_file(lexer, parser)
-            if cache_key is not None and file_index == prefix_length - 1:
-                _snapshot_parser_to_cache(parser, cache_key)
-        _validate_every_define_is_used(parser)
-    finally:
-        _reset_parse_sharing()
+        first_uncached_index = prefix_length
+
+    # the progress is measured in bytes of source, a file at a time (a cached prefix counts as done)
+    sizes = [os.path.getsize(path) for _, path in input_files] if on_progress is not None else []
+    total_size, parsed_size = max(1, sum(sizes)), sum(sizes[:first_uncached_index])
+    for file_index, (curr_file_short_name, curr_file) in enumerate(
+        input_files[first_uncached_index:], first_uncached_index
+    ):
+        validate_current_file(files_seen)
+        if on_progress is not None:
+            on_progress(parsed_size / total_size)
+            parsed_size += sizes[file_index]
+        lex_parse_curr_file(lexer, parser)
+        if cache_key is not None and file_index == prefix_length - 1:
+            _snapshot_parser_to_cache(parser, cache_key)
 
 
 def _validate_every_define_is_used(parser: FJParser) -> None:
@@ -1135,7 +1145,7 @@ def parse_macro_tree(
     input_files: List[Tuple[str, Path]],
     memory_width: int,
     warning_as_errors: bool,
-    defines_file: Optional[Path] = None,
+    defines: Optional[Mapping[str, Union[int, str]]] = None,
     on_progress: Optional[Callable[[float], None]] = None,
 ) -> Dict[MacroName, Macro]:
     """
@@ -1144,22 +1154,26 @@ def parse_macro_tree(
     @param input_files:[in]: a list of (short_file_name, fj_file_path). The files will to be parsed in that given order.
     @param memory_width:[in]: the memory-width
     @param warning_as_errors:[in]: treat warnings as errors (stop execution on warnings)
-    @param defines_file:[in]: the -D file, constants in it override other declarations.
+    @param defines:[in]: the -D defines, {full name: value}: each replaces its constant's declaration (see
+    parse_defines).
     @param on_progress:[in]: if given, called before each file with the fraction of the source parsed so far.
     @return: the macro-dictionary.
     """
-    global error_occurred, all_errors, curr_file_is_the_defines
+    global error_occurred, all_errors
     error_occurred = False
     all_errors = ''
-    curr_file_is_the_defines = False
 
     if not input_files:
         raise FlipJumpParsingException("The FlipJump parser got an empty files list.")
 
     lexer = FJLexer()
-    parser = FJParser(memory_width, warning_as_errors, input_files[0], defines_file)
-
-    _parse_files_into_parser(parser, lexer, input_files, memory_width, warning_as_errors, on_progress)
+    parser = FJParser(memory_width, warning_as_errors, input_files[0])
+    try:
+        parse_defines(lexer, parser, defines or {})
+        _parse_files_into_parser(parser, lexer, input_files, memory_width, warning_as_errors, on_progress)
+        _validate_every_define_is_used(parser)
+    finally:
+        _reset_parse_sharing()
 
     parser.validate_no_label_const_collisions()
     exit_if_errors()

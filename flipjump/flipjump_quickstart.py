@@ -25,9 +25,8 @@ from flipjump.utils.constants import (
     IO_BYTES_ENCODING,
     DEFAULT_MAX_MACRO_RECURSION_DEPTH,
 )
-from flipjump.utils.exceptions import FlipJumpFlatMemoryException
 from flipjump.utils.functions import get_file_tuples, get_temp_directory_suffix
-from flipjump.interpreter.fjm_run import TerminationStatistics, flat_window
+from flipjump.interpreter.fjm_run import TerminationStatistics
 
 
 def assemble(
@@ -169,6 +168,7 @@ def debug(
     profile: bool = False,
     flat_memory: Optional[bool] = None,
     flat_max_words: Optional[int] = None,
+    io_mode: Optional[str] = None,
 ) -> TerminationStatistics:
     """
     debugs a .fjm file (with the FlipJump interpreter+debugger)
@@ -193,35 +193,33 @@ def debug(
     runs in the fast flat array, memory above it paged. Give it or flat_memory=True, not both.
     flat_memory and flat_max_words only affect native-engine runs - not a pure-python loop (e.g. when
     breakpoints/tracing/profiling force the featured loop)
+    @param io_mode: the io device to run with when io_device is not given, as `fj --run --io MODE` names it:
+    'standard' or 'pc'. If not specified: the io mode compiled into the .fjm.
     @return: the run's termination-statistics
+    @raises IOModeException: if the io mode's device could not be made
 
     :note: This is a wrapper function to the fjm_run.run() function.
     """
     header = read_fjm_header(fjm_path)
     created_device = io_device is None
     if io_device is None:
-        io_device = make_io_device(IO_MODE_NAMES[header.io_mode])
+        io_device = make_io_device(IO_MODE_NAMES[header.io_mode] if io_mode is None else io_mode)
     try:
-        window = flat_window(header, flat_memory=flat_memory, flat_max_words=flat_max_words)
-
         breakpoint_handler = get_breakpoint_handler(
             debugging_file, breakpoints_addresses, breakpoints, breakpoints_contains
         )
-        try:
-            termination_statistics = fjm_run.run(
-                fjm_path,
-                io_device=io_device,
-                show_trace=show_trace,
-                show_progress=show_progress,
-                breakpoint_handler=breakpoint_handler if breakpoint_handler.breakpoints else None,
-                last_ops_debugging_list_length=last_ops_debugging_list_length,
-                profile=profile,
-                flat_max_words=window.words,
-                flat_required=window.required,
-            )
-        except FlipJumpFlatMemoryException as flat_error:
-            # the engine says what it could not allocate; this adds what asked for it
-            raise FlipJumpFlatMemoryException(str(flat_error), flat_error.window_words, window.source) from flat_error
+        termination_statistics = fjm_run.run(
+            fjm_path,
+            header=header,
+            io_device=io_device,
+            show_trace=show_trace,
+            show_progress=show_progress,
+            breakpoint_handler=breakpoint_handler if breakpoint_handler.breakpoints else None,
+            last_ops_debugging_list_length=last_ops_debugging_list_length,
+            profile=profile,
+            flat_memory=flat_memory,
+            flat_max_words=flat_max_words,
+        )
         if print_termination:
             # devices that echo output live (e.g. verbose StandardIO) already showed it during the
             # run - don't re-dump the buffered output in the termination summary.

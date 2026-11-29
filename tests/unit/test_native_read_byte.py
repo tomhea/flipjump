@@ -230,7 +230,9 @@ def test_reset_drops_the_buffered_input_bits(tmp_path: Path) -> None:
     fjm_path = assemble_to_path(ONE_BIT_PROGRAM, tmp_path, use_stl=True)
     header = fjm_reader.read_fjm_header(fjm_path)
     with ProgressBar('', show_progress=False) as progress:
-        core = fjm_run._load_native(fjm_path, header, fjm_run.DEFAULT_FLAT_MAX_WORDS, False, progress)
+        core = fjm_run._load_native(
+            fjm_path, header, fjm_run.FlatWindow(fjm_run.DEFAULT_FLAT_MAX_WORDS, False, 'default'), progress
+        )
     core.freeze()
     calls = []
     for do_reset in (True, False, True):
@@ -253,7 +255,9 @@ def test_reinit_drops_the_buffered_input_bits(tmp_path: Path) -> None:
     fjm_path = assemble_to_path(ONE_BIT_PROGRAM, tmp_path, use_stl=True)
     header = fjm_reader.read_fjm_header(fjm_path)
     with ProgressBar('', show_progress=False) as progress:
-        core = fjm_run._load_native(fjm_path, header, fjm_run.DEFAULT_FLAT_MAX_WORDS, False, progress)
+        core = fjm_run._load_native(
+            fjm_path, header, fjm_run.FlatWindow(fjm_run.DEFAULT_FLAT_MAX_WORDS, False, 'default'), progress
+        )
     calls = []
     for do_reinit in (False, True):
         if do_reinit:

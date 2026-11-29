@@ -167,14 +167,14 @@ def test_there_is_no_flags_option(option: str) -> None:
 
 
 def _spy_io_modes(monkeypatch: pytest.MonkeyPatch) -> List[str]:
-    """record the io mode the CLI builds its device for (and give it a standard device, no window)"""
+    """record the io mode a run builds its device for (and give it a standard device, no window)"""
     modes: List[str] = []
 
     def make(mode: str) -> Any:
         modes.append(mode)
         return StandardIO(False)
 
-    monkeypatch.setattr(flipjump_cli, 'make_io_device', make)
+    monkeypatch.setattr(flipjump_quickstart, 'make_io_device', make)
     return modes
 
 
@@ -271,7 +271,8 @@ def test_an_unforced_flat_window_still_falls_back_to_paged(
 
 def _lean_load(fjm_path: Path, flat_max_words: int = DEFAULT_FLAT_MAX_WORDS) -> Any:
     with ProgressBar('', show_progress=False) as progress:
-        return fjm_run._load_native(fjm_path, read_fjm_header(fjm_path), flat_max_words, False, progress)
+        window = fjm_run.FlatWindow(flat_max_words, False, 'flat_max_words')
+        return fjm_run._load_native(fjm_path, read_fjm_header(fjm_path), window, progress)
 
 
 def _assert_loaded_like_the_reader(
@@ -603,20 +604,20 @@ def test_a_huge_data_offset_is_rejected_without_allocating_it(tmp_path: Path, da
 
 
 @native_engine_required
-def test_a_file_that_changes_during_the_load_is_rejected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from flipjump.fjm import fjm_reader
+def test_the_data_is_checked_against_the_header_the_load_was_given(tmp_path: Path) -> None:
+    # the load reads the data under the caller's header (it does not parse the header again): a header whose
+    # segment reaches past the data is refused
+    import dataclasses
 
     fjm_path = assemble_to_path(_TWO_SEGMENTS, tmp_path, memory_width=32)
-    real_read_raw = fjm_reader.read_fjm_raw
-
-    def read_raw_of_another_file(path: Path, on_progress: Any = None) -> Any:
-        header, data = real_read_raw(path, on_progress)
-        header.segments = header.segments[:1]
-        return header, data
-
-    monkeypatch.setattr(fjm_reader, 'read_fjm_raw', read_raw_of_another_file)
-    with pytest.raises(FlipJumpReadFjmException, match='changed while'):
-        _lean_load(fjm_path)
+    header = read_fjm_header(fjm_path)
+    start, length, data_start, _data_length = header.segments[-1]
+    longer = dataclasses.replace(header, segments=[*header.segments[:-1], (start, length, data_start, length)])
+    with ProgressBar('', show_progress=False) as progress:
+        window = fjm_run.FlatWindow(DEFAULT_FLAT_MAX_WORDS, False, 'default')
+        with pytest.raises(FlipJumpReadFjmException, match='exceeds data pool'):
+            fjm_run._load_native(fjm_path, longer, window, progress)
+        assert fjm_run._load_native(fjm_path, header, window, progress) is not None  # the control
 
 
 @native_engine_required

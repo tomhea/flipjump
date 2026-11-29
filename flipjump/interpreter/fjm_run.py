@@ -18,7 +18,7 @@ import importlib
 import re
 from os import environ
 from pathlib import Path
-from typing import Any, Deque, Literal, NamedTuple, Optional
+from typing import Any, Callable, Deque, Literal, NamedTuple, Optional, Union
 
 from flipjump.fjm import fjm_reader
 from flipjump.fjm.fjm_consts import RUN_FLAG_FLAT_MEMORY
@@ -172,9 +172,8 @@ def _trace_flip(ip: int, flip_address: int, show_trace: bool) -> None:
         print(hex(flip_address)[2:], end='; ', flush=True)
 
 
-# The flat window: which one the native engine gets when a .fjm runs, and what chose it. flipjump_quickstart.run /
-# debug choose it with flat_window(), and so does the `fj` command line, which runs through them. run() takes the
-# window as given.
+# The flat window: which one the native engine gets when a .fjm runs, and what chose it. run() chooses it with
+# flat_window(), for flipjump_quickstart.run / debug and the `fj` command line too, which run through it.
 #
 # The flat window is a part of the program's memory, not a window on the screen: the engine keeps the words at
 # addresses 0 .. window-1 in one array (fast), and the memory above it in pages (slower). Every run has one, with
@@ -197,7 +196,7 @@ class FlatWindow(NamedTuple):
     """the native engine's flat window for a run, and what chose it"""
 
     words: int
-    required: bool  # flat memory was asked for: failing to allocate it is an error, not a slow fallback
+    required: bool  # failing to allocate it is an error, not a slow fallback
     source: str  # 'flat_max_words', 'flat_memory' (given at run time), 'env', 'fjm' (compiled in), 'auto', 'default'
 
 
@@ -211,16 +210,12 @@ def env_flat_max_words() -> int:
     return int(digits, 16 if digits[:2].lower() == '0x' else 8 if digits[0] == '0' else 10)
 
 
-def default_flat_max_words() -> int:
-    """the window when no option chooses one: FLIPJUMP_FLAT_MAX_WORDS, else DEFAULT_FLAT_MAX_WORDS"""
-    return env_flat_max_words() or DEFAULT_FLAT_MAX_WORDS
-
-
 def flat_window(
     header: FjmHeader,
     *,
     flat_memory: Optional[bool] = None,
     flat_max_words: Optional[int] = None,
+    flat_required: bool = False,
 ) -> FlatWindow:
     """
     Return the native engine's flat window for the run, in words. The first rule that applies wins:
@@ -231,8 +226,15 @@ def flat_window(
       otherwise                              - the span if it is at most FLAT_MEMORY_AUTO_MAX_WORDS, else
                                                DEFAULT_FLAT_MAX_WORDS.
     @param flat_memory: None - as the .fjm says; True / False - run in flat memory, or not, whatever it says
+    @param flat_required: the window is required, whatever chose it
     @raises ValueError: if both flat_memory=True and flat_max_words are given (each one chooses a window)
     """
+    window = _chosen_flat_window(header, flat_memory, flat_max_words)
+    return window._replace(required=True) if flat_required else window
+
+
+def _chosen_flat_window(header: FjmHeader, flat_memory: Optional[bool], flat_max_words: Optional[int]) -> FlatWindow:
+    """the window the first rule of flat_window chooses"""
     if flat_max_words is not None:
         if flat_memory:
             raise ValueError('flat_memory=True and flat_max_words each choose the flat window: give one of them')
@@ -261,6 +263,8 @@ def run(
     profile: bool = False,
     flat_max_words: Optional[int] = None,
     flat_required: bool = False,
+    flat_memory: Optional[bool] = None,
+    header: Optional[FjmHeader] = None,
 ) -> TerminationStatistics:
     """
     run / debug a .fjm file (a FlipJump interpreter)
@@ -272,23 +276,28 @@ def run(
     @param last_ops_debugging_list_length: The length of the last-ops list
     @param profile: if true use the featured loop and collect the full per-op statistics
     (flip/jump counters). by default the fast loop is used (which skips them).
-    @param flat_max_words: the native engine's flat-storage window, in words (if None or 0: default_flat_max_words,
-    the FLIPJUMP_FLAT_MAX_WORDS environment variable, else DEFAULT_FLAT_MAX_WORDS). memory below the window
-    runs flat; segments reaching above it keep the paged path for that part (hybrid). raising it
-    costs startup time + footprint (4 or 8 bytes a word, w<=32 / w=64), never per-op speed.
-    @param flat_required: the flat window must be allocated: if it cannot be, raise
-    FlipJumpFlatMemoryException instead of falling back to the slower paged memory (native engine only)
+    @param flat_max_words: the native engine's flat-storage window, in words (`fj --flat-max-words`): memory below it
+    runs in the fast flat array, memory above it paged (hybrid). raising it costs startup time + footprint (4 or 8
+    bytes a word, w<=32 / w=64), never per-op speed. Give it or flat_memory=True, not both.
+    @param flat_required: the flat window must be allocated, whatever chose it: if it cannot be, raise
+    FlipJumpFlatMemoryException instead of falling back to the slower paged memory
+    @param flat_memory: if True, the whole program must run in the fast flat array (`fj --flat-memory`). If False,
+    ignore the .fjm's request for that (`fj --no-flat-memory`). If None, do what the .fjm says.
+    When nothing chooses the window, a program spanning at most 2^24 words runs flat if it can (see flat_window).
+    The flat options only affect native-engine runs.
+    @param header: the .fjm's header, if the caller has read it (read_fjm_header): then it is not read again
     @return: the run's termination-statistics
     """
     io_device = BrokenIO() if io_device is None else io_device
     featured = profile or show_trace or breakpoint_handler is not None  # the featured loop (see the module docstring)
-    header = fjm_reader.read_fjm_header(fjm_path)
+    header = fjm_reader.read_fjm_header(fjm_path) if header is None else header
     header.assert_runnable()  # a program must hold its first op at address 0 (both engines)
     statistics = RunStatistics(header.memory_width, _last_ops_length(last_ops_debugging_list_length, featured))
     # the native engine loads the .fjm's words straight from its (decompressed) bytes: no python object per word
     native = not featured and is_native_engine_active() and header.memory_width <= NATIVE_MAX_MEMORY_WIDTH
+    window = flat_window(header, flat_memory=flat_memory, flat_max_words=flat_max_words, flat_required=flat_required)
     try:
-        mem = _load_memory(fjm_path, header, native, flat_max_words, flat_required, show_progress)
+        mem = _load_memory(fjm_path, header, native, window, show_progress)
     except KeyboardInterrupt:
         return TerminationStatistics(statistics, TerminationCause.KeyboardInterrupt)
     loop: RunLoop = 'native' if native else 'featured' if featured else 'fast'
@@ -302,19 +311,12 @@ def _last_ops_length(requested: Optional[int], featured: bool) -> Optional[int]:
     return requested
 
 
-def _load_memory(
-    fjm_path: Path,
-    header: FjmHeader,
-    native: bool,
-    flat_max_words: Optional[int],
-    flat_required: bool,
-    show_progress: bool,
-) -> Any:
+def _load_memory(fjm_path: Path, header: FjmHeader, native: bool, window: FlatWindow, show_progress: bool) -> Any:
     """load the program: into the native engine's memory if `native`, else into a Reader (see run's parameters)"""
     with ProgressBar('  loading memory:  ', show_progress=show_progress) as progress:
         if native:
-            return _load_native(fjm_path, header, flat_max_words or default_flat_max_words(), flat_required, progress)
-        return fjm_reader.Reader(fjm_path)
+            return _load_native(fjm_path, header, window, progress)
+        return fjm_reader.Reader(fjm_path, header=header)
 
 
 RunLoop = Literal['native', 'featured', 'fast']  # the run-loops (see the module docstring)
@@ -400,20 +402,33 @@ def _flat_array_words(header: FjmHeader, flat_max_words: int) -> int:
     return max(ends, default=0)
 
 
-def _load_native(
-    fjm_path: Path, header: FjmHeader, flat_max_words: int, flat_required: bool, progress: ProgressBar
-) -> Any:
+def _load_native(fjm_path: Path, header: FjmHeader, window: FlatWindow, progress: ProgressBar) -> Any:
     """
-    Load the .fjm straight into a native _fjcore.Memory: add its segments, choose its storage (so the words go
-    straight into the flat array), then copy in the words from the raw data bytes.
-    @param header: the .fjm's header, from read_fjm_header (the data is read under it: a changed header or segment
-    table fails the load)
+    Load the .fjm straight into a native _fjcore.Memory: read its raw data bytes (which checks the segments), add its
+    segments, choose its storage (so the words go straight into the flat array), then copy in the words.
+    @param header: the .fjm's header (read_fjm_header)
+    @param window: the flat window (flat_window)
     @return: the loaded core
     """
+    _, data = fjm_reader.read_fjm_raw(fjm_path, _decompress_progress(progress), header=header)
+    progress.update(_DECOMPRESS_SHARE)
+    core = _native_memory(fjm_path, header, window, progress)
+    _copy_words(core, header, data, progress)
+    return core
+
+
+def _decompress_progress(progress: ProgressBar) -> Optional[Callable[[float], None]]:
+    """what reports the decompression's progress on the loading bar (None if it is not shown)"""
+    if not progress.active:
+        return None
+    return lambda fraction: progress.update(fraction * _DECOMPRESS_SHARE)
+
+
+def _native_memory(fjm_path: Path, header: FjmHeader, window: FlatWindow, progress: ProgressBar) -> Any:
+    """Return a native _fjcore.Memory of the .fjm's segments, its storage chosen for the flat window."""
     assert _fjcore is not None
-    fjm_reader.validate_segments(header.segments, data_words=None)  # the data pool is checked later, with the data
-    flat_max_words = min(flat_max_words, _ENGINE_MAX_FLAT_WORDS)
-    core = _fjcore.Memory(header.memory_width, flat_max_words=flat_max_words, flat_required=flat_required)
+    flat_max_words = min(window.words, _ENGINE_MAX_FLAT_WORDS)
+    core = _fjcore.Memory(header.memory_width, flat_max_words=flat_max_words, flat_required=window.required)
     try:
         for segment_start, segment_length, _data_start, _data_length in header.segments:
             core.add_segment(segment_start, segment_length)
@@ -423,17 +438,13 @@ def _load_native(
         progress.clear()  # the engine may warn on stderr (a flat allocation that fell back to paged)
         core.decide_storage()
     except MemoryError as memory_error:
-        window = _flat_array_words(header, flat_max_words)
-        raise FlipJumpFlatMemoryException(str(memory_error), window) from memory_error
+        array_words = _flat_array_words(header, flat_max_words)
+        raise FlipJumpFlatMemoryException(str(memory_error), array_words, window.source) from memory_error
+    return core
 
-    def on_decompress_progress(fraction: float) -> None:
-        progress.update(fraction * _DECOMPRESS_SHARE)
 
-    raw_header, data = fjm_reader.read_fjm_raw(fjm_path, on_decompress_progress if progress.active else None)
-    if raw_header != header:
-        raise FlipJumpReadFjmException(f"{fjm_path} changed while it was being loaded.")
-
-    progress.update(_DECOMPRESS_SHARE)
+def _copy_words(core: Any, header: FjmHeader, data: Union[bytes, bytearray], progress: ProgressBar) -> None:
+    """copy the .fjm's words from its raw data bytes into the native memory, segment by segment"""
     relative_jumps = header.version.relative_jumps
     segments_count = max(1, len(header.segments))
     for index, (segment_start, _segment_length, data_start, data_length) in enumerate(header.segments):
@@ -442,7 +453,6 @@ def _load_native(
         if progress.active and index % _LOAD_PROGRESS_SEGMENTS == 0:
             progress.update(_DECOMPRESS_SHARE + (1 - _DECOMPRESS_SHARE) * index / segments_count)
     progress.update(1.0)
-    return core
 
 
 def _run_native(

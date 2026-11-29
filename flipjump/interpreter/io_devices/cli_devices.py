@@ -22,7 +22,7 @@ from typing import Callable, Dict, List, Tuple
 from flipjump.fjm.fjm_consts import IO_MODE_NAMES, IO_MODE_PC, IO_MODE_STANDARD
 from flipjump.interpreter.io_devices.IODevice import IODevice
 from flipjump.interpreter.io_devices.StandardIO import StandardIO
-from flipjump.utils.exceptions import IODeviceException
+from flipjump.utils.exceptions import IODeviceException, IOModeException
 
 
 def _require_no_parameters(mode: int, parameters: List[str]) -> None:
@@ -66,11 +66,15 @@ def split_io_mode(io_mode: str) -> Tuple[str, List[str]]:
 
 def make_io_device(io_mode: str) -> IODevice:
     """build the complete io-device for the given --io mode string: the mode name,
-    optionally followed by whitespace-separated parameters for the mode's factory."""
+    optionally followed by whitespace-separated parameters for the mode's factory.
+    @raises IOModeException: if the mode is unknown, or its device could not be made"""
     mode_name, parameters = split_io_mode(io_mode)
     if not mode_name:
-        raise IODeviceException(f'empty --io mode. supported: {", ".join(IO_MODES)}')
+        raise IOModeException(f'empty --io mode. supported: {", ".join(IO_MODES)}')
     factory = IO_MODES.get(mode_name)
     if factory is None:
-        raise IODeviceException(f'unknown --io mode: {mode_name!r}. supported: {", ".join(IO_MODES)}')
-    return factory(parameters)
+        raise IOModeException(f'unknown --io mode: {mode_name!r}. supported: {", ".join(IO_MODES)}')
+    try:
+        return factory(parameters)
+    except IODeviceException as cannot_make:
+        raise IOModeException(str(cannot_make)) from cannot_make
