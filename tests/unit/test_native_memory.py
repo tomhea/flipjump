@@ -589,6 +589,21 @@ def test_overlapping_segments_keep_the_magic_word_check_correct() -> None:
     assert memory.get_word(20) == magic ^ 1
 
 
+def test_a_word_of_a_wide_segment_past_the_narrow_ones_inside_it_keeps_the_magic_word_check_correct() -> None:
+    # word 40 is only in the wide segment; a bisect of the three overlapping ranges ends at [24, 32) and misses it
+    magic = 0xBB67AE85  # the 4-byte cells' gap fill
+    memory = _fjcore.Memory(32)
+    memory.add_segment(0, 64)
+    memory.add_segment(8, 8)
+    memory.add_segment(24, 8)
+    memory.set_words(0, [40 * 32, 0])
+    memory.set_word(40, magic)
+    cause, op_count, _, _, _ = memory.run(_unexpected_io, _unexpected_io, IOReadOnEOF)
+    assert memory.storage_mode == 'flat'
+    assert cause == _fjcore.TERM_LOOPING and op_count == 1
+    assert memory.get_word(40) == magic ^ 1
+
+
 def test_freeze_and_reset_restore_4_byte_cells() -> None:
     memory = _fjcore.Memory(32)
     memory.add_segment(0, 16)
