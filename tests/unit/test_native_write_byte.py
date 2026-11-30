@@ -7,6 +7,7 @@ and the same bits already out at every input read - including output that is not
 the end of the run. the reference is the pure-python fast loop, which calls write_bit once a bit.
 """
 
+import sys
 from pathlib import Path
 from typing import Any, List, Tuple
 
@@ -237,3 +238,32 @@ def test_a_run_after_a_failed_one_writes_to_its_own_device(tmp_path: Path) -> No
         io = BitInputIO(b'')
         core.run(io.read_bit, io.write_bit, IOReadOnEOF, write_byte=io.write_byte if write_byte else None)
         assert as_bits(io.events) == as_bits([('byte', 0x41), ('bit', 1), ('bit', 0), ('bit', 1)])
+
+
+@native_engine_required
+@pytest.mark.skipif(sys.version_info >= (3, 12), reason="the int of a byte is immortal there: it has no count to leak")
+def test_the_engine_keeps_no_reference_to_a_byte_it_wrote(tmp_path: Path) -> None:
+    """the int of a byte is one shared object, so a reference the engine kept for each byte it hands to write_byte
+    shows in that object's count"""
+    from flipjump.fjm import fjm_reader
+    from flipjump.utils.exceptions import IOReadOnEOF
+    from flipjump.utils.progress import ProgressBar
+
+    bytes_out = 200
+    program = f"stl.startup\nrep({bytes_out}, i) stl.output 'A'\nstl.loop\n"
+    fjm_path = assemble_to_path(program, tmp_path, use_stl=True)
+    header = fjm_reader.read_fjm_header(fjm_path)
+    with ProgressBar('', show_progress=False) as progress:
+        core = fjm_run._load_native(
+            fjm_path, header, fjm_run.FlatWindow(fjm_run.DEFAULT_FLAT_MAX_WORDS, False, 'default'), progress
+        )
+    written = [0]
+
+    def write_byte(byte: int) -> None:
+        written[0] += byte == ord('A')
+
+    io = BitInputIO(b'')
+    references = sys.getrefcount(ord('A'))
+    core.run(io.read_bit, io.write_bit, IOReadOnEOF, write_byte=write_byte)
+    assert written == [bytes_out] and io.events == []
+    assert sys.getrefcount(ord('A')) - references < bytes_out // 2

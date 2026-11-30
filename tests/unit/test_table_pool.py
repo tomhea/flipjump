@@ -14,7 +14,7 @@ import re
 import tracemalloc
 import weakref
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple, Union
 
 import pytest
 
@@ -505,6 +505,22 @@ def test_a_declared_table_of_one_op_stays_inline_and_the_program_runs_the_same(
     pool = BlockPool(W, POOL_BASE)
     assert build_and_run(source, tmp_path, pool)[0] == build_and_run(source, tmp_path, None, name='inline')[0] == b'A'
     assert (pool.moved, pool.kept_inline) == ((1, {}) if moves else (0, {table_pool.Reason.ONE_OP: 1}))
+
+
+@pytest.mark.parametrize('pad, ops, slot_ops', [(16, 17, 32), (16, 31, 32), (16, 33, 64), (2, 31, 32)])
+@pytest.mark.parametrize('pool_base', [POOL_BASE, table_pool.AFTER_PROGRAM])
+def test_a_declared_table_longer_than_its_pad_moves_whole_to_a_slot_that_holds_it(
+    tmp_path: Path, pad: int, ops: int, slot_ops: int, pool_base: Union[int, str]
+) -> None:
+    # every op of the table jumps to the next one, and the last one to `end`: the run passes through them all
+    steps = [f'l{i}' for i in range(1, ops)]
+    chain = ''.join(f'    ;{step}\n  {step}:\n' for step in steps) + '    ;end\n'
+    table = relocatable('go', f'switch, end @ {", ".join(steps)}', 'switch', chain)
+    source = TABLE_OF_OPS_PROGRAM.replace('{PAD}', str(pad)).replace('{TABLE}', table)
+    pool = BlockPool(W, pool_base)
+    assert build_and_run(source, tmp_path, pool)[0] == build_and_run(source, tmp_path, None, name='inline')[0] == b'A'
+    assert (pool.moved, pool.kept_inline) == (1, {})
+    assert [site.slot_ops for site in pool.report.table_sites] == [slot_ops]
 
 
 def test_a_block_hands_out_slots_and_pins_the_word() -> None:
