@@ -609,6 +609,21 @@ def test_a_word_of_a_wide_segment_past_the_narrow_ones_inside_it_is_in_the_memor
     assert memory.get_word(50) == magic ^ 1
 
 
+@pytest.mark.parametrize('segments', [8, 16])
+def test_segments_that_fill_their_array_are_searched_within_it(segments: int) -> None:
+    # the engine's array of segments holds 8, then doubles: with 8 or 16 segments the last one ends the array, so a
+    # read of one more is past it (the sanitizer build reports that read; a plain build can not show it)
+    memory = _fjcore.Memory(32)
+    for index in reversed(range(segments)):  # (out of order: the engine sorts them)
+        memory.add_segment(4 * index, 2)
+    last = 4 * (segments - 1)
+    memory.set_words(0, [last * 32, 0])
+    memory.set_word(last, 6)
+    cause, op_count, _, _, _ = memory.run(_unexpected_io, _unexpected_io, IOReadOnEOF)
+    assert cause == _fjcore.TERM_LOOPING and op_count == 1
+    assert memory.get_word(last) == 7
+
+
 def test_freeze_and_reset_restore_4_byte_cells() -> None:
     memory = _fjcore.Memory(32)
     memory.add_segment(0, 16)

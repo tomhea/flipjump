@@ -143,6 +143,39 @@ jobs:
           pytest --compile -n auto --catalog --ignore=tests/unit --junitxml=./catalog-compile-test-results.xml
           pytest --run -n auto --catalog --ignore=tests/unit --junitxml=./catalog-run-test-results.xml
 
+  # The unit-tests on a native engine built with AddressSanitizer (gcc). The engine stops with a report that names
+  # the C line when it reads or writes outside the memory it allocated, or after it freed it - faults that the
+  # other jobs' engine runs through with nothing to show. Leaks are not checked (Python keeps memory until the
+  # process ends), and a huge allocation returns NULL, as without the sanitizer, rather than stop the run.
+  # 4 workers: each one holds the sanitizer's own memory.
+  sanitizer_tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.15'
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install .[tests]
+      - name: Build the native engine in place, with AddressSanitizer
+        env:
+          CFLAGS: -fsanitize=address -fno-omit-frame-pointer -g
+          LDFLAGS: -fsanitize=address
+        run: |
+          pip install setuptools
+          python setup.py build_ext --inplace --force
+          nm -D flipjump/interpreter/_fjcore*.so | grep -q __asan_init
+      - name: Test pytest
+        env:
+          ASAN_OPTIONS: detect_leaks=0:allocator_may_return_null=1
+        run: |
+          export LD_PRELOAD=$(gcc -print-file-name=libasan.so)
+          python -c "import flipjump, sys; sys.exit(not flipjump.is_native_engine_active())"
+          pytest tests/unit --unit-tests -n 4 --capture=sys
+
   # flipjump as a user gets it: installed by pip (with its native engine), and run from outside the checkout.
   installed_package:
     runs-on: ubuntu-latest
@@ -202,7 +235,8 @@ jobs:
   # This allows us to have a branch protection rule this entire workflow
   deploy-status:
     runs-on: ubuntu-latest
-    needs: [ test_py_os_variations, linters_checkers, test_full, unit_tests, catalog_tests, installed_package, screen_tests ]
+    needs: [ test_py_os_variations, linters_checkers, test_full, unit_tests, catalog_tests, sanitizer_tests,
+             installed_package, screen_tests ]
     if: always()
     steps:
       - name: Successful deploy
