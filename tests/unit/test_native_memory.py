@@ -589,19 +589,24 @@ def test_overlapping_segments_keep_the_magic_word_check_correct() -> None:
     assert memory.get_word(20) == magic ^ 1
 
 
-def test_a_word_of_a_wide_segment_past_the_narrow_ones_inside_it_keeps_the_magic_word_check_correct() -> None:
-    # word 40 is only in the wide segment; a bisect of the three overlapping ranges ends at [24, 32) and misses it
+@pytest.mark.parametrize('no_flat', ['0', '1'])
+def test_a_word_of_a_wide_segment_past_the_narrow_ones_inside_it_is_in_the_memory(
+    monkeypatch: pytest.MonkeyPatch, no_flat: str
+) -> None:
+    # word 50 is only in the wide segment [2, 100); a bisect of the five overlapping ranges ends at [30, 32) and
+    # misses it. Flat storage searches the segments for a word that holds the gap fill, paged storage for a word
+    # past the first segment of its page
+    monkeypatch.setenv('FLIPJUMP_NO_FLAT', no_flat)
     magic = 0xBB67AE85  # the 4-byte cells' gap fill
     memory = _fjcore.Memory(32)
-    memory.add_segment(0, 64)
-    memory.add_segment(8, 8)
-    memory.add_segment(24, 8)
-    memory.set_words(0, [40 * 32, 0])
-    memory.set_word(40, magic)
+    for start, length in ((0, 4), (2, 98), (10, 2), (20, 2), (30, 2)):
+        memory.add_segment(start, length)
+    memory.set_words(0, [50 * 32, 0])
+    memory.set_word(50, magic)
     cause, op_count, _, _, _ = memory.run(_unexpected_io, _unexpected_io, IOReadOnEOF)
-    assert memory.storage_mode == 'flat'
+    assert memory.storage_mode == ('paged' if no_flat == '1' else 'flat')
     assert cause == _fjcore.TERM_LOOPING and op_count == 1
-    assert memory.get_word(40) == magic ^ 1
+    assert memory.get_word(50) == magic ^ 1
 
 
 def test_freeze_and_reset_restore_4_byte_cells() -> None:
