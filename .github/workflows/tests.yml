@@ -16,6 +16,12 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request (or a branch) cancels the run of its previous push: only the newest commit's result
+# counts, and the older run would hold the runners the newer one waits for.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   COLUMNS: 120
 
