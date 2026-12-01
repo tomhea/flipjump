@@ -792,12 +792,16 @@ class BlockPool:
     ) -> int:
         """Give the tables `overflow` their addresses, from `start` on: the widest slot first, each aligned to its
         slot. Return where the last one's slot ends. (lay_out_blocks left room for them all.)"""
-        slot_bits = {index: self._slot_bits(tables.width(index)) for index in overflow}
         cursor = start
-        for index in sorted(overflow, key=lambda table: -slot_bits[table]):
-            addresses[index] = cursor = _align_up(cursor, slot_bits[index])
-            cursor += slot_bits[index]
+        for index, slot_bits in self._widest_first(tables, overflow):
+            addresses[index] = cursor = _align_up(cursor, slot_bits)
+            cursor += slot_bits
         return cursor
+
+    def _widest_first(self, tables: DeferredTables, indices: Sequence[int]) -> List[Tuple[int, int]]:
+        """Return each of the tables `indices` with the bits of its slot, the widest slot first."""
+        slots = [(index, self._slot_bits(tables.width(index))) for index in indices]
+        return sorted(slots, key=lambda slot: -slot[1])
 
     def _place_in_the_room_left(
         self, tables: DeferredTables, too_wide: Sequence[int], start: int, addresses: MutableSequence[int]
@@ -805,29 +809,26 @@ class BlockPool:
         """Give the tables `too_wide` addresses in the room the pool has left from `start` on: cheap ones, as a raw
         program's tables get (_cheap_places), if they fit; else the widest first, one after the other, as long as
         room is left. A table that gets none stays inline (TableMover keeps its copy there), and is counted so."""
-        by_slot = self._by_slot(tables, too_wide)
-        for spread_bits in (_CHEAP_SPREAD_BITS, 0):
-            placed, end = self._cheap_places(by_slot, spread_bits, start)
-            if end <= self.options.pool_limit():
-                for index, address in placed:
-                    addresses[index] = address
-                return
-        self._place_while_room_is_left(tables, too_wide, start, addresses)
+        placed = self._cheapest_fit(self._by_slot(tables, too_wide), start)
+        if placed is None:
+            self._place_while_room_is_left(tables, too_wide, start, addresses)
+            return
+        for index, address in placed:
+            addresses[index] = address
 
     def _place_while_room_is_left(
         self, tables: DeferredTables, too_wide: Sequence[int], start: int, addresses: MutableSequence[int]
     ) -> None:
         """Give the tables `too_wide` places from `start` on, the widest first, each aligned to its slot, while room
         is left. Count the others as kept inline."""
-        slot_bits = {index: self._slot_bits(tables.width(index)) for index in too_wide}
         cursor, limit = start, self.options.pool_limit()
-        for index in sorted(too_wide, key=lambda table: -slot_bits[table]):
-            address = _align_up(cursor, slot_bits[index])
-            if address + slot_bits[index] > limit:
+        for index, slot_bits in self._widest_first(tables, too_wide):
+            address = _align_up(cursor, slot_bits)
+            if address + slot_bits > limit:
                 self.report.count_kept_inline(Reason.TOO_WIDE)
                 continue
             addresses[index] = address
-            cursor = address + slot_bits[index]
+            cursor = address + slot_bits
 
     def _slot_in_block(self, group: str, width: int, site: str) -> Optional[int]:
         """Return the address of a slot in the group's block, for a table `width` ops wide. None if the group has no
@@ -848,12 +849,8 @@ class BlockPool:
         """Place the tables of a program with no word to pin (pins_no_word) at cheap addresses. Each width's tables
         take the offsets with the fewest set bits in a region with 2**_CHEAP_SPREAD_BITS times the slots they need,
         or just the slots they need if the pool cannot hold that."""
-        by_slot = self._by_slot(tables, range(len(tables.sizes)))
-        for spread_bits in (_CHEAP_SPREAD_BITS, 0):
-            placed, end = self._cheap_places(by_slot, spread_bits, self.layout.base)
-            if end <= self.options.pool_limit():
-                break
-        else:
+        placed = self._cheapest_fit(self._by_slot(tables, range(len(tables.sizes))), self.layout.base)
+        if placed is None:
             raise self._no_room_exception()
         addresses = _zero_addresses(self.options.memory_width, len(tables.sizes))
         for index, address in placed:
@@ -866,6 +863,16 @@ class BlockPool:
         for index in indices:
             by_slot.setdefault(self._slot_bits(tables.width(index)), []).append(index)
         return by_slot
+
+    def _cheapest_fit(self, by_slot: Dict[int, List[int]], start: int) -> Optional[List[Tuple[int, int]]]:
+        """Return the cheap places (_cheap_places) of the tables from `start` on that fit below the pool's limit:
+        spread over 2**_CHEAP_SPREAD_BITS times the slots they need, or over just those slots if that does not fit.
+        None if neither fits."""
+        for spread_bits in (_CHEAP_SPREAD_BITS, 0):
+            placed, end = self._cheap_places(by_slot, spread_bits, start)
+            if end <= self.options.pool_limit():
+                return placed
+        return None
 
     @staticmethod
     def _cheap_places(by_slot: Dict[int, List[int]], spread_bits: int, start: int) -> Tuple[List[Tuple[int, int]], int]:
