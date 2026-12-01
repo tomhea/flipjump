@@ -101,15 +101,20 @@ ns hex {
         // @Assumes: b is not one of res's hexes.
         // @requires hex.add.init & hex.mul.init (or hex.init)
         def chain n, res, a, b @ head, tail, return < .dst, .ret, ..tables.res {
+            // init: b goes into .dst's low hex, where it stays for the whole chain, and the carry is cleared.
             ..xor .dst, b
             .chained_clear_carry 0
           head:
+            // main: res[i] += a[i] * b + carry for every hex. Each step returns to where the next one starts, which
+            // first xors the result into the previous hex.
             .chained_add_mul res, a, head
             rep(n-1, i) .chain_step res+i*dw, res+(i+1)*dw, a+(i+1)*dw
           tail:
+            // finish: the last hex gets its result, and the carry out is cleared.
             ..xor_zero res+(n-1)*dw, ..tables.res
             .chained_clear_carry tail
           return:
+            // clear .ret, and take b out of .dst.
             wflip .ret+w, return
             ..xor .dst, b
         }
