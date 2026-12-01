@@ -32,6 +32,7 @@ from tests.unit.unit_utils import (
     native_engine_required,
     patch_run_header,
     spy_engine_runs,
+    spy_io_modes,
 )
 
 pytestmark = pytest.mark.usefixtures('clean_flat_mode_env')
@@ -53,13 +54,7 @@ def test_run_without_a_device_uses_the_compiled_io_mode(
 ) -> None:
     fjm_path = assemble_to_path(high_segment_program(1 << 10), tmp_path, memory_width=32)
     patch_run_header(fjm_path, io_mode=io_mode)
-    modes: List[str] = []
-
-    def make(mode: str) -> Any:
-        modes.append(mode)
-        return StandardIO(False)
-
-    monkeypatch.setattr(flipjump_quickstart, 'make_io_device', make)
+    modes = spy_io_modes(monkeypatch)
     flipjump_quickstart.run(fjm_path, show_progress=False, print_termination=False)
     assert modes == [expected]
     # an explicit device always wins: the compiled mode is not even looked at
@@ -239,16 +234,7 @@ def test_the_assemble_and_helpers_compile_the_flags_in(
 ) -> None:
     fj_path = tmp_path / 'p.fj'
     fj_path.write_text(MINIMAL_STARTUP + '\nstartup\nloop: ;loop\n')
-    headers: List[Any] = []
-    real_debug = flipjump_quickstart.debug
-
-    def debug(fjm_path: Path, *args: Any, **kwargs: Any) -> Any:
-        headers.append(read_fjm_header(fjm_path))
-        kwargs['io_device'] = StandardIO(False)  # the compiled mode is pc: no window in a test
-        return real_debug(fjm_path, *args, **kwargs)
-
-    monkeypatch.setattr(flipjump_quickstart, 'debug', debug)
-    monkeypatch.setattr(flipjump_quickstart, 'run_test_output', _run_test_output_through(debug))
+    headers = _spy_debugged_headers(monkeypatch)
     flags = {'flat_memory': flat_memory, 'io_mode': io_mode}  # unequal pairs: a swap of the two is caught
     kwargs: Dict[str, Any] = {'use_stl': False, 'memory_width': 32, 'show_progress': False, 'print_termination': False}
     if helper == 'assemble_and_run_test_output':
@@ -256,6 +242,22 @@ def test_the_assemble_and_helpers_compile_the_flags_in(
     else:
         getattr(flipjump_quickstart, helper)([fj_path], **kwargs, **flags)
     assert [(h.run_flags, h.io_mode) for h in headers] == [(RUN_FLAG_FLAT_MEMORY if flat_memory else 0, io_mode)]
+
+
+def _spy_debugged_headers(monkeypatch: pytest.MonkeyPatch) -> List[FjmHeader]:
+    """record the header of every .fjm that debug() or run_test_output() runs (on a standard device: whatever io mode
+    was compiled in, a test opens no window)"""
+    headers: List[FjmHeader] = []
+    real_debug = flipjump_quickstart.debug
+
+    def debug(fjm_path: Path, *args: Any, **kwargs: Any) -> Any:
+        headers.append(read_fjm_header(fjm_path))
+        kwargs['io_device'] = StandardIO(False)
+        return real_debug(fjm_path, *args, **kwargs)
+
+    monkeypatch.setattr(flipjump_quickstart, 'debug', debug)
+    monkeypatch.setattr(flipjump_quickstart, 'run_test_output', _run_test_output_through(debug))
+    return headers
 
 
 def _run_test_output_through(debug: Any) -> Any:
@@ -276,25 +278,16 @@ def test_the_compiled_io_mode_is_standard_by_default(
 ) -> None:
     fj_path = tmp_path / 'p.fj'
     fj_path.write_text(MINIMAL_STARTUP + '\nstartup\nloop: ;loop\n')
-    io_modes: List[int] = []
-    real_debug = flipjump_quickstart.debug
-
-    def debug(fjm_path: Path, *args: Any, **kwargs: Any) -> Any:
-        io_modes.append(read_fjm_header(fjm_path).io_mode)
-        kwargs['io_device'] = StandardIO(False)  # whatever was compiled in: no window in a test
-        return real_debug(fjm_path, *args, **kwargs)
-
-    monkeypatch.setattr(flipjump_quickstart, 'debug', debug)
-    monkeypatch.setattr(flipjump_quickstart, 'run_test_output', _run_test_output_through(debug))
+    headers = _spy_debugged_headers(monkeypatch)
     kwargs: Dict[str, Any] = {'use_stl': False, 'memory_width': 32, 'show_progress': False}
     if helper == 'assemble':
         flipjump_quickstart.assemble([fj_path], tmp_path / 'p.fjm', **kwargs)
-        io_modes.append(read_fjm_header(tmp_path / 'p.fjm').io_mode)
+        headers.append(read_fjm_header(tmp_path / 'p.fjm'))
     elif helper == 'assemble_and_run_test_output':
         flipjump_quickstart.assemble_and_run_test_output([fj_path], b'', b'', print_termination=False, **kwargs)
     else:
         getattr(flipjump_quickstart, helper)([fj_path], print_termination=False, **kwargs)
-    assert io_modes == [IO_MODE_STANDARD]
+    assert [header.io_mode for header in headers] == [IO_MODE_STANDARD]
 
 
 # --- one header read per run ---
@@ -347,13 +340,7 @@ def test_the_cli_leaves_the_device_to_debug(tmp_path: Path, monkeypatch: pytest.
 def test_debug_runs_with_the_io_mode_it_is_given(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     fjm_path = assemble_to_path(high_segment_program(1 << 10), tmp_path, memory_width=32)
     patch_run_header(fjm_path, io_mode=IO_MODE_PC)
-    modes: List[str] = []
-
-    def make(mode: str) -> Any:
-        modes.append(mode)
-        return StandardIO(False)
-
-    monkeypatch.setattr(flipjump_quickstart, 'make_io_device', make)
+    modes = spy_io_modes(monkeypatch)
     run_kwargs: Dict[str, Any] = {'show_progress': False, 'print_termination': False}
     flipjump_quickstart.debug(fjm_path, None, io_mode='standard', **run_kwargs)
     flipjump_quickstart.debug(fjm_path, None, **run_kwargs)  # the control: the compiled mode

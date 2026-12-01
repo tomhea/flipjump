@@ -19,35 +19,9 @@ from flipjump.assembler.inner_classes.table_pool import BlockPool
 from flipjump.utils.exceptions import FlipJumpException
 from tests.unit.pool_fuzzer import run
 
+# the tiny runtime and the declared four-entry table (startup, outc, halt, my.__relocatable__.table): the D cases' file
+RUNTIME = Path(__file__).parent / 'pool_gaps' / 'd00_scaffold.fj'
 SCAFFOLD = """
-dw = 2 * w
-def startup @ code_start > IO {
-    ;code_start
-  IO:
-    ;0
-  code_start:
-}
-def outbit b < IO {
-    IO + b;
-}
-def outc c {
-    rep(8, i) outbit (c >> i) & 1
-}
-def halt @ l {
-  l:
-    ;l
-}
-ns my {
-  ns __relocatable__ {
-    def table start, e0, e1, e2, e3 {
-      start:
-        ;e0
-        ;e1
-        ;e2
-        ;e3
-    }
-  }
-}
 // dispatch through x (a cell: an op whose jump word holds value*dw): prints A..D by x's value
 def show x @ T, end, a, b, c, d, fin {
     wflip x+w, T, x
@@ -260,7 +234,7 @@ def segments_fuzz_case(seed: int, memory_width: int, scratch: Path, timeout: flo
     program = SegmentsProgram(random.Random(seed), memory_width)  # nosec B311 - deterministic test data
     scaffold, source, plain = scratch / 'scaffold.fj', scratch / f'segments_{seed}.fj', scratch / 'plain.fjm'
     scaffold.write_text(SCAFFOLD)
-    files = [scaffold, source]
+    files = [RUNTIME, scaffold, source]
     _plain_build(program, files, plain, memory_width)
     expected = run(plain, timeout)
     if expected[1] != 'looping':

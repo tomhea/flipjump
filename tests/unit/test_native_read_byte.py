@@ -21,16 +21,17 @@ from typing import Any, List, Optional, Tuple
 
 import pytest
 
-from flipjump.interpreter import fjm_run
+from flipjump.fjm import fjm_reader
 from flipjump.interpreter.io_devices.FixedIO import FixedIO
 from flipjump.interpreter.io_devices.IODevice import IODevice
 from flipjump.utils.classes import TerminationCause
-from flipjump.utils.exceptions import FlipJumpRuntimeException
+from flipjump.utils.exceptions import FlipJumpRuntimeException, IOReadOnEOF
 from tests.unit.unit_utils import (
     CAT_PROGRAM,
     RecordingIO,
     overrides,
     assemble_to_path,
+    load_native_core,
     native_engine_required,
     run_recorded,
 )
@@ -223,16 +224,8 @@ def test_only_a_device_with_its_own_read_byte_is_read_by_byte() -> None:
 def test_reset_drops_the_buffered_input_bits(tmp_path: Path) -> None:
     """a run that takes 1 bit of a fetched byte leaves 7 buffered; after reset() (a fresh stream) the next run fetches
     a byte again; without reset the next run takes its bit from the buffer"""
-    from flipjump.fjm import fjm_reader
-    from flipjump.utils.exceptions import IOReadOnEOF
-    from flipjump.utils.progress import ProgressBar
-
     fjm_path = assemble_to_path(ONE_BIT_PROGRAM, tmp_path, use_stl=True)
-    header = fjm_reader.read_fjm_header(fjm_path)
-    with ProgressBar('', show_progress=False) as progress:
-        core = fjm_run._load_native(
-            fjm_path, header, fjm_run.FlatWindow(fjm_run.DEFAULT_FLAT_MAX_WORDS, False, 'default'), progress
-        )
+    core = load_native_core(fjm_path)
     core.freeze()
     calls = []
     for do_reset in (True, False, True):
@@ -248,16 +241,9 @@ def test_reset_drops_the_buffered_input_bits(tmp_path: Path) -> None:
 def test_reinit_drops_the_buffered_input_bits(tmp_path: Path) -> None:
     """a run that takes 1 bit of a fetched byte leaves 7 buffered; Memory.__init__ on the live object (then the same
     program loaded again) starts a fresh stream, so the next run fetches a byte again"""
-    from flipjump.fjm import fjm_reader
-    from flipjump.utils.exceptions import IOReadOnEOF
-    from flipjump.utils.progress import ProgressBar
-
     fjm_path = assemble_to_path(ONE_BIT_PROGRAM, tmp_path, use_stl=True)
     header = fjm_reader.read_fjm_header(fjm_path)
-    with ProgressBar('', show_progress=False) as progress:
-        core = fjm_run._load_native(
-            fjm_path, header, fjm_run.FlatWindow(fjm_run.DEFAULT_FLAT_MAX_WORDS, False, 'default'), progress
-        )
+    core = load_native_core(fjm_path)
     calls = []
     for do_reinit in (False, True):
         if do_reinit:

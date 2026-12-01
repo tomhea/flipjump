@@ -13,7 +13,7 @@ from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tupl
 
 import pytest
 
-from flipjump import assemble
+from flipjump import assemble, flipjump_quickstart
 from flipjump.assembler.inner_classes.expr import Expr
 from flipjump.assembler.inner_classes.offset_guard import OffsetGuard
 from flipjump.assembler.inner_classes.table_pool import (
@@ -23,12 +23,13 @@ from flipjump.assembler.inner_classes.table_pool import (
     heat_key,
 )
 from flipjump.fjm.fjm_consts import FJMVersion, HEADER_BASE_SIZE
-from flipjump.fjm.fjm_reader import FjmHeader, GarbageHandling, Reader
+from flipjump.fjm.fjm_reader import FjmHeader, GarbageHandling, Reader, read_fjm_header
 from flipjump.fjm.fjm_writer import Writer
 from flipjump.interpreter import fjm_run
-from flipjump.interpreter.fjm_run import FlatWindow, TerminationStatistics
+from flipjump.interpreter.fjm_run import DEFAULT_FLAT_MAX_WORDS, FlatWindow, TerminationStatistics
 from flipjump.interpreter.io_devices.FixedIO import FixedIO
 from flipjump.interpreter.io_devices.IODevice import IODevice
+from flipjump.interpreter.io_devices.StandardIO import StandardIO
 from flipjump.utils.constants import DEFAULT_MAX_MACRO_RECURSION_DEPTH
 from flipjump.utils.progress import ProgressBar
 
@@ -310,6 +311,25 @@ def patch_run_header(fjm_path: Path, *, run_flags: int = 0, io_mode: int = 0) ->
     raw = bytearray(fjm_path.read_bytes())
     struct.pack_into('<LL', raw, HEADER_BASE_SIZE, run_flags, io_mode)
     fjm_path.write_bytes(bytes(raw))
+
+
+def load_native_core(fjm_path: Path, flat_max_words: int = DEFAULT_FLAT_MAX_WORDS) -> Any:
+    """the native engine's memory with the .fjm loaded into it, as a run loads it"""
+    with ProgressBar('', show_progress=False) as progress:
+        window = FlatWindow(flat_max_words, False, 'flat_max_words')
+        return fjm_run._load_native(fjm_path, read_fjm_header(fjm_path), window, progress)
+
+
+def spy_io_modes(monkeypatch: pytest.MonkeyPatch) -> List[str]:
+    """record the io mode a run builds its device for (and give it a standard device, no window)"""
+    modes: List[str] = []
+
+    def make(mode: str) -> Any:
+        modes.append(mode)
+        return StandardIO(False)
+
+    monkeypatch.setattr(flipjump_quickstart, 'make_io_device', make)
+    return modes
 
 
 def spy_engine_runs(monkeypatch: pytest.MonkeyPatch) -> List[Tuple[Optional[int], bool, Optional[str]]]:

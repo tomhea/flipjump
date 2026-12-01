@@ -126,9 +126,7 @@ def test_flat_max_words_parameter_can_raise_the_limit() -> None:
 )
 def test_the_engines_default_window_is_the_pythons(second_segment_start: int, mode: str) -> None:
     # fjm_run passes its DEFAULT_FLAT_MAX_WORDS; a Memory made without a window must get the same one
-    memory = _fjcore.Memory(32)
-    memory.add_segment(0, 8)
-    memory.set_words(0, [128, 0])
+    memory = _looping_memory()
     memory.add_segment(second_segment_start, 8)
     _run_to_looping(memory)
     assert memory.storage_mode == mode
@@ -371,10 +369,8 @@ def test_w64_word_holding_the_garbage_magic_is_real_data() -> None:
     memory.add_segment(0, 16)
     memory.set_words(0, [8 * 64, 0])  # flip bit 0 of word 8 (which holds the magic), loop
     memory.set_word(8, magic)
-    cause, op_count, _, _, _ = memory.run(_unexpected_io, _unexpected_io, IOReadOnEOF)
+    _run_to_looping(memory)
     assert memory.storage_mode == 'flat'
-    assert cause == _fjcore.TERM_LOOPING
-    assert op_count == 1
     assert memory.get_word(8) == magic ^ 1
 
 
@@ -453,9 +449,7 @@ def test_hybrid_segment_straddling_the_cut() -> None:
     memory = _fjcore.Memory(32, flat_max_words=4)
     memory.add_segment(0, 8)
     memory.set_words(0, [192, 0])  # flip bit 0 of word 6 (above the cut, in-segment), loop
-    cause, op_count, _, _, _ = memory.run(_unexpected_io, _unexpected_io, IOReadOnEOF)
-    assert cause == _fjcore.TERM_LOOPING
-    assert op_count == 1
+    _run_to_looping(memory)
     assert memory.storage_mode == 'hybrid'
     assert memory.get_word(6) == 1
 
@@ -542,10 +536,8 @@ def test_w32_word_holding_the_32bit_garbage_magic_is_real_data() -> None:
     memory.add_segment(0, 16)
     memory.set_words(0, [8 * 32, 0])  # flip bit 0 of word 8 (which holds the magic), loop
     memory.set_word(8, magic)
-    cause, op_count, _, _, _ = memory.run(_unexpected_io, _unexpected_io, IOReadOnEOF)
+    _run_to_looping(memory)
     assert memory.storage_mode == 'flat'
-    assert cause == _fjcore.TERM_LOOPING
-    assert op_count == 1
     assert memory.get_word(8) == magic ^ 1
 
 
@@ -584,8 +576,7 @@ def test_overlapping_segments_keep_the_magic_word_check_correct() -> None:
     memory.add_segment(8, 16)
     memory.set_words(0, [20 * 32, 0])
     memory.set_word(20, magic)
-    cause, op_count, _, _, _ = memory.run(_unexpected_io, _unexpected_io, IOReadOnEOF)
-    assert cause == _fjcore.TERM_LOOPING and op_count == 1
+    _run_to_looping(memory)
     assert memory.get_word(20) == magic ^ 1
 
 
@@ -603,9 +594,8 @@ def test_a_word_of_a_wide_segment_past_the_narrow_ones_inside_it_is_in_the_memor
         memory.add_segment(start, length)
     memory.set_words(0, [50 * 32, 0])
     memory.set_word(50, magic)
-    cause, op_count, _, _, _ = memory.run(_unexpected_io, _unexpected_io, IOReadOnEOF)
+    _run_to_looping(memory)
     assert memory.storage_mode == ('paged' if no_flat == '1' else 'flat')
-    assert cause == _fjcore.TERM_LOOPING and op_count == 1
     assert memory.get_word(50) == magic ^ 1
 
 
@@ -619,8 +609,7 @@ def test_segments_that_fill_their_array_are_searched_within_it(segments: int) ->
     last = 4 * (segments - 1)
     memory.set_words(0, [last * 32, 0])
     memory.set_word(last, 6)
-    cause, op_count, _, _, _ = memory.run(_unexpected_io, _unexpected_io, IOReadOnEOF)
-    assert cause == _fjcore.TERM_LOOPING and op_count == 1
+    _run_to_looping(memory)
     assert memory.get_word(last) == 7
 
 

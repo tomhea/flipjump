@@ -13,14 +13,15 @@ from typing import Any, List, Tuple
 
 import pytest
 
-from flipjump.interpreter import fjm_run
 from flipjump.interpreter.io_devices.FixedIO import FixedIO
 from flipjump.interpreter.io_devices.IODevice import IODevice
+from flipjump.utils.exceptions import IOReadOnEOF
 from tests.unit.unit_utils import (
     CAT_PROGRAM,
     RecordingIO,
     overrides,
     assemble_to_path,
+    load_native_core,
     native_engine_required,
     run_recorded,
 )
@@ -192,16 +193,8 @@ def test_only_a_device_with_its_own_write_byte_gets_bytes() -> None:
 def test_reset_starts_the_device_stream_on_a_byte_boundary(tmp_path: Path) -> None:
     """a run that ends mid-byte leaves the device's phase at 3; reset() (a fresh stream: the per-frame walker's
     fresh device) must gather the next run's first byte again"""
-    from flipjump.fjm import fjm_reader
-    from flipjump.utils.exceptions import IOReadOnEOF
-    from flipjump.utils.progress import ProgressBar
-
     fjm_path = assemble_to_path(ELEVEN_BITS_PROGRAM, tmp_path, use_stl=True)
-    header = fjm_reader.read_fjm_header(fjm_path)
-    with ProgressBar('', show_progress=False) as progress:
-        core = fjm_run._load_native(
-            fjm_path, header, fjm_run.FlatWindow(fjm_run.DEFAULT_FLAT_MAX_WORDS, False, 'default'), progress
-        )
+    core = load_native_core(fjm_path)
     core.freeze()
     kinds = []
     for _ in range(2):
@@ -215,20 +208,12 @@ def test_reset_starts_the_device_stream_on_a_byte_boundary(tmp_path: Path) -> No
 
 @native_engine_required
 def test_a_run_after_a_failed_one_writes_to_its_own_device(tmp_path: Path) -> None:
-    from flipjump.fjm import fjm_reader
-    from flipjump.utils.exceptions import IOReadOnEOF
-    from flipjump.utils.progress import ProgressBar
-
     class BrokenIO(BitInputIO):
         def write_byte(self, byte: int) -> None:
             raise ValueError('device failure')
 
     fjm_path = assemble_to_path(ELEVEN_BITS_PROGRAM, tmp_path, use_stl=True)
-    header = fjm_reader.read_fjm_header(fjm_path)
-    with ProgressBar('', show_progress=False) as progress:
-        core = fjm_run._load_native(
-            fjm_path, header, fjm_run.FlatWindow(fjm_run.DEFAULT_FLAT_MAX_WORDS, False, 'default'), progress
-        )
+    core = load_native_core(fjm_path)
     core.freeze()
     broken = BrokenIO(b'')
     with pytest.raises(ValueError, match='device failure'):
@@ -245,18 +230,10 @@ def test_a_run_after_a_failed_one_writes_to_its_own_device(tmp_path: Path) -> No
 def test_the_engine_keeps_no_reference_to_a_byte_it_wrote(tmp_path: Path) -> None:
     """the int of a byte is one shared object, so a reference the engine kept for each byte it hands to write_byte
     shows in that object's count"""
-    from flipjump.fjm import fjm_reader
-    from flipjump.utils.exceptions import IOReadOnEOF
-    from flipjump.utils.progress import ProgressBar
-
     bytes_out = 200
     program = f"stl.startup\nrep({bytes_out}, i) stl.output 'A'\nstl.loop\n"
     fjm_path = assemble_to_path(program, tmp_path, use_stl=True)
-    header = fjm_reader.read_fjm_header(fjm_path)
-    with ProgressBar('', show_progress=False) as progress:
-        core = fjm_run._load_native(
-            fjm_path, header, fjm_run.FlatWindow(fjm_run.DEFAULT_FLAT_MAX_WORDS, False, 'default'), progress
-        )
+    core = load_native_core(fjm_path)
     written = [0]
 
     def write_byte(byte: int) -> None:

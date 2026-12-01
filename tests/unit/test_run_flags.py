@@ -32,7 +32,6 @@ from flipjump.fjm.fjm_reader import Reader, read_fjm_header
 from flipjump.fjm.fjm_writer import Writer
 from flipjump.interpreter import fjm_run
 from flipjump.interpreter.fjm_run import DEFAULT_FLAT_MAX_WORDS
-from flipjump.interpreter.io_devices.StandardIO import StandardIO
 from flipjump.utils.exceptions import FlipJumpReadFjmException, FlipJumpWriteFjmException
 from flipjump.utils.progress import ProgressBar
 from tests.unit.unit_utils import (
@@ -40,9 +39,11 @@ from tests.unit.unit_utils import (
     MINIMAL_STARTUP,
     assemble_to_path,
     high_segment_program,
+    load_native_core,
     native_engine_required,
     patch_run_header,
     spy_engine_runs,
+    spy_io_modes,
 )
 
 try:
@@ -166,18 +167,6 @@ def test_there_is_no_flags_option(option: str) -> None:
 # --- the CLI: running by the compiled flags ---
 
 
-def _spy_io_modes(monkeypatch: pytest.MonkeyPatch) -> List[str]:
-    """record the io mode a run builds its device for (and give it a standard device, no window)"""
-    modes: List[str] = []
-
-    def make(mode: str) -> Any:
-        modes.append(mode)
-        return StandardIO(False)
-
-    monkeypatch.setattr(flipjump_quickstart, 'make_io_device', make)
-    return modes
-
-
 def test_the_compiled_io_mode_picks_the_device_and_io_overrides_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -189,7 +178,7 @@ def test_the_compiled_io_mode_picks_the_device_and_io_overrides_it(
         (IO_MODE_STANDARD, ['--io', 'pc'], 'pc'),
     ):
         patch_run_header(fjm_path, io_mode=io_mode)
-        modes = _spy_io_modes(monkeypatch)
+        modes = spy_io_modes(monkeypatch)
         assemble_run_according_to_cmd_line_args(cmd_line_args=['--run', '-s', *extra, str(fjm_path)])
         assert modes == [expected], (io_mode, extra)
 
@@ -269,17 +258,11 @@ def test_an_unforced_flat_window_still_falls_back_to_paged(
 # --- the lean native load ---
 
 
-def _lean_load(fjm_path: Path, flat_max_words: int = DEFAULT_FLAT_MAX_WORDS) -> Any:
-    with ProgressBar('', show_progress=False) as progress:
-        window = fjm_run.FlatWindow(flat_max_words, False, 'flat_max_words')
-        return fjm_run._load_native(fjm_path, read_fjm_header(fjm_path), window, progress)
-
-
 def _assert_loaded_like_the_reader(
     fjm_path: Path, flat_max_words: int = DEFAULT_FLAT_MAX_WORDS, core: Any = None
 ) -> None:
     reader = Reader(fjm_path)
-    memory: Any = _lean_load(fjm_path, flat_max_words) if core is None else core
+    memory: Any = load_native_core(fjm_path, flat_max_words) if core is None else core
     mismatches = [address for address, value in reader.memory.items() if memory.get_word(address) != value]
     assert not mismatches, f'{len(mismatches)} words differ, first at {hex(mismatches[0])}'
     for start, end in reader.zeros_boundaries:  # the long reserved tails the Reader leaves implicit
@@ -320,7 +303,7 @@ def test_the_lean_load_equals_the_reader_in_every_storage_mode(tmp_path: Path, f
 def test_the_lean_load_check_catches_a_wrong_word(tmp_path: Path) -> None:
     # the negative control of the checks above: the checker itself must reject an image with one bit off
     fjm_path = assemble_to_path(_TWO_SEGMENTS, tmp_path, memory_width=32, fjm_version=FJMVersion.CompressedVersion)
-    core = _lean_load(fjm_path)
+    core = load_native_core(fjm_path)
     _assert_loaded_like_the_reader(fjm_path, core=core)
     address = Reader(fjm_path).memory_segments[1].segment_start + 1  # a relative jump word
     core.set_word(address, core.get_word(address) ^ 1)
@@ -358,7 +341,7 @@ def _both_readers_reject(path: Path, match: str) -> None:
         Reader(path)
     if _fjcore is not None:
         with pytest.raises(FlipJumpReadFjmException, match=match):
-            _lean_load(path)
+            load_native_core(path)
 
 
 @pytest.mark.parametrize('damage', ['cut the last byte', 'cut in the middle', 'empty data'])
@@ -394,7 +377,7 @@ def test_data_that_is_not_whole_words_is_rejected(tmp_path: Path) -> None:
         Reader(path)
     if _fjcore is not None:
         with pytest.raises(FlipJumpReadFjmException, match='whole number'):
-            _lean_load(path)
+            load_native_core(path)
 
 
 def test_data_longer_than_its_segment_is_rejected(tmp_path: Path) -> None:
@@ -415,7 +398,7 @@ def test_a_segment_past_the_address_space_is_a_bad_file(tmp_path: Path) -> None:
     path = tmp_path / 'x.fjm'
     path.write_bytes(_raw_fjm(8, [(0, 2, 0, 2), ((1 << 64) - 2, 4, 0, 0)], bytes([0, 0])))
     with pytest.raises(FlipJumpReadFjmException):
-        _lean_load(path)
+        load_native_core(path)
 
 
 @native_engine_required
@@ -529,7 +512,7 @@ def test_assemble_and_run_in_one_command_uses_the_compiled_io_mode(
 ) -> None:
     fj_path = tmp_path / 'p.fj'
     fj_path.write_text(_looping_source())
-    modes = _spy_io_modes(monkeypatch)
+    modes = spy_io_modes(monkeypatch)
     assemble_run_according_to_cmd_line_args(cmd_line_args=['-s', '--no-stl', '--io-mode', 'pc', str(fj_path)])
     assert modes == ['pc']
 
