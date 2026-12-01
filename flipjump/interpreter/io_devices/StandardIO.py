@@ -8,13 +8,13 @@ a character is its UTF-8 bytes, both ways: a Hebrew letter is read as two bytes,
 import codecs
 from sys import stdin, stdout
 
-from flipjump.interpreter.io_devices.IODevice import IODevice
-from flipjump.utils.exceptions import IOReadOnEOF, IncompleteOutput
+from flipjump.interpreter.io_devices.ByteStreamIO import ByteStreamIO
+from flipjump.utils.exceptions import IOReadOnEOF
 
 ENCODING = 'utf-8'
 
 
-class StandardIO(IODevice):
+class StandardIO(ByteStreamIO):
     """
     read from stdin, write to stdout
     """
@@ -23,20 +23,15 @@ class StandardIO(IODevice):
         """
         @param output_verbose: if true print program's output
         """
+        super().__init__()
         self.output_verbose = output_verbose
-        self._output = bytearray()
         self._shown = codecs.getincrementaldecoder(ENCODING)('replace')  # output bytes -> stdout's characters
 
         self._input = b''  # the bytes of the last character read from stdin, that the program did not read yet
-        self.current_input_byte = 0
-        self.bits_to_read_in_input_byte = 0
-
-        self.current_output_byte = 0
-        self.bits_to_write_in_output_byte = 0
 
     @property
     def outputs_live(self) -> bool:
-        # when verbose, write_bit prints each byte to stdout during the run
+        # when verbose, each output byte is printed to stdout during the run
         return self.output_verbose
 
     def _next_input_byte(self) -> int:
@@ -48,47 +43,8 @@ class StandardIO(IODevice):
         byte, self._input = self._input[0], self._input[1:]
         return byte
 
-    def _show(self, output: bytes) -> None:
+    def _output_byte(self, byte: int) -> None:
         if self.output_verbose:
-            stdout.write(self._shown.decode(output))
+            stdout.write(self._shown.decode(bytes((byte,))))
             stdout.flush()
-
-    def read_bit(self) -> bool:
-        if 0 == self.bits_to_read_in_input_byte:
-            self.current_input_byte = self._next_input_byte()
-            self.bits_to_read_in_input_byte = 8
-
-        bit = (self.current_input_byte & 1) == 1
-        self.current_input_byte >>= 1
-        self.bits_to_read_in_input_byte -= 1
-        return bit
-
-    def write_bit(self, bit: bool) -> None:
-        self.current_output_byte |= bit << self.bits_to_write_in_output_byte
-        self.bits_to_write_in_output_byte += 1
-
-        if 8 == self.bits_to_write_in_output_byte:
-            self._show(bytes((self.current_output_byte,)))
-            self._output.append(self.current_output_byte)
-            self.current_output_byte = 0
-            self.bits_to_write_in_output_byte = 0
-
-    def read_byte(self) -> int:
-        if self.bits_to_read_in_input_byte:  # mid-byte: the bit path
-            return super().read_byte()
-        return self._next_input_byte()
-
-    def write_byte(self, byte: int) -> None:
-        if self.bits_to_write_in_output_byte:  # mid-byte: the bit path
-            super().write_byte(byte)
-            return
-        self._show(bytes((byte,)))
-        self._output.append(byte)
-
-    def get_output(self, *, allow_incomplete_output: bool = False) -> bytes:
-        if not allow_incomplete_output and 0 != self.bits_to_write_in_output_byte:
-            raise IncompleteOutput(
-                "tries to get output when an unaligned number of bits was outputted " "(doesn't divide 8)"
-            )
-
-        return bytes(self._output)
+        super()._output_byte(byte)
