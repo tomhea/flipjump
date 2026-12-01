@@ -23,6 +23,7 @@ from flipjump.fjm.fjm_consts import (
     SEGMENTS_SIZE_FORMAT,
     IO_MODE_NUMBERS,
     SUPPORTED_VERSIONS_NAMES,
+    unsupported_version_message,
     SUPPORTED_MEMORY_WIDTHS_TEXT,
     ARRAY_TYPECODE_BY_WIDTH,
     is_supported_memory_width,
@@ -126,9 +127,7 @@ class Writer:
         if not is_supported_memory_width(memory_width):
             raise FlipJumpWriteFjmException(f"Word size {memory_width} is not {SUPPORTED_MEMORY_WIDTHS_TEXT}.")
         if version not in SUPPORTED_VERSIONS_NAMES:
-            raise FlipJumpWriteFjmException(
-                f'Error: unsupported version ({version}, this program supports {str(SUPPORTED_VERSIONS_NAMES)}).'
-            )
+            raise FlipJumpWriteFjmException(unsupported_version_message(version))
         for bad_flags in (bad_run_flags_message(run_flags), bad_io_mode_message(io_mode)):
             if bad_flags is not None:
                 raise FlipJumpWriteFjmException(bad_flags)

@@ -29,7 +29,6 @@ from flipjump.fjm.fjm_consts import (
     unpack_segments,
     SEGMENTS_SIZE_FORMAT,
     SEGMENTS_SIZE_SIZE,
-    SUPPORTED_VERSIONS_NAMES,
     SUPPORTED_MEMORY_WIDTHS_TEXT,
     ARRAY_TYPECODE_BY_WIDTH,
     is_supported_memory_width,
@@ -38,6 +37,7 @@ from flipjump.fjm.fjm_consts import (
     _LZMA_MAX_DICT_DECOMPRESSION_FILTERS,
     _new_garbage_val,
     unpack_ints,
+    unsupported_version_message,
     FJMVersion,
     bad_io_mode_message,
     bad_run_flags_message,
@@ -93,35 +93,14 @@ class Reader:
         @param header: the file's header, if the caller has read it (read_fjm_header): then it is not read again
         """
         self.garbage_handling = garbage_handling
-
-        try:
-            with open(input_file, 'rb') as fjm_file:
-                header = _header_and_skip_to_data(fjm_file, input_file, header)
-                self.magic, self.reserved = FJ_MAGIC, 0  # (_read_header checked both)
-                self.memory_width, self.version = header.memory_width, header.version
-                self.run_flags, self.io_mode = header.run_flags, header.io_mode
-                data = self._read_decompressed_data(fjm_file)
-                self._init_memory(header.segments, data)
-        except struct.error as se:
-            exception_message = f"Bad file {input_file}, can't unpack. Maybe it's not a .fjm file?"
-            raise FlipJumpReadFjmException(exception_message) from se
-
-    @staticmethod
-    def _decompress_data(compressed_data: bytes) -> bytes:
-        return bytes(_decompress_in_chunks(compressed_data, None))
-
-    def _read_decompressed_data(self, fjm_file: BinaryIO) -> Sequence[int]:
-        """
-        @param fjm_file: [in]: read from this file the data words.
-        @return: the data words (decompressed if it was compressed).
-        """
-        file_data = fjm_file.read()
-        if self.version.compressed:
-            file_data = self._decompress_data(file_data)
-        return _unpack_words_little_endian(file_data, self.memory_width)
+        header, file_data = read_fjm_raw(input_file, header=header)
+        self.magic, self.reserved = FJ_MAGIC, 0  # (_read_header checked both)
+        self.memory_width, self.version = header.memory_width, header.version
+        self.run_flags, self.io_mode = header.run_flags, header.io_mode
+        self._init_memory(header.segments, _unpack_words_little_endian(file_data, header.memory_width))
 
     def _init_memory(self, segments: List[Tuple[int, int, int, int]], data: Sequence[int]) -> None:
-        validate_segments(segments, len(data))
+        """Fill the memory from the segments and their data words (read_fjm_raw validated both)."""
         self.memory = {}
         self.zeros_boundaries = []
 
@@ -241,15 +220,12 @@ class Reader:
         _assert_first_op((seg.segment_start, seg.segment_length) for seg in self.memory_segments)
 
 
-def _unpack_words_little_endian(data: bytes, memory_width: int) -> Sequence[int]:
-    """Return the little-endian `memory_width`-bit words of `data`: a typed array where one fits the width, else a list
-    of ints."""
-    word_bytes = memory_width // 8
-    if len(data) % word_bytes != 0:
-        raise struct.error(f'the data is {len(data)} bytes, not a whole number of {memory_width}-bit words')
+def _unpack_words_little_endian(data: Union[bytes, bytearray], memory_width: int) -> Sequence[int]:
+    """Return the little-endian `memory_width`-bit words of `data` (a whole number of them): a typed array where one
+    fits the width, else a list of ints."""
     typecode = ARRAY_TYPECODE_BY_WIDTH.get(memory_width)
     if typecode is None:
-        return unpack_ints(data, word_bytes)
+        return unpack_ints(data, memory_width // 8)
     words = array(typecode)
     words.frombytes(data)
     if sys.byteorder != 'little':
@@ -291,15 +267,9 @@ class FjmHeader:
         _assert_first_op((start, length) for start, length, _, _ in self.segments)
 
 
-def _validate_header(
-    magic: int, memory_width: int, version: FJMVersion, run_flags: int, io_mode: int, reserved: int
-) -> None:
+def _validate_header(magic: int, memory_width: int, run_flags: int, io_mode: int, reserved: int) -> None:
     if magic != FJ_MAGIC:
         raise FlipJumpReadFjmException(f'Error: bad magic code ({hex(magic)}, should be {hex(FJ_MAGIC)}).')
-    if version not in SUPPORTED_VERSIONS_NAMES:
-        raise FlipJumpReadFjmException(
-            f'Error: unsupported version ({version}, this program supports {str(SUPPORTED_VERSIONS_NAMES)}).'
-        )
     if not is_supported_memory_width(memory_width):
         raise FlipJumpReadFjmException(
             f'Error: unsupported memory width ({memory_width},'
@@ -346,14 +316,12 @@ def _read_header(fjm_file: BinaryIO, input_file: Path) -> FjmHeader:
         try:
             version = FJMVersion(version_number)
         except ValueError:
-            raise FlipJumpReadFjmException(
-                f'Error: unsupported version ({version_number}, this program supports {str(SUPPORTED_VERSIONS_NAMES)}).'
-            ) from None
+            raise FlipJumpReadFjmException(unsupported_version_message(version_number)) from None
         if FJMVersion.BaseVersion == version:
             run_flags, io_mode, reserved = 0, 0, 0
         else:
             run_flags, io_mode, reserved = unpack(HEADER_EXTENSION_FORMAT, fjm_file.read(HEADER_EXTENSION_SIZE))
-        _validate_header(magic, memory_width, version, run_flags, io_mode, reserved)
+        _validate_header(magic, memory_width, run_flags, io_mode, reserved)
         segments = _read_segments(fjm_file, memory_width, version, segment_num)
     except struct.error as se:
         raise FlipJumpReadFjmException(f"Bad file {input_file}, can't unpack. Maybe it's not a .fjm file?") from se
