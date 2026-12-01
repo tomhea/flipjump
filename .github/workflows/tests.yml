@@ -26,14 +26,15 @@ env:
   COLUMNS: 120
 
 jobs:
-  # The regular .fj tests on every supported python, on the three systems. macOS runs the oldest and the newest
-  # python only: its runners are scarce, and a job that gets none fails the run.
+  # The regular .fj tests on every supported python, on the three systems.
   test_py_os_variations:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
         os: [windows-latest, ubuntu-latest, macos-latest]
         python-version: ['3.11', '3.12', '3.13', '3.14', '3.15']
+        # macOS runs only the oldest and the newest python (3.11 and 3.15), to keep the CI fast: GitHub has few macOS
+        # runners, so every macOS job waits in a queue for one, and a job that gets none fails the run.
         exclude:
           - os: macos-latest
             python-version: '3.12'
