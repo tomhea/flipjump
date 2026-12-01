@@ -1,4 +1,6 @@
 # Note: add all job names to the deploy-status.needs.
+# Every job sets up through .github/actions/setup: Python (3.15 unless told), pip install (.[tests] unless told), and
+# with `native: true` the native engine built in the checkout.
 
 name: Tests
 
@@ -24,32 +26,20 @@ jobs:
       matrix:
         os: [windows-latest, ubuntu-latest, macos-latest]
         python-version: ['3.11', '3.12', '3.13', '3.14', '3.15']
-
     steps:
-    - uses: actions/checkout@v5
-    - name: Set up Python ${{ matrix.python-version }}
-      uses: actions/setup-python@v5
-      with:
-        python-version: ${{ matrix.python-version }}
-    - name: Install dependencies
-      run: |
-        python -m pip install --upgrade pip
-        pip install tox tox-gh-actions
-    - name: Test with tox py${{ matrix.python-version }}-${{ matrix.os }}
-      run: tox -v
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+        with:
+          python-version: ${{ matrix.python-version }}
+          install: tox tox-gh-actions
+      - name: Test with tox py${{ matrix.python-version }}-${{ matrix.os }}
+        run: tox -v
 
   linters_checkers:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.15'
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install .[tests]
+      - uses: ./.github/actions/setup
       - name: Mypy, Flake, Bandit, Black
         run: tox -e mypy,flake8,bandit,black
 
@@ -60,14 +50,7 @@ jobs:
       FLIPJUMP_NO_NATIVE: 1
     steps:
       - uses: actions/checkout@v5
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.15'
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install .[tests]
+      - uses: ./.github/actions/setup
       - name: Test pytest
         run: |
           pytest --compile -n auto --all --ignore=tests/unit  --junitxml=./compile-test-results.xml
@@ -81,8 +64,6 @@ jobs:
   # The assembler/interpreter unit-tests (tests/unit). They run as their own job in
   # parallel with the .fj compile/run tests. The --unit-tests flag marks the run as
   # unrelated to the .fj compile/run tests, which lets it be parallelized with -n auto.
-  # pytest imports flipjump from the checkout, so the native engine is built in place
-  # (else every native-engine test is skipped), and the job fails if it is not active.
   # The slow unit-tests (--slow) run on Linux only. The oldest supported python (Linux) runs the fast ones.
   unit_tests:
     runs-on: ${{ matrix.os }}
@@ -96,19 +77,10 @@ jobs:
             python-version: '3.11'
     steps:
       - uses: actions/checkout@v5
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
+      - uses: ./.github/actions/setup
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install .[tests]
-      - name: Build the native engine in place
-        run: |
-          pip install setuptools
-          python setup.py build_ext --inplace
-          python -c "import flipjump, sys; sys.exit(not flipjump.is_native_engine_active())"
+          native: true
       - name: Test pytest
         run: pytest tests/unit --unit-tests --junitxml=./unit-test-results.xml
       - name: Test pytest (the slow unit-tests)
@@ -125,19 +97,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: ./.github/actions/setup
         with:
-          python-version: '3.15'
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install .[tests]
-      - name: Build the native engine in place
-        run: |
-          pip install setuptools
-          python setup.py build_ext --inplace
-          python -c "import flipjump, sys; sys.exit(not flipjump.is_native_engine_active())"
+          native: true
       - name: Test pytest
         run: |
           pytest --compile -n auto --catalog --ignore=tests/unit --junitxml=./catalog-compile-test-results.xml
@@ -152,14 +114,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.15'
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install .[tests]
+      - uses: ./.github/actions/setup
       - name: Build the native engine in place, with AddressSanitizer
         env:
           CFLAGS: -fsanitize=address -fno-omit-frame-pointer -g
@@ -181,14 +136,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: ./.github/actions/setup
         with:
-          python-version: '3.15'
-      - name: Install flipjump
-        run: |
-          python -m pip install --upgrade pip
-          pip install .
+          install: .
       - name: Run it from outside the checkout
         working-directory: ${{ runner.temp }}
         run: |
@@ -212,14 +162,9 @@ jobs:
       FLIPJUMP_REAL_WINDOW_TESTS: 1
     steps:
       - uses: actions/checkout@v5
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: ./.github/actions/setup
         with:
-          python-version: '3.15'
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install .[tests,io]
+          install: .[tests,io]
       - name: Test pytest
         shell: bash
         run: >
