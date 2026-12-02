@@ -44,7 +44,7 @@ README_EXAMPLE = bytes.fromhex('01 0400 0300 08' '11' '30 05' '1F' '3D' 'FF' '1F
 README_EXAMPLE_PROGRAM = '''
 stl.startup
 stl.screen.init_screen 4, 3, 8
-stl.screen.draw_collines
+stl.screen.draw_collines_header
 stl.output_char 0x30
 stl.output_char 0x05
 stl.output_char 0x1F
@@ -108,7 +108,7 @@ stl.screen.define_palette 4, 1, 0, 0, 0x332211
 stl.screen.select_palette 1
 stl.screen.set_window_icon_header 1, 1
 stl.screen.output_bits 8, 0
-stl.screen.draw_collines
+stl.screen.draw_collines_header
 stl.screen.output_bits 4, 0
 stl.screen.output_bits 4, 2
 stl.screen.output_bits 4, 0
@@ -148,7 +148,7 @@ def test_the_setup_commands_reach_the_screen(tmp_path: Path) -> None:
 DRAW_RAW_PROGRAM = '''
 stl.startup
 stl.screen.init_screen 3, 1, 4
-stl.screen.draw_raw
+stl.screen.draw_raw_header
 stl.screen.output_bits 4, 0x5
 stl.screen.output_bits 4, 0xC
 stl.screen.output_bits 4, 0x7

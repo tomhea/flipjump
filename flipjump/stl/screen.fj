@@ -99,14 +99,14 @@ ns stl {
         // Complexity: 8
         //   draw_raw: [0x10]. This is only the header: the program itself outputs the width*height colours (B bits
         //   each, row-major), then zero bits up to the byte.
-        def draw_raw {
+        def draw_raw_header {
             stl.output_char 0x10
         }
 
         // Complexity: 8
         //   draw_collines: [0x11]. This is only the header: the program itself outputs the column records, then
         //   END_CMD (see end_frame).
-        def draw_collines {
+        def draw_collines_header {
             stl.output_char 0x11
         }
 
