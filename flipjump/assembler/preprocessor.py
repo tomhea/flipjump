@@ -60,15 +60,16 @@ RELOCATABLE_NAMESPACE = '__relocatable__'
 
 
 def macro_resolve_error(
-    curr_tree: CurrTree, msg: str = '', *, orig_exception: Optional[BaseException] = None
+    curr_tree: CurrTree, msg: str = '', *, orig_exception: Optional[BaseException] = None, kind: str = 'Macro Resolve'
 ) -> NoReturn:
     """
     raise a descriptive error (with the macro-expansion trace).
     @param curr_tree: the ops in the macro-calling path to arrive in this macro
     @param msg: the message to show on error
     @param orig_exception: if not None, raise from this base error.
+    @param kind: the error's kind, which its first line names.
     """
-    error_str = "Macro Resolve Error" + (f':\n  {msg}\n' if msg else '.\n')
+    error_str = f"{kind} Error" + (f':\n  {msg}\n' if msg else '.\n')
     if curr_tree:
         error_str += 'Macro call trace:\n'
         for i, op in enumerate(curr_tree):
@@ -694,7 +695,7 @@ def resolve_macro_aux(
             except FlipJumpExprException as e:
                 macro_resolve_error(tree, f"Can't evaluate the condition of {where}.", orig_exception=e)
             if not holds:  # (inside a macro the call trace says where; at the top level, the assert's own place)
-                macro_resolve_error(tree, op.message if tree else f'{op.message}  ({where})')
+                macro_resolve_error(tree, op.message if tree else f'{op.message}  ({where})', kind='Assertion')
 
         else:
             macro_resolve_error(preprocessor_data.curr_tree, f"Can't assemble this opcode - {str(op)}")

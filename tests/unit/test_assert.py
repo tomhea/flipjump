@@ -47,7 +47,7 @@ def test_the_condition_decides(tmp_path: Path, condition: str, holds: bool) -> N
     if holds:
         assemble_to_path(_program(statement), tmp_path)
     else:
-        assert 'the rule' in _refusal(tmp_path, statement)
+        assert _refusal(tmp_path, statement).startswith('Assertion Error:\n  the rule')
 
 
 def test_asserts_that_hold_take_no_space(tmp_path: Path) -> None:
@@ -60,14 +60,14 @@ def test_asserts_that_hold_take_no_space(tmp_path: Path) -> None:
 def test_a_failed_assert_at_the_top_level_says_where_it_is(tmp_path: Path) -> None:
     error = _refusal(tmp_path, 'assert w == 32, "this program needs w=32"')
     place = f"file {tmp_path / 'prog0.fj'} (line {FIRST_LINE})"
-    assert error == f'Macro Resolve Error:\n  this program needs w=32  (the assert at {place})\n'
+    assert error == f'Assertion Error:\n  this program needs w=32  (the assert at {place})\n'
 
 
 def test_a_failed_assert_in_a_macro_shows_the_call_that_broke_the_rule(tmp_path: Path) -> None:
     macro = ['def set_fps fps {', '    assert 0 <= fps && fps <= 255, "set_fps: fps must be 0 to 255"', '}']
     error = _refusal(tmp_path, *macro, 'set_fps 255', 'set_fps 256')
     assert error == (
-        'Macro Resolve Error:\n  set_fps: fps must be 0 to 255\n'
+        'Assertion Error:\n  set_fps: fps must be 0 to 255\n'
         f"Macro call trace:\n  0) macro set_fps(1) (file {tmp_path / 'prog0.fj'} (line {FIRST_LINE + 4}))\n"
     )
 
