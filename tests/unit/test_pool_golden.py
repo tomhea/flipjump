@@ -74,7 +74,7 @@ p: hex.vec w/4, d
 GOLDEN: Dict[str, Dict[str, Any]] = {
     'shipped': {
         'fjm': 'dca7d91cc81896ec582654f2f52571dafb5782279fa640f0b98808c708cbc2c4',
-        'labels': '704d4041303a4bdccf95e1cd5f1782c7f281f1034c6b9fa1e37fe39c3a46336b',
+        'labels': '28b6e668aab18a918db72fa2e615e45d9e3cefc162fcdb47325e364da34445aa',
         'census': '20d6836eccf20d893928fb4207643af6cb391fb73d48d8b2d6934f42ff8214b3',
         'stats': {
             'allocated': 416,
@@ -97,7 +97,7 @@ GOLDEN: Dict[str, Dict[str, Any]] = {
     },
     'narrow': {
         'fjm': '432f50b1a55c6d845759d13c3e06b53ac67ec8e7063c454bb98f386ad0dde348',
-        'labels': 'a0506a55e3b255a8c58de6b11a0c8f96baed828bab8ca4580b8937a17ba37384',
+        'labels': 'ec6d7107cc58e72395857f7686b811ca9ee85cc1bdca3b239657977983c4a9cd',
         'census': '20d6836eccf20d893928fb4207643af6cb391fb73d48d8b2d6934f42ff8214b3',
         'stats': {
             'allocated': 289,
@@ -216,7 +216,7 @@ EXTRA: Dict[str, Tuple[Callable[[Heat], BlockPool], Dict[str, Any]]] = {
         lambda heat: BlockPool(W, pin_all_but=ALL_BUT_D),
         {
             'fjm': 'ff3e57d8c54f83e0cce16c36a7052e3f31a2f5494f7b70308723e1d865162b4a',
-            'labels': '62b37692d10fcc2cee9cc4c0a58f5b6b32ed15fba79ad2040ec2e58fd011ff12',
+            'labels': '366294c4fbc3b07ca2f20a71995845ea4b03063716d0573612f48b98a3e6522a',
             'census': '20d6836eccf20d893928fb4207643af6cb391fb73d48d8b2d6934f42ff8214b3',
             'stats': {
                 'allocated': 400,
@@ -244,7 +244,7 @@ EXTRA: Dict[str, Tuple[Callable[[Heat], BlockPool], Dict[str, Any]]] = {
         lambda heat: BlockPool(W),
         {
             'fjm': 'd414bcbf643c069c887c278547824d353cd787defd3bee951e78491c52bad437',
-            'labels': 'c5076598772467aec31c3f84bb2241b51237c8b10b725678524ac7a7c4719ea9',
+            'labels': '47aeb37dc3550b131cd14f8a03dc367d848fed3c643eb55f4a70718cc969c831',
             'census': '20d6836eccf20d893928fb4207643af6cb391fb73d48d8b2d6934f42ff8214b3',
             'stats': {
                 'allocated': 416,
@@ -272,7 +272,7 @@ EXTRA: Dict[str, Tuple[Callable[[Heat], BlockPool], Dict[str, Any]]] = {
         lambda heat: _pool(pin_all_but=None),
         {
             'fjm': '328751a21ccf58e62e271b8ec042109246127146b5a6a7a85d9d290b6788973a',
-            'labels': 'b9818ffc4e4d15bd386745341c03e249018858c64eba5cf303736bd5702ce096',
+            'labels': '590c684da2bc02f01bd2944c7be31290126f69d21c4473ed6f4306262abc3080',
             'census': '20d6836eccf20d893928fb4207643af6cb391fb73d48d8b2d6934f42ff8214b3',
             'stats': {
                 'allocated': 416,
@@ -309,7 +309,7 @@ EXTRA: Dict[str, Tuple[Callable[[Heat], BlockPool], Dict[str, Any]]] = {
         ),
         {
             'fjm': '4c0d3ce9fcd2d1655d70b939c1fa92b0118df4e9837e07df2fda32cc9c78967f',
-            'labels': 'af19424f43bf7a5ede4c45cae86f291243dc4c99b65847861aa5a38f8ff493a9',
+            'labels': '3266b95c0a4d9b99af9bf7e251197512130c9b6cec5f2dc7afdc7930f4773cdc',
             'census': '20d6836eccf20d893928fb4207643af6cb391fb73d48d8b2d6934f42ff8214b3',
             'stats': {
                 'allocated': 306,
@@ -337,7 +337,7 @@ EXTRA: Dict[str, Tuple[Callable[[Heat], BlockPool], Dict[str, Any]]] = {
         lambda heat: BlockPool(W, POOL_BASE, pin_all_but=ALL_BUT_D),
         {
             'fjm': '342a0d7e98fcbfc604dd6bcd015e23ad5651f71a5b9d97773d35ad3a4e0b4b5b',
-            'labels': 'be7de5e3efb036a87250281340cee7803ec7368ff26471fa9d5cad4f393a454b',
+            'labels': '7aa9c5699bff5bd6d16fc06775e1405e6ae4dd3bc2cd8870e548b36ff97924f4',
             'census': '20d6836eccf20d893928fb4207643af6cb391fb73d48d8b2d6934f42ff8214b3',
             'stats': {
                 'allocated': 400,

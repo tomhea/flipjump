@@ -77,6 +77,7 @@ A configurable json file that maintains ordered lists of the standard library fi
 # Documentation & Complexities
 Every macro is documented with:
 - Its **time complexity** (and if it's significantly different, the **space complexity** as well).
+  - The space complexity doesn't count the ops of a `pad`.
   - The complexities use the **@** sign, which is the log2 of the total number of fj ops in this program (can be it usually will be between 15-25).
   - The reason for this _weird_ log complexity, is that `wflip address, value` has the complexity of the number of on-bits in _value_ (usually an address, so about @/2); And it is widely used.
   - A chained step's wflip (see `hex.tables.chained_jump`) flips only the bits in which two nearby, 16-padded return addresses differ, so it costs 2.3 on average (median 2, and at most 4 in 90% of the steps), not @/2.
