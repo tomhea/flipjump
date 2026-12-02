@@ -54,7 +54,7 @@ Offers macros for manipulating hexadecimal variables and vectors (i.e. numbers):
 - [shifts.fj](hex/shifts.fj) - shl_bit/shr_bit (by 1 bit), shl_hex/shr_hex (by hexes)
 - [math_basic.fj](hex/math_basic.fj) - inc/dec, neg, abs, count_bits, sign_extend
 - [math.fj](hex/math.fj) - add/sub, {add/sub}_shifted, {add/sub}_constant, {add/sub}_hex_shifted_constant
-- [mul.fj](hex/mul.fj) - add_mul, mul (works for signed & unsigned), mul10, mul_low, mul_const, fixed_mul{_low} (signed fixed-point)
+- [mul.fj](hex/mul.fj) - add_mul, mul (works for signed & unsigned), mul10, mul_unrolled, mul_const, fixed_mul{_unrolled} (signed fixed-point)
 - [div.fj](hex/div.fj) - div, idiv (signed), fixed_div (signed fixed-point)
 - [strings.fj](hex/strings.fj) - the byte-buffer block helpers: input_ptr_line, print_ptr_text/line, fill_bytes, copy_bytes
 - [tables_init.fj](hex/tables_init.fj) - hex.init: initializes the "results-tables" of the hex macros (the or, and, add, sub, cmp and mul inits)

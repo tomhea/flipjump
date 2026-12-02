@@ -1,8 +1,8 @@
-// Tests the fixed-point macros (hex.fixed_mul, hex.fixed_mul_low, hex.fixed_div), hex.mul_low and hex.mul_const.
+// Tests the fixed-point macros (hex.fixed_mul, hex.fixed_mul_unrolled, hex.fixed_div), hex.mul_unrolled and hex.mul_const.
 // Signed Q-format edge values (0, the smallest step, +-1.0, +-0.5, the most negative / positive, -eps) at every
 //   pairing, random values, and division by zero. Expected values are python's (seed 20261024):
 //   fixed_mul = floor((a * b) / 16^f), fixed_div = (a * 16^f) / b truncated toward zero, both modulo 16^n;
-//   mul_low and mul_const = (a * b) modulo 16^n. (random.Random(20261024) picks only the random inputs.)
+//   mul_unrolled and mul_const = (a * b) modulo 16^n. (random.Random(20261024) picks only the random inputs.)
 // Each check prints '=' when the result is right. Every result starts as garbage.
 stl.startup
 
@@ -499,81 +499,81 @@ test_fixed_mul 4, 4, 0xad25, 0x90a2, 0x240b
 test_fixed_div 4, 4, 0xad25, 0x90a2, 0xbe75
 // dst aliasing a, or b
 test_fixed_mul_alias 2, 1, 0x32, 0x34, 0xa2, 0
-test_fixed_mul_low_alias 2, 1, 0x32, 0x34, 0xa2, 0
+test_fixed_mul_unrolled_alias 2, 1, 0x32, 0x34, 0xa2, 0
 test_fixed_div_alias 2, 1, 0x32, 0x34, 0xf, 0
 test_fixed_mul_alias 2, 1, 0x32, 0x34, 0xa2, 1
-test_fixed_mul_low_alias 2, 1, 0x32, 0x34, 0xa2, 1
+test_fixed_mul_unrolled_alias 2, 1, 0x32, 0x34, 0xa2, 1
 test_fixed_div_alias 2, 1, 0x32, 0x34, 0xf, 1
 test_fixed_mul_alias 2, 1, 0x7c, 0xc1, 0x17, 0
-test_fixed_mul_low_alias 2, 1, 0x7c, 0xc1, 0x17, 0
+test_fixed_mul_unrolled_alias 2, 1, 0x7c, 0xc1, 0x17, 0
 test_fixed_div_alias 2, 1, 0x7c, 0xc1, 0xe1, 0
 test_fixed_mul_alias 2, 1, 0x7c, 0xc1, 0x17, 1
-test_fixed_mul_low_alias 2, 1, 0x7c, 0xc1, 0x17, 1
+test_fixed_mul_unrolled_alias 2, 1, 0x7c, 0xc1, 0x17, 1
 test_fixed_div_alias 2, 1, 0x7c, 0xc1, 0xe1, 1
 test_fixed_mul_alias 2, 1, 0xf0, 0x80, 0x80, 0
-test_fixed_mul_low_alias 2, 1, 0xf0, 0x80, 0x80, 0
+test_fixed_mul_unrolled_alias 2, 1, 0xf0, 0x80, 0x80, 0
 test_fixed_div_alias 2, 1, 0xf0, 0x80, 0x2, 0
 test_fixed_mul_alias 2, 1, 0xf0, 0x80, 0x80, 1
-test_fixed_mul_low_alias 2, 1, 0xf0, 0x80, 0x80, 1
+test_fixed_mul_unrolled_alias 2, 1, 0xf0, 0x80, 0x80, 1
 test_fixed_div_alias 2, 1, 0xf0, 0x80, 0x2, 1
 test_fixed_mul_alias 4, 1, 0xfcc, 0xdea2, 0xe71, 0
-test_fixed_mul_low_alias 4, 1, 0xfcc, 0xdea2, 0xe71, 0
+test_fixed_mul_unrolled_alias 4, 1, 0xfcc, 0xdea2, 0xe71, 0
 test_fixed_div_alias 4, 1, 0xfcc, 0xdea2, 0xfff9, 0
 test_fixed_mul_alias 4, 1, 0xfcc, 0xdea2, 0xe71, 1
-test_fixed_mul_low_alias 4, 1, 0xfcc, 0xdea2, 0xe71, 1
+test_fixed_mul_unrolled_alias 4, 1, 0xfcc, 0xdea2, 0xe71, 1
 test_fixed_div_alias 4, 1, 0xfcc, 0xdea2, 0xfff9, 1
 test_fixed_mul_alias 4, 1, 0x254e, 0x306a, 0xe124, 0
-test_fixed_mul_low_alias 4, 1, 0x254e, 0x306a, 0xe124, 0
+test_fixed_mul_unrolled_alias 4, 1, 0x254e, 0x306a, 0xe124, 0
 test_fixed_div_alias 4, 1, 0x254e, 0x306a, 0xc, 0
 test_fixed_mul_alias 4, 1, 0x254e, 0x306a, 0xe124, 1
-test_fixed_mul_low_alias 4, 1, 0x254e, 0x306a, 0xe124, 1
+test_fixed_mul_unrolled_alias 4, 1, 0x254e, 0x306a, 0xe124, 1
 test_fixed_div_alias 4, 1, 0x254e, 0x306a, 0xc, 1
 test_fixed_mul_alias 4, 1, 0xfff0, 0x8000, 0x8000, 0
-test_fixed_mul_low_alias 4, 1, 0xfff0, 0x8000, 0x8000, 0
+test_fixed_mul_unrolled_alias 4, 1, 0xfff0, 0x8000, 0x8000, 0
 test_fixed_div_alias 4, 1, 0xfff0, 0x8000, 0x0, 0
 test_fixed_mul_alias 4, 1, 0xfff0, 0x8000, 0x8000, 1
-test_fixed_mul_low_alias 4, 1, 0xfff0, 0x8000, 0x8000, 1
+test_fixed_mul_unrolled_alias 4, 1, 0xfff0, 0x8000, 0x8000, 1
 test_fixed_div_alias 4, 1, 0xfff0, 0x8000, 0x0, 1
 test_fixed_mul_alias 3, 3, 0xfc6, 0x65c, 0xfe8, 0
-test_fixed_mul_low_alias 3, 3, 0xfc6, 0x65c, 0xfe8, 0
+test_fixed_mul_unrolled_alias 3, 3, 0xfc6, 0x65c, 0xfe8, 0
 test_fixed_div_alias 3, 3, 0xfc6, 0x65c, 0xf6f, 0
 test_fixed_mul_alias 3, 3, 0xfc6, 0x65c, 0xfe8, 1
-test_fixed_mul_low_alias 3, 3, 0xfc6, 0x65c, 0xfe8, 1
+test_fixed_mul_unrolled_alias 3, 3, 0xfc6, 0x65c, 0xfe8, 1
 test_fixed_div_alias 3, 3, 0xfc6, 0x65c, 0xf6f, 1
 test_fixed_mul_alias 3, 3, 0x1d, 0xb25, 0xff7, 0
-test_fixed_mul_low_alias 3, 3, 0x1d, 0xb25, 0xff7, 0
+test_fixed_mul_unrolled_alias 3, 3, 0x1d, 0xb25, 0xff7, 0
 test_fixed_div_alias 3, 3, 0x1d, 0xb25, 0xfa1, 0
 test_fixed_mul_alias 3, 3, 0x1d, 0xb25, 0xff7, 1
-test_fixed_mul_low_alias 3, 3, 0x1d, 0xb25, 0xff7, 1
+test_fixed_mul_unrolled_alias 3, 3, 0x1d, 0xb25, 0xff7, 1
 test_fixed_div_alias 3, 3, 0x1d, 0xb25, 0xfa1, 1
 test_fixed_mul_alias 3, 3, 0x0, 0x800, 0x0, 0
-test_fixed_mul_low_alias 3, 3, 0x0, 0x800, 0x0, 0
+test_fixed_mul_unrolled_alias 3, 3, 0x0, 0x800, 0x0, 0
 test_fixed_div_alias 3, 3, 0x0, 0x800, 0x0, 0
 test_fixed_mul_alias 3, 3, 0x0, 0x800, 0x0, 1
-test_fixed_mul_low_alias 3, 3, 0x0, 0x800, 0x0, 1
+test_fixed_mul_unrolled_alias 3, 3, 0x0, 0x800, 0x0, 1
 test_fixed_div_alias 3, 3, 0x0, 0x800, 0x0, 1
 test_fixed_mul_alias 4, 4, 0x154, 0xccfe, 0xffbc, 0
-test_fixed_mul_low_alias 4, 4, 0x154, 0xccfe, 0xffbc, 0
+test_fixed_mul_unrolled_alias 4, 4, 0x154, 0xccfe, 0xffbc, 0
 test_fixed_div_alias 4, 4, 0x154, 0xccfe, 0xf956, 0
 test_fixed_mul_alias 4, 4, 0x154, 0xccfe, 0xffbc, 1
-test_fixed_mul_low_alias 4, 4, 0x154, 0xccfe, 0xffbc, 1
+test_fixed_mul_unrolled_alias 4, 4, 0x154, 0xccfe, 0xffbc, 1
 test_fixed_div_alias 4, 4, 0x154, 0xccfe, 0xf956, 1
 test_fixed_mul_alias 4, 4, 0xe4e5, 0x1785, 0xfd82, 0
-test_fixed_mul_low_alias 4, 4, 0xe4e5, 0x1785, 0xfd82, 0
+test_fixed_mul_unrolled_alias 4, 4, 0xe4e5, 0x1785, 0xfd82, 0
 test_fixed_div_alias 4, 4, 0xe4e5, 0x1785, 0xd8f8, 0
 test_fixed_mul_alias 4, 4, 0xe4e5, 0x1785, 0xfd82, 1
-test_fixed_mul_low_alias 4, 4, 0xe4e5, 0x1785, 0xfd82, 1
+test_fixed_mul_unrolled_alias 4, 4, 0xe4e5, 0x1785, 0xfd82, 1
 test_fixed_div_alias 4, 4, 0xe4e5, 0x1785, 0xd8f8, 1
 test_fixed_mul_alias 4, 4, 0x0, 0x8000, 0x0, 0
-test_fixed_mul_low_alias 4, 4, 0x0, 0x8000, 0x0, 0
+test_fixed_mul_unrolled_alias 4, 4, 0x0, 0x8000, 0x0, 0
 test_fixed_div_alias 4, 4, 0x0, 0x8000, 0x0, 0
 test_fixed_mul_alias 4, 4, 0x0, 0x8000, 0x0, 1
-test_fixed_mul_low_alias 4, 4, 0x0, 0x8000, 0x0, 1
+test_fixed_mul_unrolled_alias 4, 4, 0x0, 0x8000, 0x0, 1
 test_fixed_div_alias 4, 4, 0x0, 0x8000, 0x0, 1
-// mul_low, mul_const
-test_mul_low 1, 0x7, 0xe, 0x2
-test_mul_low 1, 0xf, 0xf, 0x1
-test_mul_low 1, 0x0, 0xf, 0x0
+// mul_unrolled, mul_const
+test_mul_unrolled 1, 0x7, 0xe, 0x2
+test_mul_unrolled 1, 0xf, 0xf, 0x1
+test_mul_unrolled 1, 0x0, 0xf, 0x0
 test_mul_const 1, 0xd, 0x0, 0x0
 test_mul_const 1, 0x3, 0x1, 0x3
 test_mul_const 1, 0xb, 0x2, 0x6
@@ -585,9 +585,9 @@ test_mul_const 1, 0xe, 0x4ecb, 0xa
 test_mul_const 1, 0x3, 0xf, 0xd
 // dst not aliasing src, and dirty (two lines: dst, then src unchanged)
 test_mul_const_apart 4, 0x1234, 10, 0xb608
-test_mul_low 2, 0x49, 0x11, 0xd9
-test_mul_low 2, 0xff, 0xff, 0x1
-test_mul_low 2, 0x1b, 0xff, 0xe5
+test_mul_unrolled 2, 0x49, 0x11, 0xd9
+test_mul_unrolled 2, 0xff, 0xff, 0x1
+test_mul_unrolled 2, 0x1b, 0xff, 0xe5
 test_mul_const 2, 0xd7, 0x0, 0x0
 test_mul_const 2, 0xfe, 0x1, 0xfe
 test_mul_const 2, 0xce, 0x2, 0x9c
@@ -597,9 +597,9 @@ test_mul_const 2, 0xdd, 0x80, 0x80
 test_mul_const 2, 0xb1, 0xff, 0x4f
 test_mul_const 2, 0xdd, 0xa96, 0x7e
 test_mul_const 2, 0x7c, 0xff, 0x84
-test_mul_low 3, 0xb24, 0xb4a, 0x468
-test_mul_low 3, 0xfff, 0xfff, 0x1
-test_mul_low 3, 0x7fc, 0xfff, 0x804
+test_mul_unrolled 3, 0xb24, 0xb4a, 0x468
+test_mul_unrolled 3, 0xfff, 0xfff, 0x1
+test_mul_unrolled 3, 0x7fc, 0xfff, 0x804
 test_mul_const 3, 0xa72, 0x0, 0x0
 test_mul_const 3, 0x387, 0x1, 0x387
 test_mul_const 3, 0xd22, 0x2, 0xa44
@@ -609,9 +609,9 @@ test_mul_const 3, 0x4c0, 0x80, 0x0
 test_mul_const 3, 0x8dc, 0xff, 0x324
 test_mul_const 3, 0xf0b, 0xd4c5, 0xf77
 test_mul_const 3, 0x60, 0xfff, 0xfa0
-test_mul_low 4, 0xc298, 0x931f, 0xd868
-test_mul_low 4, 0xffff, 0xffff, 0x1
-test_mul_low 4, 0x5b8b, 0xffff, 0xa475
+test_mul_unrolled 4, 0xc298, 0x931f, 0xd868
+test_mul_unrolled 4, 0xffff, 0xffff, 0x1
+test_mul_unrolled 4, 0x5b8b, 0xffff, 0xa475
 test_mul_const 4, 0xc760, 0x0, 0x0
 test_mul_const 4, 0x7b97, 0x1, 0x7b97
 test_mul_const 4, 0x2d47, 0x2, 0x5a8e
@@ -621,9 +621,9 @@ test_mul_const 4, 0x3e33, 0x80, 0x1980
 test_mul_const 4, 0x3017, 0xff, 0xe6e9
 test_mul_const 4, 0x1134, 0xb466, 0x6ab8
 test_mul_const 4, 0xa473, 0xffff, 0x5b8d
-test_mul_low 7, 0x769023e, 0x866ed07, 0xfa675b2
-test_mul_low 7, 0xfffffff, 0xfffffff, 0x1
-test_mul_low 7, 0x681c4a4, 0xfffffff, 0x97e3b5c
+test_mul_unrolled 7, 0x769023e, 0x866ed07, 0xfa675b2
+test_mul_unrolled 7, 0xfffffff, 0xfffffff, 0x1
+test_mul_unrolled 7, 0x681c4a4, 0xfffffff, 0x97e3b5c
 test_mul_const 7, 0xae8bca1, 0x0, 0x0
 test_mul_const 7, 0x56d4d2, 0x1, 0x56d4d2
 test_mul_const 7, 0x7866384, 0x2, 0xf0cc708
@@ -633,9 +633,9 @@ test_mul_const 7, 0x9c00dc7, 0x80, 0x6e380
 test_mul_const 7, 0x753d4c7, 0xff, 0xc80f239
 test_mul_const 7, 0xa637527, 0xecda, 0x8b1b736
 test_mul_const 7, 0x76eb5fd, 0xfffffff, 0x8914a03
-test_mul_low 8, 0x5ee196a5, 0xff62ae13, 0x654c543f
-test_mul_low 8, 0xffffffff, 0xffffffff, 0x1
-test_mul_low 8, 0x91302f8d, 0xffffffff, 0x6ecfd073
+test_mul_unrolled 8, 0x5ee196a5, 0xff62ae13, 0x654c543f
+test_mul_unrolled 8, 0xffffffff, 0xffffffff, 0x1
+test_mul_unrolled 8, 0x91302f8d, 0xffffffff, 0x6ecfd073
 test_mul_const 8, 0x75ea3966, 0x0, 0x0
 test_mul_const 8, 0x842f4bfe, 0x1, 0x842f4bfe
 test_mul_const 8, 0xa4361b52, 0x2, 0x486c36a4
@@ -645,9 +645,9 @@ test_mul_const 8, 0x4f985d41, 0x80, 0xcc2ea080
 test_mul_const 8, 0x846bde33, 0xff, 0xe77254cd
 test_mul_const 8, 0x5ad30fe5, 0x47d3, 0x655e9cbf
 test_mul_const 8, 0x1719f249, 0xffffffff, 0xe8e60db7
-test_mul_low 16, 0x83824a9748f94a3d, 0x2160705a2f3be5da, 0xecef38a272c0c8f2
-test_mul_low 16, 0xffffffffffffffff, 0xffffffffffffffff, 0x1
-test_mul_low 16, 0xa631b66733e54a2b, 0xffffffffffffffff, 0x59ce4998cc1ab5d5
+test_mul_unrolled 16, 0x83824a9748f94a3d, 0x2160705a2f3be5da, 0xecef38a272c0c8f2
+test_mul_unrolled 16, 0xffffffffffffffff, 0xffffffffffffffff, 0x1
+test_mul_unrolled 16, 0xa631b66733e54a2b, 0xffffffffffffffff, 0x59ce4998cc1ab5d5
 test_mul_const 16, 0x6d6e70427fff63e0, 0x0, 0x0
 test_mul_const 16, 0xbc64cd0bc5c140f0, 0x1, 0xbc64cd0bc5c140f0
 test_mul_const 16, 0x27e1c3b589d40e40, 0x2, 0x4fc3876b13a81c80
@@ -664,11 +664,11 @@ stl.loop
 hex.init
 
 
-// fixed_mul and fixed_mul_low (one line each), each into its own result, which starts as garbage.
+// fixed_mul and fixed_mul_unrolled (one line each), each into its own result, which starts as garbage.
 def test_fixed_mul n, f, a, b, expected @ x, y, res, res_low, end {
     hex.fixed_mul n, f, res, x, y
     check n, res, expected
-    hex.fixed_mul_low n, f, res_low, x, y
+    hex.fixed_mul_unrolled n, f, res_low, x, y
     check n, res_low, expected
     ;end
   x: hex.vec n, a
@@ -688,9 +688,9 @@ def test_fixed_mul_alias n, f, a, b, expected, which @ x, y, end {
   y: hex.vec n, b
   end:
 }
-def test_fixed_mul_low_alias n, f, a, b, expected, which @ x, y, end {
-    rep(which == 0, i) hex.fixed_mul_low n, f, x, x, y
-    rep(which == 1, i) hex.fixed_mul_low n, f, y, x, y
+def test_fixed_mul_unrolled_alias n, f, a, b, expected, which @ x, y, end {
+    rep(which == 0, i) hex.fixed_mul_unrolled n, f, x, x, y
+    rep(which == 1, i) hex.fixed_mul_unrolled n, f, y, x, y
     check n, which ? y : x, expected
     ;end
   x: hex.vec n, a
@@ -736,8 +736,8 @@ def test_fixed_div_by_zero n, f, a @ x, y, res, div0, end {
   end:
 }
 
-def test_mul_low n, a, b, expected @ x, y, res, end {
-    hex.mul_low n, res, x, y
+def test_mul_unrolled n, a, b, expected @ x, y, res, end {
+    hex.mul_unrolled n, res, x, y
     check n, res, expected
     ;end
   x: hex.vec n, a

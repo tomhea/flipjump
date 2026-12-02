@@ -257,15 +257,17 @@ ns hex {
 ns hex {
     //  Time Complexity: n^2(1.5@+19) + n(10.5@+73)
     // Space Complexity: n^2(1.5@+27) + n(10.5@+102)
-    //   res[:n] = a[:n] * b[:n]    (the low n hexes of the product, like hex.mul)
+    //   res[:n] = a[:n] * b[:n]    (the same result as hex.mul)
     //
+    // The rows of the multiplication are written out one after the other, with no loop: row j adds a[:n-j] * b[j]
+    //   into res[j:n] (only the hexes that land inside res), and is skipped when b[j] is 0.
     // res,a,b are hex[:n]; res must not alias a or b.
     // @requires hex.add.init & hex.mul.init (or hex.init)
-    def mul_low n, res, a, b {
+    def mul_unrolled n, res, a, b {
         .zero n, res
-        rep(n, j) .mul_low.row n, j, res, a, b+j*dw
+        rep(n, j) .mul_unrolled.row n, j, res, a, b+j*dw
     }
-    ns mul_low {
+    ns mul_unrolled {
         //  Time Complexity: (m-j)(3@+38)
         // Space Complexity: (m-j)(3@+54)
         //   res[j:m] += wa[:m-j] * wbj    (skipped when wbj is 0)
@@ -311,14 +313,14 @@ ns hex {
     // a,b,dst are signed Q-format hex[:n] with f fraction-hexes (dst may alias a/b).
     // @Assumes: 0 < f <= n.
     // @requires hex.add.init & hex.mul.init (or hex.init)
-    def fixed_mul_low n, f, dst, a, b @ wide_a, product, sign_hex, negative, positive, end {
+    def fixed_mul_unrolled n, f, dst, a, b @ wide_a, product, sign_hex, negative, positive, end {
         .mov n, wide_a, a
         .sign_extend n+f, n, wide_a
         .zero n+f, product
-        rep(n, j) .mul_low.row n+f, j, product, wide_a, b+j*dw
+        rep(n, j) .mul_unrolled.row n+f, j, product, wide_a, b+j*dw
         .sign n, b, negative, positive
       negative:
-        rep(f, k) .mul_low.row n+f, n+k, product, wide_a, sign_hex
+        rep(f, k) .mul_unrolled.row n+f, n+k, product, wide_a, sign_hex
       positive:
         .mov n, dst, product+f*dw
         ;end
