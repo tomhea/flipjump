@@ -69,12 +69,11 @@ v: hex.hex
 p: hex.vec w/4, d
 """
 
-# each configuration's digests. A label carries its call site's line number, so a comment line added to the stl
-# moves the labels digest, and only it.
+# each configuration's digests. (A line added to the stl moves none of them: see _labels_digest.)
 GOLDEN: Dict[str, Dict[str, Any]] = {
     'shipped': {
         'fjm': 'dca7d91cc81896ec582654f2f52571dafb5782279fa640f0b98808c708cbc2c4',
-        'labels': '28b6e668aab18a918db72fa2e615e45d9e3cefc162fcdb47325e364da34445aa',
+        'labels': 'bbd5ad591042af40d63ca803057eb5434cbf99838e7ae6144f1178b2ec2c0da6',
         'census': '20d6836eccf20d893928fb4207643af6cb391fb73d48d8b2d6934f42ff8214b3',
         'stats': {
             'allocated': 416,
@@ -97,7 +96,7 @@ GOLDEN: Dict[str, Dict[str, Any]] = {
     },
     'narrow': {
         'fjm': '432f50b1a55c6d845759d13c3e06b53ac67ec8e7063c454bb98f386ad0dde348',
-        'labels': 'ec6d7107cc58e72395857f7686b811ca9ee85cc1bdca3b239657977983c4a9cd',
+        'labels': '0711f22515168e57046f79182d2e09110fe462786a1fbd5d18555ec34e4f5a5c',
         'census': '20d6836eccf20d893928fb4207643af6cb391fb73d48d8b2d6934f42ff8214b3',
         'stats': {
             'allocated': 289,
@@ -168,6 +167,21 @@ def _heat(tmp_path: Path) -> Heat:
     return {heat_key(group): sites[group][::-1][:3] for group in biggest}
 
 
+def _labels_digest(labels: Dict[str, int]) -> str:
+    """the sha256 of every label with its address. A label is named by its macro-expansion path without the call
+    sites' file and line numbers (heat_key), so a line added to a source file - a comment in the stl, say - does not
+    move the digest; a label that moves to another address does."""
+    named = sorted((heat_key(name), address) for name, address in labels.items())
+    return hashlib.sha256(json.dumps(named).encode()).hexdigest()
+
+
+def test_the_labels_digest_follows_the_addresses_and_not_the_line_numbers() -> None:
+    labels = {'f1:l5:go(1)---s16:l12:hex.exact_xor(5)---switch': 0x100, 'x': 0x40}
+    other_lines = {'f2:l9:go(1)---s17:l40:hex.exact_xor(5)---switch': 0x100, 'x': 0x40}
+    assert _labels_digest(labels) == _labels_digest(other_lines)
+    assert _labels_digest(labels) != _labels_digest({**labels, 'x': 0x80})  # the control: a label that moved
+
+
 def _digests(tmp_path: Path, heat: Heat, pool: Optional[BlockPool] = None, **knobs: Any) -> Dict[str, Any]:
     pool = _pool(heat, **knobs) if pool is None else pool
     fjm, labels = _assemble(tmp_path, 'golden', pool)
@@ -178,7 +192,7 @@ def _digests(tmp_path: Path, heat: Heat, pool: Optional[BlockPool] = None, **kno
     stats = pool_stats(pool)
     return {
         'fjm': hashlib.sha256(fjm).hexdigest(),
-        'labels': hashlib.sha256(json.dumps(sorted(labels.items())).encode()).hexdigest(),
+        'labels': _labels_digest(labels),
         'census': hashlib.sha256(census_json.encode()).hexdigest(),
         'stats': {
             'allocated': stats['allocated'],
@@ -216,7 +230,7 @@ EXTRA: Dict[str, Tuple[Callable[[Heat], BlockPool], Dict[str, Any]]] = {
         lambda heat: BlockPool(W, pin_all_but=ALL_BUT_D),
         {
             'fjm': 'ff3e57d8c54f83e0cce16c36a7052e3f31a2f5494f7b70308723e1d865162b4a',
-            'labels': '366294c4fbc3b07ca2f20a71995845ea4b03063716d0573612f48b98a3e6522a',
+            'labels': 'd24b8ce144b67f09e7cf42db1c3f8a367e12941778fc86a1dd78b46f53ca07f7',
             'census': '20d6836eccf20d893928fb4207643af6cb391fb73d48d8b2d6934f42ff8214b3',
             'stats': {
                 'allocated': 400,
@@ -244,7 +258,7 @@ EXTRA: Dict[str, Tuple[Callable[[Heat], BlockPool], Dict[str, Any]]] = {
         lambda heat: BlockPool(W),
         {
             'fjm': 'd414bcbf643c069c887c278547824d353cd787defd3bee951e78491c52bad437',
-            'labels': '47aeb37dc3550b131cd14f8a03dc367d848fed3c643eb55f4a70718cc969c831',
+            'labels': '5ee77c31c5cf3282ad35f9494a2bd920050218ed151c1e7d80bde38dff72974e',
             'census': '20d6836eccf20d893928fb4207643af6cb391fb73d48d8b2d6934f42ff8214b3',
             'stats': {
                 'allocated': 416,
@@ -272,7 +286,7 @@ EXTRA: Dict[str, Tuple[Callable[[Heat], BlockPool], Dict[str, Any]]] = {
         lambda heat: _pool(pin_all_but=None),
         {
             'fjm': '328751a21ccf58e62e271b8ec042109246127146b5a6a7a85d9d290b6788973a',
-            'labels': '590c684da2bc02f01bd2944c7be31290126f69d21c4473ed6f4306262abc3080',
+            'labels': 'b42f7b5a7e6423da7b530120f60b081ee49890a63929f4c70e35aed1cc9e2bf7',
             'census': '20d6836eccf20d893928fb4207643af6cb391fb73d48d8b2d6934f42ff8214b3',
             'stats': {
                 'allocated': 416,
@@ -309,7 +323,7 @@ EXTRA: Dict[str, Tuple[Callable[[Heat], BlockPool], Dict[str, Any]]] = {
         ),
         {
             'fjm': '4c0d3ce9fcd2d1655d70b939c1fa92b0118df4e9837e07df2fda32cc9c78967f',
-            'labels': '3266b95c0a4d9b99af9bf7e251197512130c9b6cec5f2dc7afdc7930f4773cdc',
+            'labels': '4c79bb3daba4b0067080b045d995a152d7d1772a36274a49558f08c1157a288a',
             'census': '20d6836eccf20d893928fb4207643af6cb391fb73d48d8b2d6934f42ff8214b3',
             'stats': {
                 'allocated': 306,
@@ -337,7 +351,7 @@ EXTRA: Dict[str, Tuple[Callable[[Heat], BlockPool], Dict[str, Any]]] = {
         lambda heat: BlockPool(W, POOL_BASE, pin_all_but=ALL_BUT_D),
         {
             'fjm': '342a0d7e98fcbfc604dd6bcd015e23ad5651f71a5b9d97773d35ad3a4e0b4b5b',
-            'labels': '7aa9c5699bff5bd6d16fc06775e1405e6ae4dd3bc2cd8870e548b36ff97924f4',
+            'labels': '7c6b06c2c004e245041e14e49aa441753e7f143e934e9420e95c1c35bca56c31',
             'census': '20d6836eccf20d893928fb4207643af6cb391fb73d48d8b2d6934f42ff8214b3',
             'stats': {
                 'allocated': 400,

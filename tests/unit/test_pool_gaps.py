@@ -63,7 +63,8 @@ GUARD_C07_COMPOUND = (
 GUARD_C25 = r'the operand `f1:l20:go\(1\)---T \+ 128` .* leaves the moved table f1:l20:go\(1\)---T at 0x[0-9a-f]+'
 GUARD_C29 = (
     r'the operand `\(\(\(\(b - a\) >> 6\) & 15\) \* 64\)` of the op at 0x140 \(in the top level\) takes the distance '
-    r'across the place of the table f1:l8:hex.xor\(2\)---s16:l12:hex.exact_xor\(5\)---switch, which moved out of 0x100'
+    r'across the place of the table f1:l8:hex.xor\(2\)---s\d+:l\d+:hex.exact_xor\(5\)---switch, '
+    r'which moved out of 0x100'
 )
 GUARD_C35 = (
     r'the operand `L \+ 448` of the op at 0x100 \(in the top level\) reaches across the `pad 8` at 0x140, which pads '
@@ -72,7 +73,7 @@ GUARD_C35 = (
 GUARD_C37 = (
     r'the operand `\(\(end - start\) / 64\)`, the count of the rep at file .*c37_rep_count_across_table.fj \(line 7\) '
     r'\(in the top level\), takes the distance across the place of the table '
-    r'f1:l5:hex.xor\(2\)---s16:l12:hex.exact_xor\(5\)---switch'
+    r'f1:l5:hex.xor\(2\)---s\d+:l\d+:hex.exact_xor\(5\)---switch'
 )
 GUARD_C38 = (
     r'the operand .*\(S - M\).* takes the distance across the start of the segment at 0x4000, which stays where it '
