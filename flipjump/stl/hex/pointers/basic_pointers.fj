@@ -4,7 +4,7 @@ ns hex {
         //       exactly 2^C (256 by default).
         //
         //  Time Complexity: C       (a read's walk through the read table, at most)
-        // Space Complexity: 0.5w + 2^C + B/4 + 3   (default: 0.5w + 261; a wide table adds 2^B+1)
+        // Space Complexity: 0.5w + 2^C + B/4 + 3   (default: 293; a wide table adds 2^B+1)
         //   Initializes the global opcodes and pointer-copies required for the pointers macros.
         //   Initializes the read-byte-handling table and the result/return variables to the read-byte table.
         // C = PTR_CELL_BITS, B = PTR_WIDE. The read table has 2^C entries, one per cell value.

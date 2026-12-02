@@ -82,7 +82,8 @@ Every macro is documented with:
   - The reason for this _weird_ log complexity, is that `wflip address, value` has the complexity of the number of on-bits in _value_ (usually an address, so about @/2); And it is widely used.
   - A chained step's wflip (see `hex.tables.chained_jump`) flips only the bits in which two nearby, 16-padded return addresses differ, so it costs 2.3 on average (median 2, and at most 4 in 90% of the steps), not @/2.
   - The bigger term comes first (`w(0.5@+4) + n(7@+18)`), and a long constant is one letter there, named in a line
-    comment (`// C = PTR_CELL_BITS`).
+    comment (`// C = PTR_CELL_BITS`). Such a line also gives its default, `(default: 425)`: its value for w=64, @=25
+    and the constants' default values.
 - An explanation about what the macro does (usually in a python-like syntax).
 - The type of each of the parameters (bit/hex/bit.vec/hex.vec/constant/address and so on).
   - if a parameter is called bit/hex, it is a bit/hex variable (of size 1).
