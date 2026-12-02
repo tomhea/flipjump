@@ -213,7 +213,7 @@ ns hex {
         //
         // table is a constant address; size is a constant (> 0); idx is an unsigned hex[:idx_n] (idx_n <= w/4).
         // sw = min(w/4, idx_n + ceil(#(size*2w)/4)), the hexes idx*size*2w needs.
-        // @requires hex.add.init (or hex.init)
+        // @requires hex.add.init, and hex.mul.init if size is not a power of 2 (or hex.init)
         def entry_address dst, table, size, idx_n, idx {
             .entry_address dst, table, size*dw, idx_n, idx, (idx_n+((#(size*dw))+3)/4 < w/4) ? idx_n+((#(size*dw))+3)/4 : w/4
         }
@@ -221,7 +221,7 @@ ns hex {
         // Space Complexity: sw(5.5@+137) + w(0.625@+7.25)
         //   dst[:w/4] = table + idx*c      (c = size*2w)
         // table, c are constants (c > 0); idx is an unsigned hex[:idx_n]; sw = the hexes idx*c needs (<= w/4).
-        // @requires hex.add.init (or hex.init)
+        // @requires hex.add.init, and hex.mul.init if c is not a power of 2 (or hex.init)
         def entry_address dst, table, c, idx_n, idx, sw @ scaled, end {
             ..zero sw, scaled
             ..xor idx_n, scaled, idx

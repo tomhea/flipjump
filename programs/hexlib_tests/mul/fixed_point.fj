@@ -657,6 +657,25 @@ test_mul_const 16, 0xa69af4600e90a787, 0x80, 0x4d7a30074853c380
 test_mul_const 16, 0xd72c62f219599875, 0xff, 0x55368f27403edc8b
 test_mul_const 16, 0x825e7dfc8774a860, 0xdee4, 0xd69325fcde93580
 test_mul_const 16, 0xdb630b16bcb8daf7, 0xffffffffffffffff, 0x249cf4e943472509
+// mul_const by a power of two (a shift by whole hexes, by bits, by both, and out of dst), by a c with zero hex
+//   digits inside it, and by a c wider than dst; then dst apart from src for a power of two and for rows
+test_mul_const 4, 0x1234, 0x10, 0x2340
+test_mul_const 4, 0x1234, 0x40, 0x8d00
+test_mul_const 4, 0x1234, 0x100, 0x3400
+test_mul_const 4, 0x1234, 0x8000, 0x0
+test_mul_const 4, 0x1235, 0x8000, 0x8000
+test_mul_const 4, 0x1234, 0x10000, 0x0
+test_mul_const 8, 0x12345678, 0x101, 0x468ace78
+test_mul_const 8, 0x12345678, 0xf00f, 0x22219108
+test_mul_const 8, 0x12345678, 0x10000001, 0x92345678
+test_mul_const 8, 0x9abcdef1, 0x80000000, 0x80000000
+test_mul_const 2, 0x35, 0x1203, 0x9f
+// every hex digit of c is a single bit (8, 4, 2, 1), and c is no power of two
+test_mul_const 4, 0x1234, 0x18, 0xb4e0
+test_mul_const 8, 0x12345678, 0x80800008, 0xcda2b3c0
+test_mul_const 4, 0x1234, 0x8421, 0x28b4
+test_mul_const_apart 8, 0x12345678, 0x40, 0x8d159e00
+test_mul_const_apart 8, 0x12345678, 0x3050, 0x80918580
 
 stl.loop
 
