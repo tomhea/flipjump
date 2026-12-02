@@ -1,0 +1,185 @@
+{
+  "shipped": {
+    "fjm": "dca7d91cc81896ec582654f2f52571dafb5782279fa640f0b98808c708cbc2c4",
+    "labels": "bbd5ad591042af40d63ca803057eb5434cbf99838e7ae6144f1178b2ec2c0da6",
+    "census": "20d6836eccf20d893928fb4207643af6cb391fb73d48d8b2d6934f42ff8214b3",
+    "stats": {
+      "allocated": 416,
+      "deferred": 416,
+      "ungrouped": 0,
+      "declined": 0,
+      "groups": 41,
+      "pinned_words": 41,
+      "broken_groups": 0,
+      "unpins": {},
+      "heat": {
+        "hot_groups": 3,
+        "hot_groups_missing": 0,
+        "hot_groups_ambiguous": 0,
+        "hot_sites_listed": 9,
+        "hot_sites_matched": 9,
+        "hot_sites_width_changed": 0
+      }
+    }
+  },
+  "narrow": {
+    "fjm": "432f50b1a55c6d845759d13c3e06b53ac67ec8e7063c454bb98f386ad0dde348",
+    "labels": "0711f22515168e57046f79182d2e09110fe462786a1fbd5d18555ec34e4f5a5c",
+    "census": "20d6836eccf20d893928fb4207643af6cb391fb73d48d8b2d6934f42ff8214b3",
+    "stats": {
+      "allocated": 289,
+      "deferred": 416,
+      "ungrouped": 0,
+      "declined": 0,
+      "groups": 41,
+      "pinned_words": 13,
+      "broken_groups": 30,
+      "unpins": {
+        "a table of its group is wider than any slot": 12
+      },
+      "heat": {
+        "hot_groups": 3,
+        "hot_groups_missing": 0,
+        "hot_groups_ambiguous": 0,
+        "hot_sites_listed": 9,
+        "hot_sites_matched": 9,
+        "hot_sites_width_changed": 0
+      }
+    }
+  },
+  "flat": {
+    "fjm": "ff3e57d8c54f83e0cce16c36a7052e3f31a2f5494f7b70308723e1d865162b4a",
+    "labels": "d24b8ce144b67f09e7cf42db1c3f8a367e12941778fc86a1dd78b46f53ca07f7",
+    "census": "20d6836eccf20d893928fb4207643af6cb391fb73d48d8b2d6934f42ff8214b3",
+    "stats": {
+      "allocated": 400,
+      "deferred": 416,
+      "ungrouped": 0,
+      "declined": 0,
+      "groups": 41,
+      "pinned_words": 25,
+      "broken_groups": 16,
+      "unpins": {},
+      "heat": {
+        "hot_groups": 0,
+        "hot_groups_missing": 0,
+        "hot_groups_ambiguous": 0,
+        "hot_sites_listed": 0,
+        "hot_sites_matched": 0,
+        "hot_sites_width_changed": 0
+      },
+      "overflowed": 16,
+      "end": 25168896
+    }
+  },
+  "flat_raw": {
+    "fjm": "d414bcbf643c069c887c278547824d353cd787defd3bee951e78491c52bad437",
+    "labels": "5ee77c31c5cf3282ad35f9494a2bd920050218ed151c1e7d80bde38dff72974e",
+    "census": "20d6836eccf20d893928fb4207643af6cb391fb73d48d8b2d6934f42ff8214b3",
+    "stats": {
+      "allocated": 416,
+      "deferred": 416,
+      "ungrouped": 0,
+      "declined": 0,
+      "groups": 0,
+      "pinned_words": 0,
+      "broken_groups": 0,
+      "unpins": {
+        "the pointer runtime": 41
+      },
+      "heat": {
+        "hot_groups": 0,
+        "hot_groups_missing": 0,
+        "hot_groups_ambiguous": 0,
+        "hot_sites_listed": 0,
+        "hot_sites_matched": 0,
+        "hot_sites_width_changed": 0
+      },
+      "overflowed": 0,
+      "end": 234882048
+    }
+  },
+  "raw": {
+    "fjm": "328751a21ccf58e62e271b8ec042109246127146b5a6a7a85d9d290b6788973a",
+    "labels": "b42f7b5a7e6423da7b530120f60b081ee49890a63929f4c70e35aed1cc9e2bf7",
+    "census": "20d6836eccf20d893928fb4207643af6cb391fb73d48d8b2d6934f42ff8214b3",
+    "stats": {
+      "allocated": 416,
+      "deferred": 416,
+      "ungrouped": 0,
+      "declined": 0,
+      "groups": 0,
+      "pinned_words": 0,
+      "broken_groups": 0,
+      "unpins": {
+        "the pointer runtime": 41
+      },
+      "heat": {
+        "hot_groups": 0,
+        "hot_groups_missing": 0,
+        "hot_groups_ambiguous": 0,
+        "hot_sites_listed": 0,
+        "hot_sites_matched": 0,
+        "hot_sites_width_changed": 0
+      },
+      "overflowed": 0,
+      "end": 2382365696
+    }
+  },
+  "overflow": {
+    "fjm": "4c0d3ce9fcd2d1655d70b939c1fa92b0118df4e9837e07df2fda32cc9c78967f",
+    "labels": "4c79bb3daba4b0067080b045d995a152d7d1772a36274a49558f08c1157a288a",
+    "census": "20d6836eccf20d893928fb4207643af6cb391fb73d48d8b2d6934f42ff8214b3",
+    "stats": {
+      "allocated": 306,
+      "deferred": 416,
+      "ungrouped": 0,
+      "declined": 0,
+      "groups": 7,
+      "pinned_words": 7,
+      "broken_groups": 0,
+      "unpins": {
+        "its group got no block": 34
+      },
+      "heat": {
+        "hot_groups": 3,
+        "hot_groups_missing": 0,
+        "hot_groups_ambiguous": 0,
+        "hot_sites_listed": 9,
+        "hot_sites_matched": 9,
+        "hot_sites_width_changed": 0
+      },
+      "overflowed": 110,
+      "end": 2150017024
+    }
+  },
+  "defaults": {
+    "fjm": "342a0d7e98fcbfc604dd6bcd015e23ad5651f71a5b9d97773d35ad3a4e0b4b5b",
+    "labels": "7c6b06c2c004e245041e14e49aa441753e7f143e934e9420e95c1c35bca56c31",
+    "census": "20d6836eccf20d893928fb4207643af6cb391fb73d48d8b2d6934f42ff8214b3",
+    "stats": {
+      "allocated": 400,
+      "deferred": 416,
+      "ungrouped": 0,
+      "declined": 0,
+      "groups": 41,
+      "pinned_words": 25,
+      "broken_groups": 16,
+      "unpins": {},
+      "heat": {
+        "hot_groups": 0,
+        "hot_groups_missing": 0,
+        "hot_groups_ambiguous": 0,
+        "hot_sites_listed": 0,
+        "hot_sites_matched": 0,
+        "hot_sites_width_changed": 0
+      },
+      "overflowed": 16,
+      "end": 2172652544
+    }
+  },
+  "no pool": {
+    "fjm": "12943713a006616659f5d2b48fad28bd4fd54aa63c98a18c7314a2b09f01b221",
+    "labels": "cecdd9d37200fd1eb620ad2f2b35f5679a2a7cfbbef91c1cabf892b31316da71"
+  }
+}
