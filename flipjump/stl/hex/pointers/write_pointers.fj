@@ -91,7 +91,7 @@ ns hex {
     // @Assumes: n >= 1, and src does not overlap ptr.
     // @requires stl.ptr_init (or stl.startup_and_init_all).
     def write_hex n, ptr, src {
-        rep(n < 1, i) .pointers.n_cell_ops__n_must_be_at_least_1
+        assert n >= 1, "hex.write_hex: n must be at least 1"
         .pointers.set_flip_and_jump_pointers ptr
         .pointers.write_cells n, 1, src
     }
@@ -114,7 +114,7 @@ ns hex {
     // @Assumes: n >= 1, and src does not overlap ptr.
     // @requires stl.ptr_init (or stl.startup_and_init_all).
     def write_byte n, ptr, src {
-        rep(n < 1, i) .pointers.n_cell_ops__n_must_be_at_least_1
+        assert n >= 1, "hex.write_byte: n must be at least 1"
         .pointers.set_flip_and_jump_pointers ptr
         .pointers.write_cells n, 2, src
     }

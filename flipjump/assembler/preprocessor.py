@@ -22,6 +22,7 @@ from flipjump.utils.exceptions import FlipJumpPreprocessorException, FlipJumpExp
 from flipjump.utils.functions import readable_int
 from flipjump.assembler.inner_classes.expr import Expr
 from flipjump.assembler.inner_classes.ops import (
+    Assert,
     FlipJump,
     WordFlip,
     Label,
@@ -685,6 +686,15 @@ def resolve_macro_aux(
 
         elif isinstance(op, Reserve):
             _expand_reserve(preprocessor_data, op.eval_new(params_dict))
+
+        elif isinstance(op, Assert):
+            tree, where = preprocessor_data.curr_tree, f'the assert at {op.code_position}'
+            try:
+                holds = op.condition.eval_new(params_dict).exact_eval(preprocessor_data.labels)
+            except FlipJumpExprException as e:
+                macro_resolve_error(tree, f"Can't evaluate the condition of {where}.", orig_exception=e)
+            if not holds:  # (inside a macro the call trace says where; at the top level, the assert's own place)
+                macro_resolve_error(tree, op.message if tree else f'{op.message}  ({where})')
 
         else:
             macro_resolve_error(preprocessor_data.curr_tree, f"Can't assemble this opcode - {str(op)}")

@@ -155,7 +155,7 @@ def test_a_bad_ptr_cell_bits_is_refused_at_assemble_time(tmp_path: Path, bad_bit
     # none of these faults loudly on its own: 7 reads 0x41 back as 0x01, and 4 is a multiple of 4 with dbit+4 < dw,
     # yet wild-jumps, because the byte API writes two hexes into a register sized PTR_CELL_BITS/4
     # (60: a multiple of 4 and >= 8, so only the dw bound refuses it: dbit + 60 >= dw at w=64)
-    with pytest.raises(AssertionError, match='PTR_CELL_BITS__must'):
+    with pytest.raises(AssertionError, match='hex.pointers.PTR_CELL_BITS[: ].*must be'):
         _assemble_at(tmp_path, 'programs/hexlib_tests/basics2/pointer_setters.fj', bad_bits)
 
 
@@ -165,7 +165,7 @@ def test_a_bad_ptr_wide_bits_is_refused_at_assemble_time(tmp_path: Path, cell_bi
     # op; 10 is not a hex boundary; and a "wide" table narrower than the cells (16, 12) inverts which arming bit
     # lands where
     # (8, 60): only the dw bound refuses it
-    with pytest.raises(AssertionError, match='PTR_WIDE_BITS__must'):
+    with pytest.raises(AssertionError, match='hex.pointers.PTR_WIDE_BITS[: ].*must be'):
         _assemble_at(tmp_path, 'programs/hexlib_tests/basics2/wide_cells.fj', cell_bits, bad_wide_bits)
 
 

@@ -110,6 +110,7 @@ In summary, they check:
 | [test_parser.py](unit/test_parser.py)           | the lexer: number formats (dec/hex/bin), char/string literals & escapes, and comment handling                   |
 | [test_preprocessor.py](unit/test_preprocessor.py) | macro parameter-binding, rep-count evaluation, and the used/declared-label collectors                         |
 | [test_assembler.py](unit/test_assembler.py)     | each language rule compiles into a valid .fjm, and the error/edge cases raise the right exception               |
+| [test_assert.py](unit/test_assert.py)           | `assert condition, "message"`: takes no space, stops the assembly with its message and the place          |
 | [test_fjm.py](unit/test_fjm.py)                 | the .fjm Writer/Reader: round-trips (all versions × widths), relative-jumps, garbage-handling, and corrupt files |
 | [test_io_devices.py](unit/test_io_devices.py)   | the IO devices: `FixedIO` bit-ordering/EOF/incomplete-output, and `BrokenIO`                                     |
 | [test_interpreter.py](unit/test_interpreter.py) | the run-loop: each termination cause, the input/EOF path, and the last-ops debugging deque                       |

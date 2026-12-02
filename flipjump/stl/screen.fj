@@ -19,10 +19,10 @@ ns stl {
         // width (1..65534), height (1..65531) and format (the bits per colour: 1-16 for indexed colours, 24 for RGB)
         //   are constants. The screen has at most 2^25 pixels (width * height).
         def init_screen width, height, format {
-            rep(width < 1 || width > 65534, i) .init_screen__width_must_be_1_to_65534
-            rep(height < 1 || height > 65531, i) .init_screen__height_must_be_1_to_65531
-            rep(width * height > (1<<25), i) .init_screen__width_times_height_must_be_at_most_2_pow_25
-            rep((format < 1 || format > 16) && format != 24, i) .init_screen__format_must_be_1_to_16_or_24
+            assert 1 <= width && width <= 65534, "stl.screen.init_screen: width must be 1 to 65534"
+            assert 1 <= height && height <= 65531, "stl.screen.init_screen: height must be 1 to 65531"
+            assert width * height <= (1<<25), "stl.screen.init_screen: width * height must be at most 2^25"
+            assert (1 <= format && format <= 16) || format == 24, "stl.screen.init_screen: format must be 1-16 or 24"
             stl.output_char 0x01
             .output_bits 16, width
             .output_bits 16, height
@@ -35,9 +35,9 @@ ns stl {
         // rgb's bytes 3i, 3i+1, 3i+2 are entry first+i's R, G, B (R the least-significant); missing bytes are 0
         //   (black), bytes beyond the 3(last-first+1) are dropped.
         def define_palette format, slot, first, last, rgb {
-            rep(slot < 0 || slot > 255, i) .define_palette__slot_must_be_0_to_255
-            rep(first < 0 || first > last || last >= 1<<format, i) \
-                .define_palette__need_0_le_first_le_last_below_2_pow_format
+            assert 0 <= slot && slot <= 255, "stl.screen.define_palette: slot must be 0 to 255"
+            assert 0 <= first && first <= last && last < (1<<format), \
+                "stl.screen.define_palette: need 0 <= first <= last < 2^format"
             stl.output_char 0x02
             stl.output_char slot
             .output_bits format, first
@@ -49,7 +49,7 @@ ns stl {
         // Complexity: 16
         //   select_palette: [0x06] [slot:8]  (present then shows the picture through this palette). slot is a constant.
         def select_palette slot {
-            rep(slot < 0 || slot > 255, i) .select_palette__slot_must_be_0_to_255
+            assert 0 <= slot && slot <= 255, "stl.screen.select_palette: slot must be 0 to 255"
             stl.output_char 0x06
             stl.output_char slot
         }
@@ -59,8 +59,8 @@ ns stl {
         //   (id: 0 black/white, 1 grey ramp, 2 EGA-16, 3 xterm-256, 4 RGB cube)
         // slot, id are constants.
         def builtin_palette slot, id {
-            rep(slot < 0 || slot > 255, i) .builtin_palette__slot_must_be_0_to_255
-            rep(id < 0 || id > 4, i) .builtin_palette__id_must_be_0_to_4
+            assert 0 <= slot && slot <= 255, "stl.screen.builtin_palette: slot must be 0 to 255"
+            assert 0 <= id && id <= 4, "stl.screen.builtin_palette: id must be 0 to 4"
             stl.output_char 0x07
             stl.output_char slot
             stl.output_char id
@@ -69,7 +69,7 @@ ns stl {
         // Complexity: 16
         //   set_max_fps: [0x03] [fps:8]  (0 = no cap). fps is a constant.
         def set_max_fps fps {
-            rep(fps < 0 || fps > 255, i) .set_max_fps__fps_must_be_0_to_255
+            assert 0 <= fps && fps <= 255, "stl.screen.set_max_fps: fps must be 0 to 255"
             stl.output_char 0x03
             stl.output_char fps
         }
@@ -89,8 +89,8 @@ ns stl {
         //   width*height colours (B bits each, through the palette selected now), then zero bits up to the byte.
         // width, height (1..255) are constants.
         def set_window_icon_header width, height {
-            rep(width < 1 || width > 255 || height < 1 || height > 255, i) \
-                .set_window_icon_header__sides_must_be_1_to_255
+            assert 1 <= width && width <= 255 && 1 <= height && height <= 255, \
+                "stl.screen.set_window_icon_header: width, height must be 1 to 255"
             stl.output_char 0x05
             stl.output_char width
             stl.output_char height
@@ -104,7 +104,8 @@ ns stl {
         }
 
         // Complexity: 8
-        //   draw_collines: [0x11]  (the column records follow, then END_CMD - see end_frame)
+        //   draw_collines: [0x11]. This is only the header: the program itself outputs the column records, then
+        //   END_CMD (see end_frame).
         def draw_collines {
             stl.output_char 0x11
         }

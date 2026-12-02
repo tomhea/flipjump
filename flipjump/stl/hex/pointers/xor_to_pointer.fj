@@ -57,7 +57,7 @@ ns hex {
     // @Assumes: n >= 1, and hex does not overlap ptr.
     // @requires stl.ptr_init (or stl.startup_and_init_all).
     def xor_hex_to_ptr n, ptr, hex {
-        rep(n < 1, i) .pointers.n_cell_ops__n_must_be_at_least_1
+        assert n >= 1, "hex.xor_hex_to_ptr: n must be at least 1"
         .pointers.set_flip_pointer ptr
         .pointers.xor_hex_to_flip_ptr hex
         rep(n-1, i) .pointers.advance_and_xor_to_flip_ptr 1, hex + (i+1)*dw
@@ -70,7 +70,7 @@ ns hex {
     // @Assumes: n >= 1, and hex does not overlap ptr.
     // @requires stl.ptr_init (or stl.startup_and_init_all).
     def xor_byte_to_ptr n, ptr, hex {
-        rep(n < 1, i) .pointers.n_cell_ops__n_must_be_at_least_1
+        assert n >= 1, "hex.xor_byte_to_ptr: n must be at least 1"
         .pointers.set_flip_pointer ptr
         .pointers.xor_byte_to_flip_ptr hex
         rep(n-1, i) .pointers.advance_and_xor_to_flip_ptr 2, hex + (i+1)*2*dw

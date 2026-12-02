@@ -202,6 +202,18 @@ class Reserve:
             raise FlipJumpExprException(f"Can't calculate reserved bits size on {self.code_position}") from e
 
 
+@dataclass(slots=True, eq=False)
+class Assert:
+    """The python representation of the "assert condition, message" fj-assembly op."""
+
+    condition: Expr
+    message: str
+    code_position: CodePosition
+
+    def all_unknown_labels(self) -> Set[str]:
+        return self.condition.all_unknown_labels()
+
+
 @dataclass(slots=True, eq=False, init=False)
 class MacroCall:
     """
@@ -365,7 +377,7 @@ def get_declared_labels(ops: List[Op]) -> Set[str]:
 
 
 # The input for the preprocessor
-Op = Union[FlipJump, WordFlip, Pad, Label, MacroCall, RepCall, Segment, Reserve]
+Op = Union[FlipJump, WordFlip, Pad, Label, MacroCall, RepCall, Segment, Reserve, Assert]
 
 
 @dataclasses.dataclass

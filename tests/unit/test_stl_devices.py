@@ -184,25 +184,25 @@ stl.loop
         assert _output_bytes(tmp_path, program) == expected
 
 
-# every out-of-range constant is refused at assemble time, by the rule's name (it used to wrap into a different, valid
-# command: `define_palette 8, 256, ...` redefined slot 0, `set_max_fps 300` set 44).
+# every out-of-range constant is refused at assemble time, with the macro's name and its rule (wrapping it would
+# make a different, valid command: `define_palette 8, 256, ...` would define slot 0, `set_max_fps 300` would set 44).
 OUT_OF_RANGE = [
-    ('stl.screen.init_screen 0, 1, 8', 'init_screen__width_must_be_1_to_65534'),
-    ('stl.screen.init_screen 65535, 1, 8', 'init_screen__width_must_be_1_to_65534'),
-    ('stl.screen.init_screen 1, 0, 8', 'init_screen__height_must_be_1_to_65531'),
-    ('stl.screen.init_screen 1, 65532, 8', 'init_screen__height_must_be_1_to_65531'),
-    ('stl.screen.init_screen 4097, 8192, 8', 'init_screen__width_times_height_must_be_at_most_2_pow_25'),
-    ('stl.screen.init_screen 1, 1, 0', 'init_screen__format_must_be_1_to_16_or_24'),
-    ('stl.screen.init_screen 1, 1, 17', 'init_screen__format_must_be_1_to_16_or_24'),
-    ('stl.screen.define_palette 8, 256, 0, 0, 0', 'define_palette__slot_must_be_0_to_255'),
-    ('stl.screen.define_palette 4, 1, 16, 16, 0', 'define_palette__need_0_le_first_le_last_below_2_pow_format'),
-    ('stl.screen.define_palette 4, 1, 2, 1, 0', 'define_palette__need_0_le_first_le_last_below_2_pow_format'),
-    ('stl.screen.select_palette 256', 'select_palette__slot_must_be_0_to_255'),
-    ('stl.screen.builtin_palette 257, 2', 'builtin_palette__slot_must_be_0_to_255'),
-    ('stl.screen.builtin_palette 1, 5', 'builtin_palette__id_must_be_0_to_4'),
-    ('stl.screen.set_max_fps 256', 'set_max_fps__fps_must_be_0_to_255'),
-    ('stl.screen.set_window_icon_header 256, 1', 'set_window_icon_header__sides_must_be_1_to_255'),
-    ('stl.screen.set_window_icon_header 1, 0', 'set_window_icon_header__sides_must_be_1_to_255'),
+    ('stl.screen.init_screen 0, 1, 8', 'stl.screen.init_screen: width must be 1 to 65534'),
+    ('stl.screen.init_screen 65535, 1, 8', 'stl.screen.init_screen: width must be 1 to 65534'),
+    ('stl.screen.init_screen 1, 0, 8', 'stl.screen.init_screen: height must be 1 to 65531'),
+    ('stl.screen.init_screen 1, 65532, 8', 'stl.screen.init_screen: height must be 1 to 65531'),
+    ('stl.screen.init_screen 4097, 8192, 8', 'stl.screen.init_screen: width * height must be at most 2^25'),
+    ('stl.screen.init_screen 1, 1, 0', 'stl.screen.init_screen: format must be 1-16 or 24'),
+    ('stl.screen.init_screen 1, 1, 17', 'stl.screen.init_screen: format must be 1-16 or 24'),
+    ('stl.screen.define_palette 8, 256, 0, 0, 0', 'stl.screen.define_palette: slot must be 0 to 255'),
+    ('stl.screen.define_palette 4, 1, 16, 16, 0', 'stl.screen.define_palette: need 0 <= first <= last < 2^format'),
+    ('stl.screen.define_palette 4, 1, 2, 1, 0', 'stl.screen.define_palette: need 0 <= first <= last < 2^format'),
+    ('stl.screen.select_palette 256', 'stl.screen.select_palette: slot must be 0 to 255'),
+    ('stl.screen.builtin_palette 257, 2', 'stl.screen.builtin_palette: slot must be 0 to 255'),
+    ('stl.screen.builtin_palette 1, 5', 'stl.screen.builtin_palette: id must be 0 to 4'),
+    ('stl.screen.set_max_fps 256', 'stl.screen.set_max_fps: fps must be 0 to 255'),
+    ('stl.screen.set_window_icon_header 256, 1', 'stl.screen.set_window_icon_header: width, height must be 1 to 255'),
+    ('stl.screen.set_window_icon_header 1, 0', 'stl.screen.set_window_icon_header: width, height must be 1 to 255'),
 ]
 
 

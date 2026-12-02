@@ -62,7 +62,7 @@ ns hex {
     // @Assumes: n >= 1, and dst does not overlap ptr.
     // @requires stl.ptr_init (or stl.startup_and_init_all).
     def read_hex n, dst, ptr {
-        rep(n < 1, i) .pointers.n_cell_ops__n_must_be_at_least_1
+        assert n >= 1, "hex.read_hex: n must be at least 1"
         .zero n, dst
         .pointers.set_flip_and_jump_pointers ptr
         .pointers.xor_cells_from_inners_ptrs n, 1, dst
@@ -86,7 +86,7 @@ ns hex {
     // @Assumes: n >= 1, and dst does not overlap ptr.
     // @requires stl.ptr_init (or stl.startup_and_init_all).
     def read_byte n, dst, ptr {
-        rep(n < 1, i) .pointers.n_cell_ops__n_must_be_at_least_1
+        assert n >= 1, "hex.read_byte: n must be at least 1"
         .zero 2*n, dst
         .pointers.set_flip_and_jump_pointers ptr
         .pointers.xor_cells_from_inners_ptrs n, 2, dst

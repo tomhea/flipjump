@@ -38,6 +38,7 @@ from flipjump.assembler.inner_classes.ops import (
     Segment,
     Reserve,
     Pad,
+    Assert,
 )
 
 curr_file: Path
@@ -189,6 +190,7 @@ class FJLexer(sly.Lexer):
         PAD,
         SEGMENT,
         RESERVE,
+        ASSERT,
         ID,
         DOT_ID,
         NUMBER,
@@ -257,6 +259,8 @@ class FJLexer(sly.Lexer):
     ID[r'segment'] = SEGMENT
     # noinspection PyUnresolvedReferences
     ID[r'reserve'] = RESERVE
+    # noinspection PyUnresolvedReferences
+    ID[r'assert'] = ASSERT
 
     LE = "<="
     GE = ">="
@@ -819,6 +823,11 @@ class FJParser(sly.Parser):
     @_('RESERVE expr')
     def statement(self, p: ParsedRule) -> Reserve:
         return Reserve(p.expr, get_position(p.lineno))
+
+    @_('ASSERT expr "," STRING')
+    def statement(self, p: ParsedRule) -> Assert:
+        message = p.STRING.to_bytes((p.STRING.bit_length() + 7) // 8, 'little').decode(errors='replace')
+        return Assert(p.expr, message, get_position(p.lineno))
 
     @_('expressions "," expr')
     def expressions(self, p: ParsedRule) -> List[Expr]:
