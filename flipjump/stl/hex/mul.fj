@@ -122,7 +122,7 @@ ns hex {
         //  Time Complexity: 2@+30      (2.5@+26 when prev_return is 0)
         // Space Complexity: 2@+15      (2.5@+11 when prev_return is 0)
         //   clear_carry as one step of a chain: it also moves .ret from prev_return to this macro's end.
-        // @Assumes: .ret holds prev_return (0 if it's clear), and no other user of .ret (add_mul, mul, clear_carry)
+        // @Assumes: .ret holds prev_return (0 if it's clear), and no other uses of .ret (add_mul, mul, clear_carry)
         //   runs until the chain clears it.
         // @requires hex.add.init & hex.mul.init (or hex.init)
         def chained_clear_carry prev_return @ return < .ret, .add_carry_dst {
@@ -334,8 +334,8 @@ ns hex {
       end:
     }
 
-    //  Time Complexity: r(3@+38) + d(7@+56) + n(3@)        (c a power of two: at most n(6@+7))
-    // Space Complexity: r(3@+54) + d(7@+50) + n(3@+38)     (c a power of two: at most n(6@+136))
+    //  Time Complexity: r(3@+38) + d(7@+56) + n(3@)        (if c a power of two: at most n(6@+7))
+    // Space Complexity: r(3@+54) + d(7@+50) + n(3@+38)     (if c a power of two: at most n(6@+136))
     //   dst[:n] = src[:n] * c    (c is a constant, c >= 0)
     //
     // A row for each non-zero hex digit of c: the row of digit j adds src[:n-j] * that digit into dst[j:n].
