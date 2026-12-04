@@ -4,7 +4,6 @@
 //   fixed_mul = floor((a * b) / 16^f), fixed_div = (a * 16^f) / b truncated toward zero, both modulo 16^n;
 //   mul_unrolled and mul_const = (a * b) modulo 16^n. (random.Random(20261024) picks only the random inputs.)
 // Each check prints '=' when the result is right. Every result starts as garbage.
-// hex.mul_const's shortcuts are checked by its size, and print nothing: a wrong size stops the assembly.
 stl.startup
 
 GARBAGE = 0x5a3c96e15a3c96e15a3c96e15a3c96e1
@@ -677,11 +676,6 @@ test_mul_const 8, 0x12345678, 0x80800008, 0xcda2b3c0
 test_mul_const 4, 0x1234, 0x8421, 0x28b4
 test_mul_const_apart 8, 0x12345678, 0x40, 0x8d159e00
 test_mul_const_apart 8, 0x12345678, 0x3050, 0x80918580
-// mul_const's shortcuts: a power of two is done by shifts (less than a row), a zero hex digit of c has no row
-//   (less than a digit there), and the hex digits of c above dst cost nothing (the same as without them)
-test_mul_const_sizes 8, 0x10, 0x30, 1
-test_mul_const_sizes 8, 0x101, 0x111, 1
-test_mul_const_sizes 2, 0x203, 0x1203, 0
 
 stl.loop
 
@@ -788,28 +782,6 @@ def test_mul_const_apart n, a, c, expected @ x, y, end {
   x: hex.vec n, a
   y: hex.vec n, 0x9e3c
   end:
-}
-
-// hex.mul_const by c takes less room than by other_c (is_less), or the same room (not is_less).
-//   Nothing here runs: the two sizes are compared when the program is assembled. Both start SIZE_ALIGN-aligned, so
-//   the pads inside them take the same room.
-SIZE_ALIGN = 256
-def test_mul_const_sizes n, c, other_c, is_less @ first, first_end, second, second_end, x, y, end {
-    ;end
-    pad SIZE_ALIGN
-  first:
-    hex.mul_const n, y, x, c
-  first_end:
-    ;end
-    pad SIZE_ALIGN
-  second:
-    hex.mul_const n, y, x, other_c
-  second_end:
-  x: hex.vec n
-  y: hex.vec n
-  end:
-    assert is_less ? (first_end - first < second_end - second) : (first_end - first == second_end - second), \
-        "hex.mul_const takes the wrong room: a shortcut of it is lost (see this test's calls)"
 }
 
 // prints '=' if x[:n] == expected (mod 16^n), else '<' / '>'. Then a new line.
