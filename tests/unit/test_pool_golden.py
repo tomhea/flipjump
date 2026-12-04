@@ -1,5 +1,5 @@
 """
-a golden test of the table pool: a real stl program assembled with a one-pass BlockPool configured as fjdoom's
+a golden test of the table pool: a real stl program assembled with a one-pass TablePool configured as fjdoom's
 shipped build is (merged aliases, spread factor 2, max_slot_ops 512, pin_incomplete_groups, width buckets, a heat
 list, a pin_all_but), whose .fjm, labels and census are frozen by their sha256. A refactor of the pool may not move
 a byte.
@@ -30,7 +30,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 import pytest
 
 from flipjump import assemble
-from flipjump.assembler.inner_classes.table_pool import BlockPool, PoolHotSite, heat_key
+from flipjump.assembler.inner_classes.table_pool import TablePool, PoolHotSite, heat_key
 from tests.unit.unit_utils import pool_stats
 from flipjump.interpreter import fjm_run
 from flipjump.interpreter.io_devices.FixedIO import FixedIO
@@ -101,9 +101,9 @@ CONFIGS: Dict[str, Dict[str, Any]] = {
 ALL_BUT_D = [('d', 1)]  # the cell the pointer reads
 
 
-def _pool(heat: Optional[Heat] = None, cls: type = BlockPool, pin_all_but: Any = ALL_BUT_D, **knobs: Any) -> BlockPool:
+def _pool(heat: Optional[Heat] = None, cls: type = TablePool, pin_all_but: Any = ALL_BUT_D, **knobs: Any) -> TablePool:
     knobs = {**CONFIGS['shipped'], **knobs}
-    pool: BlockPool = cls(
+    pool: TablePool = cls(
         W,
         POOL_BASE,
         pool_end=POOL_BASE + SPAN_BITS,
@@ -115,7 +115,7 @@ def _pool(heat: Optional[Heat] = None, cls: type = BlockPool, pin_all_but: Any =
     return pool
 
 
-def _assemble(tmp_path: Path, name: str, pool: Optional[BlockPool]) -> Tuple[bytes, Dict[str, int]]:
+def _assemble(tmp_path: Path, name: str, pool: Optional[TablePool]) -> Tuple[bytes, Dict[str, int]]:
     """the .fjm bytes and the debugging labels of PROGRAM assembled with `pool`"""
     source = tmp_path / f'{name}.fj'
     source.write_text(PROGRAM)
@@ -150,7 +150,7 @@ def test_the_labels_digest_follows_the_addresses_and_not_the_line_numbers() -> N
     assert _labels_digest(labels) != _labels_digest({**labels, 'x': 0x80})  # the control: a label that moved
 
 
-def _digests(tmp_path: Path, heat: Heat, pool: Optional[BlockPool] = None, **knobs: Any) -> Dict[str, Any]:
+def _digests(tmp_path: Path, heat: Heat, pool: Optional[TablePool] = None, **knobs: Any) -> Dict[str, Any]:
     pool = _pool(heat, **knobs) if pool is None else pool
     fjm, labels = _assemble(tmp_path, 'golden', pool)
     census = pool.merged_census()
@@ -237,11 +237,11 @@ def test_golden(tmp_path: Path, heat: Heat, program_changed: bool, config: str) 
 # more configurations, {name: the pool}: the CLI's flat pool (with pin_all_but it lays blocks out above the program;
 # without it the pointer read makes the program raw: each table takes a cheap address), a raw program at POOL_BASE,
 # a span too small for every block (the overflow region) and the constructor's defaults
-EXTRA: Dict[str, Callable[[Heat], BlockPool]] = {
-    'flat': lambda heat: BlockPool(W, pin_all_but=ALL_BUT_D),
-    'flat_raw': lambda heat: BlockPool(W),
+EXTRA: Dict[str, Callable[[Heat], TablePool]] = {
+    'flat': lambda heat: TablePool(W, pin_all_but=ALL_BUT_D),
+    'flat_raw': lambda heat: TablePool(W),
     'raw': lambda heat: _pool(pin_all_but=None),
-    'overflow': lambda heat: BlockPool(
+    'overflow': lambda heat: TablePool(
         W,
         POOL_BASE,
         pool_end=POOL_BASE + 0x278000,
@@ -251,7 +251,7 @@ EXTRA: Dict[str, Callable[[Heat], BlockPool]] = {
         heat=heat,
         pin_all_but=ALL_BUT_D,
     ),
-    'defaults': lambda heat: BlockPool(W, POOL_BASE, pin_all_but=ALL_BUT_D),
+    'defaults': lambda heat: TablePool(W, POOL_BASE, pin_all_but=ALL_BUT_D),
 }
 
 
@@ -294,6 +294,6 @@ def test_golden_negative_control_raw_span(tmp_path: Path, heat: Heat) -> None:
     golden = GOLDEN['flat_raw']
     probe = EXTRA['flat_raw'](heat)
     _digests(tmp_path, heat, probe)  # where the pool goes: the first power of two above the program
-    pool = BlockPool(W, pool_end=probe.pool_base + (1 << 24))  # 256 times the slots: 2^27.8 bits; the slots: 2^20
+    pool = TablePool(W, pool_end=probe.pool_base + (1 << 24))  # 256 times the slots: 2^27.8 bits; the slots: 2^20
     digests = _digests(tmp_path, heat, pool)
     assert digests['fjm'] != golden['fjm'] and digests['labels'] != golden['labels']

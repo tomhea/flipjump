@@ -580,6 +580,18 @@ def test_pool_options_refuse_an_option_given_twice() -> None:
     assert errors == ['--pool-options gives max-slot-ops twice.']
 
 
+def test_pool_options_switches_are_booleans_and_take_only_0_or_1() -> None:
+    options = flipjump_cli.parse_pool_options(['pin-words=0,pin-incomplete-groups=1'], _no_error)
+    assert options == {'pin_words': False, 'pin_incomplete_groups': True}
+    assert all(type(value) is bool for value in options.values())
+    errors: List[str] = []
+    flipjump_cli.parse_pool_options(['pin-words=5', 'pin-incomplete-groups=2', 'max-slot-ops=5'], errors.append)
+    assert errors == [
+        '--pool-options pin-words is a switch: 0 (off) or 1 (on), not 5.',
+        '--pool-options pin-incomplete-groups is a switch: 0 (off) or 1 (on), not 2.',
+    ]
+
+
 def _pool_summary(tmp_path: Path, capsys: pytest.CaptureFixture[str], source: str, *options: str) -> List[str]:
     """the lines `fj --asm --pool-tables` prints about the pool, for a program"""
     fj_path = tmp_path / 'pool.fj'

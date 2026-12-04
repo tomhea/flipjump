@@ -308,14 +308,14 @@ def test_a_pooled_assembly_leaves_none_of_its_data_to_the_cyclic_collector(tmp_p
     leaves a few closures per parse; nothing that grows with the program.)"""
     import gc
 
-    from flipjump.assembler.inner_classes.table_pool import BlockPool
+    from flipjump.assembler.inner_classes.table_pool import TablePool
 
     fj_path = tmp_path / 'p.fj'
     fj_path.write_text('stl.startup\n    hex.xor x, y\n    stl.loop\nx: hex.hex 3\ny: hex.hex 5\n')
     gc.collect()
     gc.set_debug(gc.DEBUG_SAVEALL)  # keep what a collection finds, in gc.garbage
     try:
-        assemble([fj_path], tmp_path / 'p.fjm', memory_width=64, show_progress=False, table_pool=BlockPool(64))
+        assemble([fj_path], tmp_path / 'p.fjm', memory_width=64, show_progress=False, table_pool=TablePool(64))
         gc.collect()
         left = {type(found).__name__ for found in gc.garbage}
     finally:

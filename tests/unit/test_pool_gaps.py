@@ -21,7 +21,7 @@ from flipjump.assembler.preprocessor import resolve_macros
 from tests.unit import relocation_proof
 from tests.unit.relocation_proof import prove_relocation
 from flipjump.assembler.inner_classes.offset_guard import OffsetGuard
-from flipjump.assembler.inner_classes.table_pool import BlockPool
+from flipjump.assembler.inner_classes.table_pool import TablePool
 from flipjump.utils.functions import get_file_tuples, load_debugging_labels
 from flipjump.utils.exceptions import FlipJumpException
 from flipjump.interpreter import fjm_run
@@ -42,8 +42,8 @@ OP_BITS = 2 * W
 POOL_BASE = 1 << 26
 
 
-def _pool(kind: str, memory_width: int) -> BlockPool:
-    """the fuzzer's pool `kind`: 'cli' (fj --pool-tables), 'half' (a BlockPool based at half the memory)"""
+def _pool(kind: str, memory_width: int) -> TablePool:
+    """the fuzzer's pool `kind`: 'cli' (fj --pool-tables), 'half' (a TablePool based at half the memory)"""
     return pools(memory_width, random.Random(0))[kind]()  # nosec B311 - these pools draw nothing
 
 
@@ -255,7 +255,7 @@ def test_a_program_that_reaches_the_pool_says_so(tmp_path: Path) -> None:
             tmp_path / 'a.fjm',
             memory_width=16,
             show_progress=False,
-            table_pool=BlockPool(16, 1 << 12),
+            table_pool=TablePool(16, 1 << 12),
         )
 
 
@@ -265,12 +265,12 @@ def test_count_bits_keeps_its_pin(tmp_path: Path) -> None:
     # but nothing jumps through dst except its arms, so no flip of it is one: dst stays pinned. With an op that jumps
     # to dst's op (as C32's arm by a number does), it would not
     source = GAPS / 'c30_count_bits_stays_pinned.fj'
-    pool = BlockPool(W)
+    pool = TablePool(W)
     assemble([source], tmp_path / 'pooled.fjm', memory_width=W, show_progress=False, table_pool=pool)
     assert pool.pinned_words() and pool.unpins == {}
     # count_switch, behind a `pad 16`, a value dst's flips can make (the guard comes with the expansion's op stream)
     ops, _ = resolve_macros(
-        W, parse_macro_tree(get_file_tuples([str(source)], no_stl=False), W, True), table_pool=BlockPool(W)
+        W, parse_macro_tree(get_file_tuples([str(source)], no_stl=False), W, True), table_pool=TablePool(W)
     )
     assert ops.guard is not None and ops.guard.pads[0x400] == 10
 
@@ -356,7 +356,7 @@ def _wflip_never_jumps(self: pins.WordUses, word: int, value: int, value_kind: i
 
 def _proof(name: str) -> List[str]:
     files = get_file_tuples([str(GAPS / f'{name}.fj')], no_stl=False)
-    return prove_relocation(W, parse_macro_tree(files, W, True), BlockPool(W)).mismatches
+    return prove_relocation(W, parse_macro_tree(files, W, True), TablePool(W)).mismatches
 
 
 @pytest.mark.parametrize(
@@ -413,15 +413,15 @@ def test_an_offset_from_outside_into_a_moved_table_is_refused_wherever_it_is_see
 
 
 def test_a_table_an_earlier_offset_reaches_over_stays_inline(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    pool = BlockPool(W, 1 << (W - 1))
+    pool = TablePool(W, 1 << (W - 1))
     assert build_and_run(PENDING, tmp_path, pool, name='pooled')[0] == b'B'
     assert kept_by_the_guard(pool) == {REACHES: 1} and pool.moved == 0
     # the control: moved, the program is refused once the expansion is done; and with no refusal, it miscompiles
     every_table_moves(monkeypatch)
     with pytest.raises(FlipJumpException, match=r'`here \+ 192` .* lands at 0x140, where other code lies than'):
-        build_and_run(PENDING, tmp_path, BlockPool(W, 1 << (W - 1)), name='moved')
+        build_and_run(PENDING, tmp_path, TablePool(W, 1 << (W - 1)), name='moved')
     no_refusals(monkeypatch)
-    assert build_and_run(PENDING, tmp_path, BlockPool(W, 1 << (W - 1)), name='moved')[0] != b'B'
+    assert build_and_run(PENDING, tmp_path, TablePool(W, 1 << (W - 1)), name='moved')[0] != b'B'
 
 
 _XOR = """
@@ -441,7 +441,7 @@ def _source(tmp_path: Path, text: str = _XOR) -> Path:
 
 
 def test_a_pool_lays_out_one_assembly(tmp_path: Path) -> None:
-    for pool in (BlockPool(W, POOL_BASE), BlockPool(W)):
+    for pool in (TablePool(W, POOL_BASE), TablePool(W)):
         assemble([_source(tmp_path)], tmp_path / 'a.fjm', memory_width=W, show_progress=False, table_pool=pool)
         with pytest.raises(FlipJumpException, match='already laid out'):
             assemble([_source(tmp_path)], tmp_path / 'b.fjm', memory_width=W, show_progress=False, table_pool=pool)
@@ -480,20 +480,20 @@ def _ops(fjm: Path, stdin: bytes = b'') -> Tuple[bytes, int]:
 
 def test_a_program_that_reads_words_raw_runs_fewer_ops_with_the_pool(tmp_path: Path) -> None:
     # the pointer runtime, with no pin_all_but, unpins every word: fj --pool-tables places each table at a cheap
-    # address instead (BlockPool._place_cheapest) - no block, no pinned word, and fewer ops than without the pool
+    # address instead (TablePool._place_cheapest) - no block, no pinned word, and fewer ops than without the pool
     # (pointer_setters: 15137 plain, 11431 cheapest-first)
     source = [PROGRAMS_DIR / 'hexlib_tests' / 'basics2' / 'pointer_setters.fj']
     plain_fjd = tmp_path / 'plain.fjd'
     assemble(source, tmp_path / 'plain.fjm', memory_width=64, show_progress=False, debugging_file_path=plain_fjd)
     plain = _ops(tmp_path / 'plain.fjm')
-    pool = BlockPool(64)
+    pool = TablePool(64)
     assemble(source, tmp_path / 'pooled.fjm', memory_width=64, show_progress=False, table_pool=pool)
     pooled = _ops(tmp_path / 'pooled.fjm')
     assert pool.reads_words_raw and pool.moved and not pool.blocks and pool.pinned_words() == {}
     assert list(pool.unpins) == ['the pointer runtime'] and pooled[0] == plain[0] and pooled[1] < plain[1]
     # the control: in blocks with no word pinned (every cell named raw), the same tables run more ops. (The debugging
     # file's macro-start labels exist only in a build that writes one: here they are missing labels, a warning.)
-    blocked_pool = BlockPool(64, pin_all_but=list(load_debugging_labels(plain_fjd)))
+    blocked_pool = TablePool(64, pin_all_but=list(load_debugging_labels(plain_fjd)))
     assemble(
         source,
         tmp_path / 'blocked.fjm',
@@ -506,7 +506,7 @@ def test_a_program_that_reads_words_raw_runs_fewer_ops_with_the_pool(tmp_path: P
     assert blocked_pool.blocks and blocked[0] == plain[0] and blocked[1] > pooled[1]
 
 
-# the flat spec: fj --pool-tables's pool (BlockPool(w): AFTER_PROGRAM) sits at the first power of two above the
+# the flat spec: fj --pool-tables's pool (TablePool(w): AFTER_PROGRAM) sits at the first power of two above the
 # program
 _INIT_FIRST = """
 stl.startup
@@ -525,10 +525,10 @@ y: hex.hex 5
 """
 
 
-def _flat(tmp_path: Path, text: str, memory_width: int) -> Tuple[BlockPool, Tuple[str, str], int]:
-    """(the pool, the run, the .fjm's span in words) of `text` assembled with BlockPool(memory_width)"""
+def _flat(tmp_path: Path, text: str, memory_width: int) -> Tuple[TablePool, Tuple[str, str], int]:
+    """(the pool, the run, the .fjm's span in words) of `text` assembled with TablePool(memory_width)"""
     source = _source(tmp_path, text)
-    table_pool = BlockPool(memory_width)
+    table_pool = TablePool(memory_width)
     assemble([source], tmp_path / 'flat.fjm', memory_width=memory_width, show_progress=False, table_pool=table_pool)
     return table_pool, run(tmp_path / 'flat.fjm', 30), read_fjm_header(tmp_path / 'flat.fjm').span_words
 
@@ -550,16 +550,16 @@ def test_the_default_flat_layout_is_compact(tmp_path: Path, memory_width: int) -
     assert base < 2 * plain_span * memory_width and span < 2 * plain_span
 
 
-def _cli_pools(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *flags: str) -> List[BlockPool]:
+def _cli_pools(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *flags: str) -> List[TablePool]:
     """the pools fj --pool-tables <flags> makes"""
-    made: List[BlockPool] = []
+    made: List[TablePool] = []
 
-    class Recorded(BlockPool):
+    class Recorded(TablePool):
         def __init__(self, *args: Any, **kwargs: Any) -> None:
             super().__init__(*args, **kwargs)
             made.append(self)
 
-    monkeypatch.setattr(flipjump_cli, 'BlockPool', Recorded)
+    monkeypatch.setattr(flipjump_cli, 'TablePool', Recorded)
     args = ['--asm', '-s', '-o', str(tmp_path / 'a.fjm'), '-w', '32', '--pool-tables', '--flat-max-words', '4096']
     assemble_run_according_to_cmd_line_args(cmd_line_args=[*args, *flags, str(_source(tmp_path))])
     return made
@@ -593,7 +593,7 @@ def test_a_flat_pool_that_places_no_table_is_no_pool(tmp_path: Path) -> None:
     # no table has no start - the binary is the plain one, byte for byte
     source = [PROGRAMS_DIR / 'print_tests' / 'hello_world_with_str.fj']
     assemble(source, tmp_path / 'plain.fjm', memory_width=64, show_progress=False)
-    pool = BlockPool(64)
+    pool = TablePool(64)
     assemble(source, tmp_path / 'pooled.fjm', memory_width=64, show_progress=False, table_pool=pool)
     assert pool.layout.end == 0 and pool.pool_start() == 1 << 64
     assert (tmp_path / 'pooled.fjm').read_bytes() == (tmp_path / 'plain.fjm').read_bytes()
@@ -604,7 +604,7 @@ def test_a_program_that_leaves_its_tables_no_room_is_refused(tmp_path: Path) -> 
     # memory: no room for them above the program
     source = [PROGRAMS_DIR / 'prime_sieve.fj']
     with pytest.raises(FlipJumpException, match='has no room for its tables'):
-        assemble(source, tmp_path / 'pooled.fjm', memory_width=64, show_progress=False, table_pool=BlockPool(64))
+        assemble(source, tmp_path / 'pooled.fjm', memory_width=64, show_progress=False, table_pool=TablePool(64))
 
 
 # --- the D cases: programs that reviews of the pool crafted, most of them without the stl ---
@@ -706,7 +706,7 @@ D_CONTROL_PARAMS = [
 ]
 
 
-def _build_both(tmp_path: Path, name: str, pool: BlockPool) -> Tuple[Path, Path]:
+def _build_both(tmp_path: Path, name: str, pool: TablePool) -> Tuple[Path, Path]:
     """assemble the D case `name` without a pool and with `pool`; return the two .fjm paths"""
     memory_width, use_stl, _ = D_CASES[name]
     plain, pooled = tmp_path / 'plain.fjm', tmp_path / 'pooled.fjm'
@@ -719,7 +719,7 @@ def _build_both(tmp_path: Path, name: str, pool: BlockPool) -> Tuple[Path, Path]
 @pytest.mark.parametrize('name', sorted(D_CASES))
 def test_a_reviewed_program_runs_the_same_with_the_pool_or_is_refused(tmp_path: Path, name: str) -> None:
     memory_width, _, refusal = D_CASES[name]
-    pool = BlockPool(memory_width)
+    pool = TablePool(memory_width)
     if refusal is not None:
         with pytest.raises(FlipJumpException, match=refusal):
             _build_both(tmp_path, name, pool)
@@ -736,14 +736,14 @@ def test_without_its_check_a_reviewed_program_miscompiles(
 ) -> None:
     # the controls of the D cases: each check above prevents a real miscompile, which this run shows
     D_CONTROLS[name](monkeypatch)
-    plain, pooled = _build_both(tmp_path, name, BlockPool(D_CASES[name][0]))
+    plain, pooled = _build_both(tmp_path, name, TablePool(D_CASES[name][0]))
     expected = run(plain, 30)
     assert expected[1] != 'TIMEOUT' and run(pooled, 30) != expected
 
 
 def test_an_undefined_relocatable_macro_says_so_with_a_pool_too(tmp_path: Path) -> None:
     source = GAPS / 'd11_undefined_relocatable.fj'
-    for pool in (None, BlockPool(W)):
+    for pool in (None, TablePool(W)):
         with pytest.raises(FlipJumpException, match=r"macro my.__relocatable__.table\(3\) is used but isn't defined"):
             assemble([source], tmp_path / 'p.fjm', memory_width=W, show_progress=False, use_stl=False, table_pool=pool)
 
@@ -751,7 +751,7 @@ def test_an_undefined_relocatable_macro_says_so_with_a_pool_too(tmp_path: Path) 
 def test_a_word_a_wflip_returns_through_without_arming_it_is_unpinned_with_pin_all_but_too(tmp_path: Path) -> None:
     """pin_all_but vouches only for the `a;b` ops that jump through a word. d16's wflip flips a number into the word
     and returns through it: no pin makes that right, whatever pin_all_but says"""
-    pool = BlockPool(W, pin_all_but=[])
+    pool = TablePool(W, pin_all_but=[])
     plain, pooled = _build_both(tmp_path, 'd16_number_arm_of_unpadded_table', pool)
     expected = run(plain, 30)
     assert expected[1] != 'TIMEOUT' and run(pooled, 30) == expected

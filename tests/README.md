@@ -135,7 +135,7 @@ In summary, they check:
 | [test_run_defaults.py](unit/test_run_defaults.py) | the python API's run defaults: the compiled io mode and flat window, the assemble_and_* helpers |
 | [test_progress.py](unit/test_progress.py) | the progress bars: their output on and off a terminal, and their hooks |
 | [test_op_stream.py](unit/test_op_stream.py) | the assembler's compact op stream and positions: the same values, binary and errors |
-| [test_table_pool.py](unit/test_table_pool.py) | the table placement: BlockPool, the declared tables, the pin resolver, the memory's top |
+| [test_table_pool.py](unit/test_table_pool.py) | the table placement: TablePool, the declared tables, the pin resolver, the memory's top |
 | [test_pool_gaps.py](unit/test_pool_gaps.py) | the table pool on crafted programs (unit/pool_gaps): runs the same, or is refused; each check's control |
 | [test_memory_widths.py](unit/test_memory_widths.py) | every memory width (8 to 32768): the .fjm, both engines, the pool and its pins, addresses past 2^63 and 2^64, segments past word 2^64, and an addition end to end at w=1024 |
 | [test_pool_fuzz.py](unit/test_pool_fuzz.py) | the table pool's differential fuzzer (unit/pool_fuzzer.py) and its two controls |

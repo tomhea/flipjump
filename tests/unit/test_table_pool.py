@@ -1,5 +1,5 @@
 """
-unit-tests for the assembler's table placement: BlockPool (group the tables dispatched through one jump word into an
+unit-tests for the assembler's table placement: TablePool (group the tables dispatched through one jump word into an
 aligned block, so the arming wflip writes an index instead of an address), the declared tables (`__relocatable__`
 macros) and the pin resolver (pins.resolve_pinned).
 
@@ -29,7 +29,7 @@ from flipjump.assembler.inner_classes.offset_guard import OffsetGuard
 from flipjump.assembler.inner_classes.ops import MacroName, NewSegment
 from flipjump.assembler.preprocessor import PreprocessorData, is_relocatable, resolve_macros
 from flipjump.assembler.inner_classes.table_pool import (
-    BlockPool,
+    TablePool,
     DeferredTables,
     GroupCensus,
     PoolHotSite,
@@ -95,7 +95,7 @@ stl.startup_and_init_all
 b: hex.vec 2
 """
 
-# `hex.xor e, d` arms d's jump word, so BlockPool pins d; the pointer read of d then jumps
+# `hex.xor e, d` arms d's jump word, so TablePool pins d; the pointer read of d then jumps
 # through that word expecting `value*dw` and lands in the block instead of the decoder
 POINTER_PROGRAM = """
 stl.startup_and_init_all
@@ -208,9 +208,9 @@ def _pool_segments(fjm_path: Path, memory_width: int = W) -> List[int]:
     return [s.segment_start for s in reader.memory_segments if s.segment_start * memory_width >= POOL_BASE]
 
 
-def _laid_out(width_hist: Dict[str, Dict[int, int]], **kwargs: Any) -> BlockPool:
+def _laid_out(width_hist: Dict[str, Dict[int, int]], **kwargs: Any) -> TablePool:
     """a pool with the blocks of this census laid out, as place_deferred lays them out"""
-    pool = BlockPool(W, POOL_BASE, **kwargs)
+    pool = TablePool(W, POOL_BASE, **kwargs)
     for group, hist in width_hist.items():
         pool.census.groups[group] = GroupCensus(
             Expr(group), dict(hist)
@@ -219,27 +219,27 @@ def _laid_out(width_hist: Dict[str, Dict[int, int]], **kwargs: Any) -> BlockPool
     return pool
 
 
-def _blocked(pool: BlockPool) -> Set[str]:
+def _blocked(pool: TablePool) -> Set[str]:
     """the groups that got a block"""
     return {group for group, block in pool.blocks.items() if block.base is not None}
 
 
-def _base(pool: BlockPool, group: str) -> int:
+def _base(pool: TablePool, group: str) -> int:
     base = pool.blocks[group].base
     assert base is not None
     return base
 
 
-def _uniform(counts: Dict[str, int], **kwargs: Any) -> BlockPool:
+def _uniform(counts: Dict[str, int], **kwargs: Any) -> TablePool:
     """_laid_out with every table 16 ops wide"""
     return _laid_out({group: {16: count} for group, count in counts.items()}, **kwargs)
 
 
-def _reserve(pool: BlockPool, width: int = 16, group: str = 'g', site: str = '') -> Optional[int]:
+def _reserve(pool: TablePool, width: int = 16, group: str = 'g', site: str = '') -> Optional[int]:
     return pool._slot_in_block(group, max(width, 16), site)  # (every table here follows a `pad 16`)
 
 
-def _place(pool: BlockPool, sites: List[str], width: int = 16) -> Dict[str, int]:
+def _place(pool: TablePool, sites: List[str], width: int = 16) -> Dict[str, int]:
     """{site path: slot index} for tables of `width` ops placed in this order, all in group 'g'"""
     base = _base(pool, 'g')
     out = {}
@@ -250,7 +250,7 @@ def _place(pool: BlockPool, sites: List[str], width: int = 16) -> Dict[str, int]
     return out
 
 
-def expand_labels(source: str, tmp_path: Path, pool: Optional[BlockPool], name: str = 'p') -> Dict[str, int]:
+def expand_labels(source: str, tmp_path: Path, pool: Optional[TablePool], name: str = 'p') -> Dict[str, int]:
     """the labels of `source` expanded with the stl and `pool` (macro expansion only)"""
     fj_path = tmp_path / f'{name}.fj'
     fj_path.write_text(source)
@@ -322,14 +322,14 @@ def test_a_relocatable_is_a_macro_whose_innermost_namespace_is_relocatable() -> 
 def test_a_declared_table_moves_and_the_program_runs_the_same(tmp_path: Path) -> None:
     reference, _, _ = build_and_run(_declared(), tmp_path, None, name='inline')
     assert reference == b'2'
-    output, _, fjm_path = build_and_run(_declared(), tmp_path, BlockPool(W, POOL_BASE))
+    output, _, fjm_path = build_and_run(_declared(), tmp_path, TablePool(W, POOL_BASE))
     assert output == reference and _pool_segments(fjm_path)
 
 
 def test_a_moved_table_holds_the_ops_its_declaration_counts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """a declared table holds only labels and `a;b` ops, so its expansion is the ops relocatable_call counts
     (TableMover.end asserts it). The control: a miscount is caught."""
-    labels = expand_labels(_declared(), tmp_path, BlockPool(W, POOL_BASE))
+    labels = expand_labels(_declared(), tmp_path, TablePool(W, POOL_BASE))
     assert any(address >= POOL_BASE for address in labels.values())
     counted = preprocessor.relocatable_call
 
@@ -339,7 +339,7 @@ def test_a_moved_table_holds_the_ops_its_declaration_counts(tmp_path: Path, monk
 
     monkeypatch.setattr(preprocessor, 'relocatable_call', miscounted)
     with pytest.raises(AssertionError):
-        expand_labels(_declared(), tmp_path, BlockPool(W, POOL_BASE))
+        expand_labels(_declared(), tmp_path, TablePool(W, POOL_BASE))
 
 
 def _refused_with_a_pool_on_only(tmp_path: Path, source: str, message: str) -> None:
@@ -347,7 +347,7 @@ def _refused_with_a_pool_on_only(tmp_path: Path, source: str, message: str) -> N
     fj_path.write_text(source)
     with pytest.raises(FlipJumpPreprocessorException, match=re.escape(message)):
         assemble(
-            [fj_path], tmp_path / 'pooled.fjm', memory_width=W, show_progress=False, table_pool=BlockPool(W, POOL_BASE)
+            [fj_path], tmp_path / 'pooled.fjm', memory_width=W, show_progress=False, table_pool=TablePool(W, POOL_BASE)
         )
     # with the pool off nothing is checked and nothing changes
     assemble([fj_path], tmp_path / 'plain.fjm', memory_width=W, show_progress=False)
@@ -438,31 +438,31 @@ def test_the_unpinned_cells_are_address_ranges() -> None:
     # a label alone runs to the next label (the last one: to the pool); (label, ops) runs `ops` ops; cells that
     # overlap are joined; a label the program does not define is skipped and listed
     labels = {'a': 4096, 'b': 4096 + 3 * W, 'c': 8192, 'z': 1 << 20}
-    pool = BlockPool(W, POOL_BASE, pin_all_but=['a', ('c', 2), ('c', 1), 'z', 'missing'])
+    pool = TablePool(W, POOL_BASE, pin_all_but=['a', ('c', 2), ('c', 1), 'z', 'missing'])
     cells, missing = pool.unpinned_cells(labels)
     assert cells == [(4096, 4096 + 3 * W), (8192, 8192 + 4 * W), (1 << 20, POOL_BASE)]
     assert missing == ['missing']
     assert (
-        BlockPool(W, POOL_BASE).unpinned_cells(labels)
+        TablePool(W, POOL_BASE).unpinned_cells(labels)
         == ([], [])
-        == BlockPool(W, POOL_BASE, pin_all_but=[]).unpinned_cells(labels)
+        == TablePool(W, POOL_BASE, pin_all_but=[]).unpinned_cells(labels)
     )
 
 
 def test_a_huge_raw_cell_costs_no_memory() -> None:
     labels = {'buffer': 4096, 'after': 4096 + (1 << 40)}
-    cells, _ = BlockPool(64, 1 << 50, pin_all_but=['buffer']).unpinned_cells(labels)
+    cells, _ = TablePool(64, 1 << 50, pin_all_but=['buffer']).unpinned_cells(labels)
     assert cells == [(4096, 4096 + (1 << 40))]
     words = {Expr('inside'): 1 << 50, Expr('after'): 1 << 50}
     labels['inside'] = 4096 + (1 << 39)
     assert resolve_pinned(words, labels, 64, cells) == ({4096 + (1 << 40): 1 << 50}, 0)
 
 
-# --- BlockPool, on synthetic tables ---
+# --- TablePool, on synthetic tables ---
 
 
 def test_a_counted_table_joins_the_census_and_a_too_wide_one_stays_inline() -> None:
-    pool = BlockPool(W, POOL_BASE)
+    pool = TablePool(W, POOL_BASE)
     word = Expr('g')
     assert [pool.count_table('g', word, 16, width) for width in (16, 16, 31)] == [None] * 3  # they leave the stream
     assert pool.count_table('g', word, 16, 40) == table_pool.PoolReason.TOO_WIDE  # wider than max_slot_ops (32)
@@ -471,7 +471,7 @@ def test_a_counted_table_joins_the_census_and_a_too_wide_one_stays_inline() -> N
 
 
 def test_a_table_of_one_op_stays_inline_whatever_its_pad() -> None:
-    pool = BlockPool(W, POOL_BASE)
+    pool = TablePool(W, POOL_BASE)
     word = Expr('g')
     assert [pool.count_table('g', word, pad, 1) for pad in (1, 16)] == [table_pool.PoolReason.ONE_OP] * 2
     assert [pool.count_table('g', word, pad, 2) for pad in (2, 16)] == [None] * 2  # (shorter than its pad: it moves)
@@ -502,7 +502,7 @@ def test_a_declared_table_of_one_op_stays_inline_and_the_program_runs_the_same(
 ) -> None:
     table = relocatable('go', 'switch, end', 'switch', '    ;end\n' * ops)
     source = TABLE_OF_OPS_PROGRAM.replace('{PAD}', str(pad)).replace('{TABLE}', table)
-    pool = BlockPool(W, POOL_BASE)
+    pool = TablePool(W, POOL_BASE)
     assert build_and_run(source, tmp_path, pool)[0] == build_and_run(source, tmp_path, None, name='inline')[0] == b'A'
     assert (pool.moved, pool.kept_inline) == ((1, {}) if moves else (0, {table_pool.PoolReason.ONE_OP: 1}))
 
@@ -517,7 +517,7 @@ def test_a_declared_table_longer_than_its_pad_moves_whole_to_a_slot_that_holds_i
     chain = ''.join(f'    ;{step}\n  {step}:\n' for step in steps) + '    ;end\n'
     table = relocatable('go', f'switch, end @ {", ".join(steps)}', 'switch', chain)
     source = TABLE_OF_OPS_PROGRAM.replace('{PAD}', str(pad)).replace('{TABLE}', table)
-    pool = BlockPool(W, pool_base)
+    pool = TablePool(W, pool_base)
     assert build_and_run(source, tmp_path, pool)[0] == build_and_run(source, tmp_path, None, name='inline')[0] == b'A'
     assert (pool.moved, pool.kept_inline) == (1, {})
     assert [site.slot_ops for site in pool.report.table_sites] == [slot_ops]
@@ -565,7 +565,7 @@ def test_a_pool_too_small_for_its_tables_is_refused() -> None:
 def test_the_runtime_words_are_never_relocated() -> None:
     # `stl.IO` is a LABEL, declared by stl.startup before any code dispatches through it, so the
     # guard sees it resolved; a program variable, declared after the code, is not resolvable yet
-    pool = BlockPool(W, POOL_BASE)
+    pool = TablePool(W, POOL_BASE)
     data = PreprocessorData(W, {}, DEFAULT_MAX_MACRO_RECURSION_DEPTH, table_pool=pool)
     data.labels['stl.IO'] = 64
     assert data.mover is not None
@@ -595,7 +595,7 @@ def test_blocks_are_laid_out_biggest_first() -> None:
     assert [_base(pool, g) - POOL_BASE for g in ('big', 'mid', 'small')] == [0, 8 * 16 * OP_BITS, 10 * 16 * OP_BITS]
 
 
-# --- pin protection: BlockPool(heat=...) ---
+# --- pin protection: TablePool(heat=...) ---
 
 
 def test_heat_key_strips_the_call_site_coordinates() -> None:
@@ -719,14 +719,14 @@ def test_no_heat_and_an_empty_heat_list_change_nothing() -> None:
 
 
 def test_a_heat_ordered_program_is_the_same_program_in_fewer_ops(tmp_path: Path) -> None:
-    recorder = BlockPool(W, POOL_BASE)
+    recorder = TablePool(W, POOL_BASE)
     reference, plain_ops, _ = build_and_run(XOR_PROGRAM, tmp_path, recorder, name='plain')
     # the busiest group's LAST table, which encounter order hands its dearest index
     counts = collections.Counter(table.group for table in recorder.table_sites)
     group = max(counts, key=lambda g: (counts[g], g))
     last = [table for table in recorder.table_sites if table.group == group][-1]
     assert last.site.endswith('hex.exact_xor(5)') and last.address  # a real table's path, and where it went
-    placing = BlockPool(W, POOL_BASE, heat={group: [PoolHotSite(last.site, last.occurrence, 16)]})
+    placing = TablePool(W, POOL_BASE, heat={group: [PoolHotSite(last.site, last.occurrence, 16)]})
     output, ops, _ = build_and_run(XOR_PROGRAM, tmp_path, placing, name='heat')
     assert output == reference
     assert pool_stats(placing)['heat']['hot_sites_matched'] == 1 and placing.pinned_words()
@@ -745,7 +745,7 @@ def test_blocked_tables_leave_the_output_unchanged_and_cost_fewer_ops(
         source, tmp_path, None, name='inline', memory_width=memory_width
     )
     assert reference and not _pool_segments(inline_fjm, memory_width)
-    pool = BlockPool(memory_width, POOL_BASE)
+    pool = TablePool(memory_width, POOL_BASE)
     output, ops, fjm_path = build_and_run(source, tmp_path, pool, memory_width=memory_width)
     assert output == reference
     assert pool.moved > 0 and pool_stats(pool)['allocated'] == pool.moved and pool.pinned_words()
@@ -754,7 +754,7 @@ def test_blocked_tables_leave_the_output_unchanged_and_cost_fewer_ops(
 
 def test_the_shift_tables_are_tables_a_pool_can_see(tmp_path: Path) -> None:
     # shl_bit_once / shr_bit_once dispatch like exact_xor, and declare their tables relocatable
-    pool = BlockPool(W, POOL_BASE)
+    pool = TablePool(W, POOL_BASE)
     output, _, _ = build_and_run(SHIFT_PROGRAM, tmp_path, pool)
     assert output == b'fdb97530eca864207f6e5d4c3b2a1908'
     assert len(pool.table_sites) == pool.moved == 32  # shl_bit 16 + shr_bit 16, one table per call
@@ -764,7 +764,7 @@ def test_the_shift_tables_are_tables_a_pool_can_see(tmp_path: Path) -> None:
 def test_an_input_table_is_never_split(tmp_path: Path, memory_width: int) -> None:
     reference, _, _ = build_and_run(INPUT_PROGRAM, tmp_path, None, name='inline', fixed_input=b'A')
     assert reference == b'0x41'
-    pool = BlockPool(memory_width, POOL_BASE)
+    pool = TablePool(memory_width, POOL_BASE)
     output, _, _ = build_and_run(INPUT_PROGRAM, tmp_path, pool, fixed_input=b'A', memory_width=memory_width)
     assert output == reference and pool.moved > 0
 
@@ -773,12 +773,12 @@ def test_a_pinned_word_read_through_a_pointer_needs_the_callers_exclusion(tmp_pa
     reference, _, _ = build_and_run(POINTER_PROGRAM, tmp_path, None, name='inline')
     assert reference == b'B'
     # without a declaration of the cells pointers reach, no word is pinned: the same program, slower
-    unpinned_pool = BlockPool(W, POOL_BASE)
+    unpinned_pool = TablePool(W, POOL_BASE)
     output, _, _ = build_and_run(POINTER_PROGRAM, tmp_path, unpinned_pool, name='unpinned')
     assert unpinned_pool.reads_words_raw
     assert output == reference and list(unpinned_pool.unpins) == ['the pointer runtime']
     # with the pointed cell named raw (one op at `d`), the blocked program is the same program
-    blocked_pool = BlockPool(W, POOL_BASE, pin_all_but=[('d', 1)])
+    blocked_pool = TablePool(W, POOL_BASE, pin_all_but=[('d', 1)])
     output, _, _ = build_and_run(POINTER_PROGRAM, tmp_path, blocked_pool, name='excluded')
     assert output == reference and blocked_pool.unpins == {}
     assert blocked_pool.pinned_words()  # the other armed words are still pinned
@@ -817,7 +817,7 @@ def test_the_pool_holds_the_words_it_pinned(tmp_path: Path) -> None:
     source.write_text(POINTER_PROGRAM)
     pins = {}
     for name, cells in (('all_but_d', [('d', 1)]), ('all', [])):
-        pool = BlockPool(W, POOL_BASE, pin_all_but=cells)
+        pool = TablePool(W, POOL_BASE, pin_all_but=cells)
         debug = tmp_path / f'{name}.fjd'
         assemble(
             [source],
@@ -835,23 +835,23 @@ def test_the_pool_holds_the_words_it_pinned(tmp_path: Path) -> None:
     assert d_jump in pinned
 
 
-def _pin_all_but(*cells: str) -> BlockPool:
-    return BlockPool(W, POOL_BASE, pin_all_but=cells)
+def _pin_all_but(*cells: str) -> TablePool:
+    return TablePool(W, POOL_BASE, pin_all_but=cells)
 
 
 def test_an_undeclared_table_stays_inline(tmp_path: Path) -> None:
     reference, _, _ = build_and_run(FALL_THROUGH_PROGRAM, tmp_path, None, name='inline')
-    pool = BlockPool(W, POOL_BASE)
+    pool = TablePool(W, POOL_BASE)
     output, _, _ = build_and_run(FALL_THROUGH_PROGRAM, tmp_path, pool)
     assert output == reference and pool.moved == 0
 
 
 def test_a_program_that_grows_into_the_pool_is_refused(tmp_path: Path) -> None:
     with pytest.raises(FlipJumpException):
-        build_and_run(XOR_PROGRAM, tmp_path, BlockPool(W, 1 << 12))
+        build_and_run(XOR_PROGRAM, tmp_path, TablePool(W, 1 << 12))
 
 
-def _blocks_end(pool: BlockPool) -> int:
+def _blocks_end(pool: TablePool) -> int:
     return max(block.base + block.bits for block in pool.layout.blocks.values() if block.base is not None)
 
 
@@ -865,8 +865,8 @@ def test_a_table_too_wide_for_any_slot_breaks_its_group_and_the_program_runs_the
     # where its blocks do, stays inline: either way a pinned word is armed with it right
     reference, _, _ = build_and_run(CMP_PROGRAM, tmp_path, None, name='inline')
 
-    def pool(**options: Any) -> BlockPool:
-        return BlockPool(W, POOL_BASE, max_slot_ops=16, **options)
+    def pool(**options: Any) -> TablePool:
+        return TablePool(W, POOL_BASE, max_slot_ops=16, **options)
 
     first = pool()
     build_and_run(CMP_PROGRAM, tmp_path, first, name='first')
@@ -895,12 +895,12 @@ def test_a_table_too_wide_for_any_slot_breaks_its_group_and_the_program_runs_the
 NO_ROOM_SPAN = 0x30000
 
 
-def _unblocked(pool: BlockPool, group: str) -> bool:
+def _unblocked(pool: TablePool, group: str) -> bool:
     """did the pool have no room for the group's block?"""
     return pool.blocks[pool.alias.get(group, group)].base is None
 
 
-def _overflow_starts(pool: BlockPool, fjm_path: Path) -> List[int]:
+def _overflow_starts(pool: TablePool, fjm_path: Path) -> List[int]:
     blocks_end = max(block.base + block.bits for block in pool.blocks.values() if block.base is not None)
     return [s.segment_start * W for s in Reader(fjm_path).memory_segments if s.segment_start * W >= blocks_end]
 
@@ -908,7 +908,7 @@ def _overflow_starts(pool: BlockPool, fjm_path: Path) -> List[int]:
 @pytest.mark.parametrize('pin_incomplete', [False, True], ids=['unpin-incomplete', 'pin-incomplete'])
 def test_what_gets_no_block_goes_to_the_overflow_region(tmp_path: Path, pin_incomplete: bool) -> None:
     reference, _, _ = build_and_run(CMP_PROGRAM, tmp_path, None, name='inline')
-    pool = BlockPool(W, POOL_BASE, pool_end=POOL_BASE + NO_ROOM_SPAN, pin_incomplete_groups=pin_incomplete)
+    pool = TablePool(W, POOL_BASE, pool_end=POOL_BASE + NO_ROOM_SPAN, pin_incomplete_groups=pin_incomplete)
     output, _, fjm_path = build_and_run(CMP_PROGRAM, tmp_path, pool)
     assert output == reference
     stats = pool_stats(pool)
@@ -925,13 +925,13 @@ def test_an_overflow_table_moved_off_its_labels_is_caught(tmp_path: Path, monkey
     """the control: the first overflow table's labels one slot (16 ops) above its ops - not the same program"""
     reference, _, _ = build_and_run(CMP_PROGRAM, tmp_path, None, name='inline')
 
-    def first_overflow(pool: BlockPool, tables: DeferredTables, addresses: Sequence[int]) -> int:
+    def first_overflow(pool: TablePool, tables: DeferredTables, addresses: Sequence[int]) -> int:
         unblocked = [i for i, group in enumerate(tables.groups) if _unblocked(pool, group)]
         return min((addresses[i], i) for i in unblocked if addresses[i])[1]
 
     labels_off_their_ops(monkeypatch, 16, first_overflow)
     try:
-        output = build_and_run(CMP_PROGRAM, tmp_path, BlockPool(W, POOL_BASE, pool_end=POOL_BASE + NO_ROOM_SPAN))[0]
+        output = build_and_run(CMP_PROGRAM, tmp_path, TablePool(W, POOL_BASE, pool_end=POOL_BASE + NO_ROOM_SPAN))[0]
     except FlipJumpException:
         output = None  # (refused: its segment overlaps another)
     assert output != reference
@@ -939,7 +939,7 @@ def test_an_overflow_table_moved_off_its_labels_is_caught(tmp_path: Path, monkey
 
 def test_a_program_too_big_for_its_pool_is_refused(tmp_path: Path) -> None:
     with pytest.raises(FlipJumpException, match='has no room for its tables'):
-        build_and_run(CMP_PROGRAM, tmp_path, BlockPool(W, POOL_BASE, pool_end=POOL_BASE + (1 << 14)), name='tiny')
+        build_and_run(CMP_PROGRAM, tmp_path, TablePool(W, POOL_BASE, pool_end=POOL_BASE + (1 << 14)), name='tiny')
 
 
 def test_the_op_stream_does_not_depend_on_what_the_pool_decides(tmp_path: Path) -> None:
@@ -949,14 +949,14 @@ def test_the_op_stream_does_not_depend_on_what_the_pool_decides(tmp_path: Path) 
         return {label: address for label, address in labels.items() if address < POOL_BASE}
 
     configs: List[Dict[str, Any]] = [{}, {'spread_factor': 2, 'spread_min_tables': 4}, {'max_slot_ops': 512}]
-    laid_out = [outside_tables(expand_labels(CMP_PROGRAM, tmp_path, BlockPool(W, POOL_BASE, **c))) for c in configs]
+    laid_out = [outside_tables(expand_labels(CMP_PROGRAM, tmp_path, TablePool(W, POOL_BASE, **c))) for c in configs]
     assert all(labels == laid_out[0] for labels in laid_out[1:])
     assert outside_tables(expand_labels(CMP_PROGRAM, tmp_path, None)) != laid_out[0]  # the comparison can see a move
 
 
 def test_the_pool_merges_the_groups_of_one_word(tmp_path: Path) -> None:
     reference, _, _ = build_and_run(ALIAS_PROGRAM, tmp_path, None, name='inline')
-    pool = BlockPool(W, POOL_BASE)
+    pool = TablePool(W, POOL_BASE)
     output, _, _ = build_and_run(ALIAS_PROGRAM, tmp_path, pool)
     assert output == reference and pool.alias and pool.pinned_words()
     assert set(pool.blocks) == set(pool.census) - set(pool.alias)  # a group that shares a block has none of its own
@@ -964,7 +964,7 @@ def test_the_pool_merges_the_groups_of_one_word(tmp_path: Path) -> None:
 
 def test_words_with_no_address_before_the_pool_is_placed_share_no_block(tmp_path: Path) -> None:
     reference, _, _ = build_and_run(ALIAS_DEFERRED_PROGRAM, tmp_path, None, name='inline')
-    pool = BlockPool(W, POOL_BASE)
+    pool = TablePool(W, POOL_BASE)
     output, _, _ = build_and_run(ALIAS_DEFERRED_PROGRAM, tmp_path, pool)
     assert output == reference
     assert pool.alias == {}  # both words name ext_switch, unplaced then: they have no address to share a block by
@@ -975,7 +975,7 @@ def test_a_table_label_evaluated_during_the_expansion_is_refused(tmp_path: Path,
     source = EXPANSION_TIME_TEMPLATE.replace('{CODE}', EXPANSION_TIME_CASES[case]).replace('{DATA}', '')
     assert build_and_run(source, tmp_path, None, name='inline')[0] == b'5'
     with pytest.raises(FlipJumpException, match="Can't evaluate"):
-        build_and_run(source, tmp_path, BlockPool(W, POOL_BASE), name='pooled')
+        build_and_run(source, tmp_path, TablePool(W, POOL_BASE), name='pooled')
 
 
 def test_a_deferred_table_costs_tens_of_bytes() -> None:
@@ -1008,18 +1008,18 @@ def test_a_deferred_table_costs_tens_of_bytes() -> None:
 
 
 def test_the_pool_is_importable_from_the_preprocessor_too() -> None:
-    assert getattr(preprocessor, 'BlockPool') is table_pool.BlockPool
+    assert getattr(preprocessor, 'TablePool') is table_pool.TablePool
 
 
 def test_the_pool_and_its_options_are_exported_from_flipjump() -> None:
-    assert (flipjump.BlockPool, flipjump.PoolOptions) == (table_pool.BlockPool, table_pool.PoolOptions)
+    assert (flipjump.TablePool, flipjump.PoolOptions) == (table_pool.TablePool, table_pool.PoolOptions)
 
 
 # --- the pool's parts: its options, what the expansion told it, where it put the tables, what it did ---
 
 
 def test_a_pool_is_its_options_census_layout_and_report(tmp_path: Path) -> None:
-    pool = BlockPool(W, POOL_BASE, max_slot_ops=16, pin_all_but=['b'])
+    pool = TablePool(W, POOL_BASE, max_slot_ops=16, pin_all_but=['b'])
     assert pool.options == PoolOptions(W, POOL_BASE, max_slot_ops=16, pin_all_but=('b',))
     with pytest.raises(dataclasses.FrozenInstanceError):
         setattr(pool.options, 'max_slot_ops', 8)
@@ -1030,11 +1030,11 @@ def test_a_pool_is_its_options_census_layout_and_report(tmp_path: Path) -> None:
 
 def test_a_pool_made_from_options_has_them() -> None:
     options = PoolOptions(W, POOL_BASE, pool_end=POOL_BASE << 1, spread_factor=2, heat={'g': [PoolHotSite('s', 0, 16)]})
-    assert BlockPool.from_options(options).options == options
+    assert TablePool.from_options(options).options == options
 
 
 def test_a_reason_reads_as_its_text(tmp_path: Path) -> None:
-    pool = BlockPool(W, POOL_BASE)
+    pool = TablePool(W, POOL_BASE)
     build_and_run(POINTER_PROGRAM, tmp_path, pool)
     assert pool.report.unpins == {'the pointer runtime': 20} and list(pool.report.unpins) == [
         PoolReason.POINTER_RUNTIME
@@ -1044,7 +1044,7 @@ def test_a_reason_reads_as_its_text(tmp_path: Path) -> None:
 
 def test_a_pool_told_to_pin_no_word_still_moves_the_tables(tmp_path: Path) -> None:
     # a program with no pointers: the pool pins its words, unless pin_words is off
-    pinning, moving = BlockPool(W, POOL_BASE), BlockPool(W, POOL_BASE, pin_words=False)
+    pinning, moving = TablePool(W, POOL_BASE), TablePool(W, POOL_BASE, pin_words=False)
     pinned_run, moved_run = build_and_run(XOR_PROGRAM, tmp_path, pinning), build_and_run(XOR_PROGRAM, tmp_path, moving)
     assert pinned_run[0] == moved_run[0] == b'0x1234' and pinned_run[1] < moved_run[1]
     assert pinning.report.pinned and pinning.blocks and not pinning.unpins
@@ -1062,7 +1062,7 @@ def test_the_offset_guard_does_not_outlive_the_assembly(tmp_path: Path, monkeypa
         guards.append(weakref.ref(self))
 
     monkeypatch.setattr(OffsetGuard, '__init__', recording_init)
-    pool = BlockPool(W, POOL_BASE)
+    pool = TablePool(W, POOL_BASE)
     build_and_run(XOR_PROGRAM, tmp_path, pool)
     gc.collect()
     assert pool.moved and len(guards) == 1 and guards[0]() is None
@@ -1095,7 +1095,7 @@ def _xors(count: int) -> str:
 def test_a_pool_whose_last_table_ends_at_the_top_of_the_memory(tmp_path: Path, below_the_top: int) -> None:
     source = ONE_XOR.replace('{EXTRA}', '')
     reference, _, _ = build_and_run(source, tmp_path, None, name='inline', memory_width=64)
-    pool = BlockPool(64, (1 << 64) - below_the_top)
+    pool = TablePool(64, (1 << 64) - below_the_top)
     output, _, _ = build_and_run(source, tmp_path, pool, memory_width=64)
     assert output == reference == b'6' and pool.moved == 1
 
@@ -1103,7 +1103,7 @@ def test_a_pool_whose_last_table_ends_at_the_top_of_the_memory(tmp_path: Path, b
 def test_a_wflip_area_that_ends_at_the_top_of_the_memory(tmp_path: Path) -> None:
     # the pool puts the wflip area after its tables: [0xf000, 0x10000) at w=16, exactly up to the top
     reference, _, _ = build_and_run(_xors(56), tmp_path, None, name='inline', memory_width=16)
-    pool = BlockPool(16)
+    pool = TablePool(16)
     output, _, _ = build_and_run(_xors(56), tmp_path, pool, memory_width=16)
     assert output == reference and pool.moved and pool.wflips_at() is not None
 
@@ -1113,21 +1113,21 @@ def test_a_program_that_outgrows_its_memory_says_so(tmp_path: Path) -> None:
         build_and_run(_xors(62), tmp_path, None, name='inline', memory_width=16)
     # two ops more than fit after the pool: the wflip area passes the top
     with pytest.raises(FlipJumpException, match='Not enough space with the 16-bits memory-width: the wflip area'):
-        build_and_run(_xors(58), tmp_path, BlockPool(16), memory_width=16)
+        build_and_run(_xors(58), tmp_path, TablePool(16), memory_width=16)
 
 
 @pytest.mark.parametrize('extra', ['    wflip y+w, nowhere\n', '    nowhere;\n'], ids=['wflip-value', 'flip'])
 def test_an_undefined_label_is_reported_with_its_op_with_a_pool_too(tmp_path: Path, extra: str) -> None:
     # (with a pinned word, the pins are judged before labels-resolve: the missing label is not theirs to report)
     source = ONE_XOR.replace('{EXTRA}', extra)
-    for pool in (None, BlockPool(W)):
+    for pool in (None, TablePool(W)):
         with pytest.raises(FlipJumpException, match=r"Can't evaluate label nowhere in expression nowhere in op Flip"):
             build_and_run(source, tmp_path, pool)
 
 
 def test_a_program_with_no_table_needs_no_room_in_the_pool(tmp_path: Path) -> None:
     source = "stl.startup\n    stl.output 'H'\n    stl.loop\n"
-    pool = BlockPool(W, pool_end=0x40)  # below the program: no table could go there
+    pool = TablePool(W, pool_end=0x40)  # below the program: no table could go there
     assert build_and_run(source, tmp_path, pool)[0] == b'H' and pool.moved == 0 and not pool.blocks
 
 
@@ -1135,26 +1135,26 @@ def test_a_pool_refuses_what_it_cannot_be() -> None:
     with pytest.raises(
         FlipJumpPreprocessorException, match='max_slot_ops is the widest table a block slot holds, not 0'
     ):
-        BlockPool(W, max_slot_ops=0)
+        TablePool(W, max_slot_ops=0)
     with pytest.raises(FlipJumpPreprocessorException, match="pool_base is an address or 'after_program'"):
-        BlockPool(W, 'somewhere')
+        TablePool(W, 'somewhere')
     with pytest.raises(FlipJumpPreprocessorException, match='spread_factor multiplies .* not 0'):
-        BlockPool(W, spread_factor=0)
+        TablePool(W, spread_factor=0)
     for base in (-64, 1 << W):
         refusal = f'pool_base must be an address of the memory, not {base}$'
         with pytest.raises(FlipJumpPreprocessorException, match=refusal):
-            BlockPool(W, base)
+            TablePool(W, base)
     with pytest.raises(FlipJumpPreprocessorException, match='pool_end must be above pool_base, not 4096'):
-        BlockPool(W, 4096, pool_end=4096)
+        TablePool(W, 4096, pool_end=4096)
     for asks_for_pins in ({'pin_all_but': []}, {'heat': {}}, {'pin_incomplete_groups': True}):
         refusal = f"pin_words=False pins no word, so it can't come with {next(iter(asks_for_pins))}$"
         with pytest.raises(FlipJumpPreprocessorException, match=refusal):
-            BlockPool(W, pin_words=False, **asks_for_pins)
+            TablePool(W, pin_words=False, **asks_for_pins)
 
 
 def test_a_pool_of_another_width_is_refused(tmp_path: Path) -> None:
     with pytest.raises(FlipJumpException, match='the pool is for w=16, and the program is assembled at w=32'):
-        build_and_run(ONE_XOR.replace('{EXTRA}', ''), tmp_path, BlockPool(16))
+        build_and_run(ONE_XOR.replace('{EXTRA}', ''), tmp_path, TablePool(16))
 
 
 POINTER_INTO_A_VEC = """
@@ -1180,7 +1180,7 @@ def test_a_cell_named_by_its_label_runs_to_the_next_label_of_the_source(tmp_path
     assert reference == b'B'
     source = tmp_path / 'pointer.fj'
     source.write_text(POINTER_INTO_A_VEC)
-    pool = BlockPool(W, pin_all_but=['d'])
+    pool = TablePool(W, pin_all_but=['d'])
     fjm, debug = tmp_path / 'pooled.fjm', tmp_path / 'pooled.fjd'
     labels = assemble(
         [source],
@@ -1207,13 +1207,13 @@ def test_a_fresh_pool_lays_out_a_saved_census_as_the_assembly_did(tmp_path: Path
     """a tool gets a build's block layout from its census alone: merged_census of the assembled pool, then
     lay_out_blocks on a fresh pool with the same options"""
     options: Dict[str, Any] = {'spread_factor': 2, 'spread_min_tables': 2}
-    assembled = BlockPool(W, POOL_BASE, **options)
+    assembled = TablePool(W, POOL_BASE, **options)
     build_and_run(CMP_PROGRAM, tmp_path, assembled)
     census = assembled.merged_census()
-    fresh = BlockPool(W, POOL_BASE, **options)
+    fresh = TablePool(W, POOL_BASE, **options)
     blocks_end = fresh.lay_out_blocks(census)
 
-    def layout(pool: BlockPool) -> Dict[str, Any]:
+    def layout(pool: TablePool) -> Dict[str, Any]:
         return {group: (block.base, block.bits, block.sub_blocks) for group, block in pool.blocks.items()}
 
     assert len(census) > 1 and layout(fresh) == layout(assembled)
@@ -1221,7 +1221,7 @@ def test_a_fresh_pool_lays_out_a_saved_census_as_the_assembly_did(tmp_path: Path
 
 
 def test_a_table_takes_the_slot_of_the_next_power_of_two() -> None:
-    assert [BlockPool.slot_ops(width) for width in (1, 2, 3, 16, 17, 32, 33, 500)] == [1, 2, 4, 16, 32, 32, 64, 512]
+    assert [TablePool.slot_ops(width) for width in (1, 2, 3, 16, 17, 32, 33, 500)] == [1, 2, 4, 16, 32, 32, 64, 512]
 
 
 def test_a_group_of_tables_too_wide_to_move_gets_an_empty_block_that_takes_no_place() -> None:
@@ -1250,7 +1250,7 @@ def test_a_word_an_op_jumps_through_stays_pinned_only_with_pin_all_but(tmp_path:
     """pin_all_but names the cells that are jumped through at rest, so with it a jump through any other word comes
     after an arm; without it the pool cannot tell, and unpins the word"""
     reference, _, _ = build_and_run(FCALL_PROGRAM, tmp_path, None, name='plain')
-    cautious, vouched = BlockPool(W, POOL_BASE), BlockPool(W, POOL_BASE, pin_all_but=[])
+    cautious, vouched = TablePool(W, POOL_BASE), TablePool(W, POOL_BASE, pin_all_but=[])
     outputs = [
         build_and_run(FCALL_PROGRAM, tmp_path, pool, name=name)[0] for name, pool in (('a', cautious), ('b', vouched))
     ]
@@ -1265,8 +1265,8 @@ def test_a_word_an_op_jumps_through_stays_pinned_only_with_pin_all_but(tmp_path:
 @pytest.mark.parametrize(
     'pool, advice',
     [
-        (lambda: BlockPool(W, (1 << W) - 8 * W), 'Lower pool_base'),
-        (lambda: BlockPool(W, POOL_BASE, pool_end=POOL_BASE + 8 * W), 'Raise pool_end'),
+        (lambda: TablePool(W, (1 << W) - 8 * W), 'Lower pool_base'),
+        (lambda: TablePool(W, POOL_BASE, pool_end=POOL_BASE + 8 * W), 'Raise pool_end'),
     ],
     ids=['base at the top', 'a tiny span'],
 )
@@ -1279,7 +1279,7 @@ def test_tables_too_wide_to_move_need_no_room_in_the_pool(tmp_path: Path) -> Non
     """every table of XOR_PROGRAM is wider than the pool's slots, so they all stay inline: a pool with no room at
     all still assembles it"""
     reference, _, _ = build_and_run(XOR_PROGRAM, tmp_path, None, name='plain')
-    pool = BlockPool(W, POOL_BASE, max_slot_ops=8, pool_end=POOL_BASE + 2 * W)
+    pool = TablePool(W, POOL_BASE, max_slot_ops=8, pool_end=POOL_BASE + 2 * W)
     assert build_and_run(XOR_PROGRAM, tmp_path, pool)[0] == reference
     assert pool.moved == 0 and set(pool.kept_inline) == {table_pool.PoolReason.TOO_WIDE}
 
@@ -1299,7 +1299,7 @@ y: hex.hex 5
 
 def test_a_word_that_a_wflip_across_two_words_flips_is_not_pinned(tmp_path: Path) -> None:
     reference, _, _ = build_and_run(SPLIT_WFLIP_PROGRAM, tmp_path, None, name='plain')
-    pool = BlockPool(W, POOL_BASE)
+    pool = TablePool(W, POOL_BASE)
     assert build_and_run(SPLIT_WFLIP_PROGRAM, tmp_path, pool)[0] == reference == b'6'
     assert pool.moved and pool.unpins == {'a wflip across two words': 1} and not pool.pinned
 
@@ -1329,7 +1329,7 @@ x:  ;x
 def test_a_table_the_op_before_it_falls_through_to_stays_inline(tmp_path: Path) -> None:
     fj_path = tmp_path / 'fall.fj'
     fj_path.write_text(FALL_THROUGH_TO_A_TABLE)
-    pool = BlockPool(W, POOL_BASE)
+    pool = TablePool(W, POOL_BASE)
     assemble([fj_path], tmp_path / 'fall.fjm', memory_width=W, show_progress=False, use_stl=False, table_pool=pool)
     assert pool.moved == 0 and pool.kept_inline == {'the op before it falls through to it': 1}
 
@@ -1376,7 +1376,7 @@ def test_a_wflip_area_that_does_not_fit_after_the_pool_says_where_it_is(tmp_path
             memory_width=16,
             show_progress=False,
             use_stl=False,
-            table_pool=BlockPool(16),
+            table_pool=TablePool(16),
         )
 
 
@@ -1440,7 +1440,7 @@ def test_an_operand_the_guard_refuses_says_why(tmp_path: Path, case: str) -> Non
             memory_width=W,
             show_progress=False,
             use_stl=False,
-            table_pool=BlockPool(W, POOL_BASE),
+            table_pool=TablePool(W, POOL_BASE),
         )
 
 
@@ -1480,7 +1480,7 @@ def test_a_pool_after_a_program_that_fills_the_memory_says_to_move_fewer_tables(
     assemble([fj_path], tmp_path / 'plain.fjm', memory_width=8, show_progress=False, use_stl=False)
     with pytest.raises(FlipJumpPreprocessorException, match=r'move fewer tables \(max_slot_ops\)'):
         assemble(
-            [fj_path], tmp_path / 'p.fjm', memory_width=8, show_progress=False, use_stl=False, table_pool=BlockPool(8)
+            [fj_path], tmp_path / 'p.fjm', memory_width=8, show_progress=False, use_stl=False, table_pool=TablePool(8)
         )
 
 
@@ -1490,7 +1490,7 @@ def test_a_program_that_outgrows_the_memory_is_told_so_with_a_pool_too(tmp_path:
     fj_path.write_text('def nop {\n    ;$\n}\n    rep(2049, i) nop\n')
     with pytest.raises(FlipJumpException, match='Not enough space with the 16-bits memory-width'):
         assemble(
-            [fj_path], tmp_path / 'p.fjm', memory_width=16, show_progress=False, use_stl=False, table_pool=BlockPool(16)
+            [fj_path], tmp_path / 'p.fjm', memory_width=16, show_progress=False, use_stl=False, table_pool=TablePool(16)
         )
 
 
@@ -1499,7 +1499,7 @@ def test_a_segment_that_starts_past_the_memory_is_told_so_with_a_pool_too(tmp_pa
     fj_path.write_text('    ;0\nsegment 0x10000\n    ;0\n')
     with pytest.raises(FlipJumpException, match='Not enough space with the 16-bits memory-width'):
         assemble(
-            [fj_path], tmp_path / 'p.fjm', memory_width=16, show_progress=False, use_stl=False, table_pool=BlockPool(16)
+            [fj_path], tmp_path / 'p.fjm', memory_width=16, show_progress=False, use_stl=False, table_pool=TablePool(16)
         )
 
 
@@ -1545,29 +1545,29 @@ def test_a_program_with_its_raw_cells_named_runs_no_more_ops_than_with_no_word_p
         name: build_and_run(POINTERS_AND_WIDE_TABLES_PROGRAM, tmp_path, pool, name=name, memory_width=64)
         for name, pool in (
             ('plain', None),
-            ('raw', BlockPool(64)),
-            ('blocked', BlockPool(64, pin_all_but=['p', 'arr'])),
+            ('raw', TablePool(64)),
+            ('blocked', TablePool(64, pin_all_but=['p', 'arr'])),
         )
     }
     assert run['plain'][0] == run['raw'][0] == run['blocked'][0]
     assert run['blocked'][1] <= run['raw'][1] < run['plain'][1]
 
 
-def _blocks(pool: BlockPool) -> Dict[str, Optional[int]]:
+def _blocks(pool: TablePool) -> Dict[str, Optional[int]]:
     return {group: block.base for group, block in pool.layout.blocks.items()}
 
 
 def test_a_table_too_wide_for_a_slot_goes_to_the_room_the_blocks_leave(tmp_path: Path) -> None:
     # hex.cmp's 31-op tables are wider than 16-op slots
     reference, _, _ = build_and_run(CMP_PROGRAM, tmp_path, None, name='inline')
-    roomy = BlockPool(W, POOL_BASE, max_slot_ops=16)
+    roomy = TablePool(W, POOL_BASE, max_slot_ops=16)
     output, _, _ = build_and_run(CMP_PROGRAM, tmp_path, roomy, name='roomy')
     wide = [site for site in roomy.report.table_sites if site.slot_ops > 16]
     assert output == reference and wide and all(site.address for site in wide) and not roomy.report.kept_inline
     blocks_end = max(block.base + block.bits for block in roomy.layout.blocks.values() if block.base is not None)
     assert min(site.address for site in wide) >= blocks_end
     # a pool that ends where the blocks do: the same blocks, and the wide tables stay inline
-    tight = BlockPool(W, POOL_BASE, max_slot_ops=16, pool_end=blocks_end)
+    tight = TablePool(W, POOL_BASE, max_slot_ops=16, pool_end=blocks_end)
     output, _, _ = build_and_run(CMP_PROGRAM, tmp_path, tight, name='tight')
     assert output == reference and _blocks(tight) == _blocks(roomy)
     assert tight.report.kept_inline == {PoolReason.TOO_WIDE: len(wide)}
@@ -1621,7 +1621,7 @@ def flip_two_bits < unused {{
     )
 
 
-def _wide_site(pool: BlockPool) -> table_pool.TableSite:
+def _wide_site(pool: TablePool) -> table_pool.TableSite:
     (wide,) = [site for site in pool.report.table_sites if site.slot_ops > pool.max_slot_ops]
     return wide
 
@@ -1629,36 +1629,36 @@ def _wide_site(pool: BlockPool) -> table_pool.TableSite:
 # the 500-op table is the last thing below op 1024, so the pool starts there: its block, then the table's 512-op slot
 # at [0xc000, 0x10000). The table ends at 0xfe80, which leaves the wflip areas 12 ops below the top of the memory.
 WIDE_TABLE_END, WFLIP_OPS_LEFT = 0xFE80, 12
-BOTH_BLOCK_POOLS = pytest.mark.parametrize('pin_all_but', [None, []], ids=['default', 'pin-all-but'])
+BOTH_PINNING_POOLS = pytest.mark.parametrize('pin_all_but', [None, []], ids=['default', 'pin-all-but'])
 
 
-@BOTH_BLOCK_POOLS
+@BOTH_PINNING_POOLS
 def test_the_wflip_areas_take_the_room_a_wide_table_leaves_up_to_the_top_of_the_memory(
     tmp_path: Path, pin_all_but: Optional[List[str]]
 ) -> None:
     source = _narrow_and_wide_tables(500, WFLIP_OPS_LEFT)
     reference, _, _ = build_and_run(source, tmp_path, None, name='inline', memory_width=16)
-    pool = BlockPool(16, pin_all_but=pin_all_but)
+    pool = TablePool(16, pin_all_but=pin_all_but)
     output, _, _ = build_and_run(source, tmp_path, pool, memory_width=16)
     assert output == reference == b'NW' and pool.moved == 2 and not pool.kept_inline
     assert _wide_site(pool).address + 500 * 32 == pool.wflips_at() == WIDE_TABLE_END
 
 
-@BOTH_BLOCK_POOLS
+@BOTH_PINNING_POOLS
 def test_a_wflip_area_with_no_room_after_a_wide_table_says_where_the_pool_ends_and_what_to_do(
     tmp_path: Path, pin_all_but: Optional[List[str]]
 ) -> None:
     source = _narrow_and_wide_tables(500, WFLIP_OPS_LEFT + 1)  # one op more than the pool leaves
     reference, _, _ = build_and_run(source, tmp_path, None, name='inline', memory_width=16)
     with pytest.raises(FlipJumpException) as refused:
-        build_and_run(source, tmp_path, BlockPool(16, pin_all_but=pin_all_but), memory_width=16)
+        build_and_run(source, tmp_path, TablePool(16, pin_all_but=pin_all_but), memory_width=16)
     assert str(refused.value).startswith(
         'Not enough space with the 16-bits memory-width: the wflip area of the segment at 0x0 reaches 0x10020. '
         'The wflip areas come after the table pool, which ends at 0xfe80: lower pool_end to leave them more room, '
         'or assemble without the pool. The op: Flip Word (unused + 16) by 3, and return to '
     )
     # as it says: a pool that ends below the wide table's slot keeps that table inline, and the wflip areas fit
-    lower = BlockPool(16, pool_end=0xC000, pin_all_but=pin_all_but)
+    lower = TablePool(16, pool_end=0xC000, pin_all_but=pin_all_but)
     output, _, _ = build_and_run(source, tmp_path, lower, name='lower', memory_width=16)
     assert output == reference == b'NW' and lower.kept_inline == {PoolReason.TOO_WIDE: 1}
     assert lower.wflips_at() == _blocks_end(lower) < 0xC000
@@ -1675,7 +1675,7 @@ def test_a_program_that_outgrows_its_memory_with_no_pool_is_not_told_of_one(tmp_
 
 def _forget_the_wide_tables(monkeypatch: pytest.MonkeyPatch) -> None:
     """the control: a pool that says the wflip areas go right after its blocks, where its wide tables are"""
-    monkeypatch.setattr(BlockPool, 'wflips_at', _blocks_end)
+    monkeypatch.setattr(TablePool, 'wflips_at', _blocks_end)
 
 
 def test_control_wflip_areas_placed_at_the_blocks_end_run_over_a_wide_table(
@@ -1683,20 +1683,20 @@ def test_control_wflip_areas_placed_at_the_blocks_end_run_over_a_wide_table(
 ) -> None:
     # a 40-op table takes the 64-op slot after the block's: 62 ops lie between the block and it
     source = _narrow_and_wide_tables(40, 63)
-    pool = BlockPool(16)
+    pool = TablePool(16)
     output, _, _ = build_and_run(source, tmp_path, pool, memory_width=16)
     assert output == b'NW' and _wide_site(pool).address == _blocks_end(pool) + 62 * 32
     assert pool.wflips_at() == _wide_site(pool).address + 40 * 32
     _forget_the_wide_tables(monkeypatch)
     with pytest.raises(FlipJumpException, match='Overlapping segments addresses'):
-        build_and_run(source, tmp_path, BlockPool(16), name='forgot', memory_width=16)
+        build_and_run(source, tmp_path, TablePool(16), name='forgot', memory_width=16)
 
 
 def test_control_wflip_areas_placed_at_the_blocks_end_hide_that_the_memory_is_full(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _forget_the_wide_tables(monkeypatch)
-    pool = BlockPool(16)
+    pool = TablePool(16)
     output, _, _ = build_and_run(_narrow_and_wide_tables(500, WFLIP_OPS_LEFT + 1), tmp_path, pool, memory_width=16)
     assert (
         output == b'NW' and pool.wflips_at() == _blocks_end(pool) < WIDE_TABLE_END
@@ -1717,7 +1717,7 @@ def _segments_from(fjm_path: Path, first_address: int) -> List[Tuple[int, int]]:
 def test_the_wflip_areas_of_two_segments_follow_each_other_after_the_pool(tmp_path: Path) -> None:
     source = _narrow_and_wide_tables(500, 5, WFLIP_OPS_LEFT - 5)
     reference, _, _ = build_and_run(source, tmp_path, None, name='inline', memory_width=16)
-    pool = BlockPool(16)
+    pool = TablePool(16)
     output, _, fjm_path = build_and_run(source, tmp_path, pool, memory_width=16)
     assert output == reference == b'NW' and pool.wflips_at() == WIDE_TABLE_END
     first_area_end = WIDE_TABLE_END + 5 * 32
@@ -1739,4 +1739,4 @@ def test_a_wflip_area_with_no_room_after_the_pool_names_its_segment(
         r'The wflip areas come after the table pool, which ends at 0xfe80: lower pool_end'
     )
     with pytest.raises(FlipJumpException, match=refusal):
-        build_and_run(source, tmp_path, BlockPool(16), memory_width=16)
+        build_and_run(source, tmp_path, TablePool(16), memory_width=16)

@@ -1,7 +1,7 @@
 """
 The pins of a table pool: which jump words rest at their block's base (see "pin" in table_pool.py).
 
-The pool proposes the words (BlockPool.pinned_words). `pins_that_hold` resolves them to addresses and keeps only the
+The pool proposes the words (TablePool.pinned_words). `pins_that_hold` resolves them to addresses and keeps only the
 pins that can hold: a pinned word holds `value ^ base`, so every use of the word must be one that a pin leaves right
 (see unpin).
 """
@@ -17,10 +17,10 @@ from flipjump.assembler.inner_classes.expr import Expr
 from flipjump.assembler.inner_classes.offset_guard import OffsetGuard
 from flipjump.assembler.inner_classes.op_stream import OpHandlers, OpStream, VALUE_ADDRESS, VALUE_COMPUTED, VALUE_NUMBER
 from flipjump.assembler.inner_classes.ops import NewSegment, ReserveBits
-from flipjump.assembler.inner_classes.table_pool import BlockPool, PoolReason, reserved_below
+from flipjump.assembler.inner_classes.table_pool import TablePool, PoolReason, reserved_below
 
 
-def pins_that_hold(ops: OpStream, labels: Dict[str, int], pool: BlockPool, warning_as_errors: bool) -> Dict[int, int]:
+def pins_that_hold(ops: OpStream, labels: Dict[str, int], pool: TablePool, warning_as_errors: bool) -> Dict[int, int]:
     """Return the words to pin, {jump-word address: block base}: the pool's candidates resolved by `labels`, minus
     the words of pin_all_but's cells, words two groups pin with different bases, and pins that can't hold (see
     unpin)."""
@@ -60,7 +60,7 @@ def resolve_pinned(
 ) -> Tuple[Dict[int, int], int]:
     """Resolve the pinned words' expressions to addresses. Skip a word that two groups pin with different bases
     (like `(x + 32)` and `(x + w)`), and a word in one of `unpinned_cells` (the program reads them raw; they are
-    (start, end) address ranges, as BlockPool.unpinned_cells returns them).
+    (start, end) address ranges, as TablePool.unpinned_cells returns them).
     Returns: ({jump-word address: block base}, how many addresses were skipped for having two bases)."""
     runtime_end = reserved_below(memory_width)
     pinned: Dict[int, int] = {}
@@ -88,7 +88,7 @@ def _in_a_cell(address: int, cells: Sequence[Tuple[int, int]]) -> bool:
     return index >= 0 and address < cells[index][1]
 
 
-def unpin(stream: OpStream, labels: Dict[str, int], pinned: Dict[int, int], pool: BlockPool) -> None:
+def unpin(stream: OpStream, labels: Dict[str, int], pinned: Dict[int, int], pool: TablePool) -> None:
     """Unpin each word of `pinned` whose pin can't hold, counting why in the pool's report. Unpinning is always safe,
     only slower. `stream` is the op stream of the pool's expansion: its guard knows where the tables are.
     A pinned word holds its value xor its base, and is right again only while it is armed: a table's address is

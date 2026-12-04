@@ -3,7 +3,7 @@ the relocation proof: a table pool's program does what the program without the p
 
 It does not trust the pool. It expands the program twice, without and with the pool, with no label folded into a
 number, and maps every op of the plain program to the pooled one: a moved op by the label before it in the pool
-(labels keep their names), every other op in order. A table too wide for a block slot (BlockPool) stays inline
+(labels keep their names), every other op in order. A table too wide for a block slot (TablePool) stays inline
 and may have a copy in the pool too: its plain ops pair with both. Then it checks what a wrong move or a wrong pin
 breaks:
     - every moved op is an op of a declared table (preprocessor.relocatable_call), and a declared table moves
@@ -16,7 +16,7 @@ breaks:
       An address computed on from one label (`(L | 0) + 15*dw`) is compared whole, as the plain address mapped;
       what the other sums compute beyond that (`(L >> 6) & 15` as a value) is listed as unchecked
       (RelocationProof.unchecked);
-    - (BlockPool) the pins the assembler keeps (pins.unpin) can hold, judged from the plain program and the
+    - (TablePool) the pins the assembler keeps (pins.unpin) can hold, judged from the plain program and the
       assembled words with none of the assembler's rules or helpers: every pinned word has an op that rests at its
       value xor its base; every wflip of it flips an address it is armed with xor the base, wflip chains included;
       and every other flip of it - a number, a value computed from labels, an `a;b` flip - stays inside its window
@@ -41,7 +41,7 @@ from flipjump.assembler.inner_classes.op_stream import OpStream, linear_parts, l
 from flipjump.assembler.inner_classes.ops import INITIAL_ARGS, INITIAL_LABELS_PREFIX, INITIAL_MACRO_NAME
 from flipjump.assembler import preprocessor
 from flipjump.assembler.preprocessor import OpsQueue, PreprocessorData, is_relocatable
-from flipjump.assembler.inner_classes.table_pool import BlockPool
+from flipjump.assembler.inner_classes.table_pool import TablePool
 from flipjump.fjm.fjm_consts import FJMVersion
 from flipjump.fjm.fjm_writer import Writer
 from flipjump.utils.constants import DEFAULT_MAX_MACRO_RECURSION_DEPTH
@@ -54,7 +54,7 @@ def resolve_macros(
     memory_width: int,
     macros: Dict[MacroName, Macro],
     *,
-    table_pool: Optional[BlockPool] = None,
+    table_pool: Optional[TablePool] = None,
     relocatable_extents: Optional[List[Tuple[int, int]]] = None,
     pads: Optional[Dict[int, int]] = None,
 ) -> Tuple[OpsQueue, Dict[str, int]]:
@@ -186,7 +186,7 @@ class _Image:
 
 
 def prove_relocation(
-    memory_width: int, macros: Dict[MacroName, Macro], table_pool: BlockPool, *, max_reported: int = 20
+    memory_width: int, macros: Dict[MacroName, Macro], table_pool: TablePool, *, max_reported: int = 20
 ) -> RelocationProof:
     """
     expand `macros` without a pool and with `table_pool` (a fresh one, as for any assembly), and compare the two
@@ -412,7 +412,7 @@ def prove_relocation(
 
 
 def _copied_extents(
-    extents: List[Tuple[int, int]], plain_pads: Dict[int, int], table_pool: BlockPool, op_bits: int
+    extents: List[Tuple[int, int]], plain_pads: Dict[int, int], table_pool: TablePool, op_bits: int
 ) -> Set[int]:
     """the declared tables (by their index in `extents`) that a pool keeps inline as they are, being wider than a
     block slot, and may copy to the pool too. None in a pool that pins no word: it moves every table."""

@@ -43,7 +43,7 @@ from flipjump.assembler.inner_classes.ops import (
 )
 from flipjump.assembler.inner_classes.op_stream import LITERAL_MAX, OpStream
 from flipjump.assembler.inner_classes.table_mover import TableMover
-from flipjump.assembler.inner_classes.table_pool import BlockPool
+from flipjump.assembler.inner_classes.table_pool import TablePool
 
 CurrTree = Deque[Union[MacroCall, RepCall]]
 OpsQueue = OpStream  # the preprocessor's output
@@ -119,7 +119,7 @@ class PreprocessorData:
         max_recursion_depth: int,
         *,
         save_debug_labels: bool = True,
-        table_pool: Optional[BlockPool] = None,
+        table_pool: Optional[TablePool] = None,
     ):
         """
         @param memory_width: the memory-width
@@ -127,7 +127,7 @@ class PreprocessorData:
         @param max_recursion_depth: The compiler supports macros that recursively uses other macros,
         up to the specified recursion depth.
         @param save_debug_labels: record the `...---:start:` macro-start labels (see insert_macro_start_label)
-        @param table_pool: if given, move the declared tables (see relocatable_call, BlockPool)
+        @param table_pool: if given, move the declared tables (see relocatable_call, TablePool)
         """
         self.memory_width = memory_width
         self.macros = macros
@@ -710,7 +710,7 @@ def resolve_macros(
     show_statistics: bool = False,
     max_recursion_depth: int = DEFAULT_MAX_MACRO_RECURSION_DEPTH,
     save_debug_labels: bool = True,
-    table_pool: Optional[BlockPool] = None,
+    table_pool: Optional[TablePool] = None,
     on_progress: Optional[Callable[[float], None]] = None,
     consume_main: bool = False,
 ) -> Tuple[OpsQueue, LabelsDict]:
@@ -722,7 +722,7 @@ def resolve_macros(
     @param show_statistics: if True then prints the macro-usage statistics
     @param max_recursion_depth: The compiler supports macros that recursively uses other macros,
     up to the specified recursion depth.
-    @param table_pool: if given, move the declared tables (see relocatable_call, BlockPool)
+    @param table_pool: if given, move the declared tables (see relocatable_call, TablePool)
     @param save_debug_labels: record the `...---:start:` macro-start labels (only the debugging file reads them)
     @param on_progress: if given, called with the expansion's progress (a fraction in [0, 1))
     @param consume_main: the caller won't use `macros` again, so the top-level ops are freed as they expand

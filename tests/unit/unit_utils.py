@@ -17,7 +17,7 @@ from flipjump import assemble, flipjump_quickstart
 from flipjump.assembler.inner_classes.expr import Expr
 from flipjump.assembler.inner_classes.offset_guard import OffsetGuard
 from flipjump.assembler.inner_classes.table_pool import (
-    BlockPool,
+    TablePool,
     DeferredTables,
     PoolReason,
     heat_key,
@@ -215,13 +215,13 @@ def every_table_moves(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(OffsetGuard, 'why_stay_inline', lambda self, anchor: None)
 
 
-def kept_by_the_guard(pool: BlockPool) -> Dict[PoolReason, int]:
+def kept_by_the_guard(pool: TablePool) -> Dict[PoolReason, int]:
     """the tables a pool kept inline because moving them would change an operand, counted by why"""
     other = (PoolReason.ONE_OP, PoolReason.NO_JUMP_WORD, PoolReason.RUNTIME_WORD, PoolReason.TOO_WIDE)
     return {why: count for why, count in pool.kept_inline.items() if why not in other}
 
 
-def pool_stats(pool: BlockPool) -> Dict[str, Any]:
+def pool_stats(pool: TablePool) -> Dict[str, Any]:
     """what a pool did, counted from what it keeps: its table_sites, blocks, census and kept_inline"""
     raw = pool.pins_no_word()  # its tables went to cheap addresses, in no block
     placed = [site for site in pool.table_sites if site.address]
@@ -255,13 +255,13 @@ def pool_stats(pool: BlockPool) -> Dict[str, Any]:
 
 
 def labels_off_their_ops(
-    monkeypatch: pytest.MonkeyPatch, delta_ops: int, which: Callable[[BlockPool, DeferredTables, Sequence[int]], int]
+    monkeypatch: pytest.MonkeyPatch, delta_ops: int, which: Callable[[TablePool, DeferredTables, Sequence[int]], int]
 ) -> None:
     """the control: a pool whose ops and labels disagree - the labels of one moved table (`which` picks its index from
-    the pool's placement: BlockPool.place_deferred) lie `delta_ops` ops off its ops (DeferredTables.labels_of)"""
-    place, labels_of = vars(BlockPool)['place_deferred'], vars(DeferredTables)['labels_of']  # the originals
+    the pool's placement: TablePool.place_deferred) lie `delta_ops` ops off its ops (DeferredTables.labels_of)"""
+    place, labels_of = vars(TablePool)['place_deferred'], vars(DeferredTables)['labels_of']  # the originals
 
-    def placing(self: BlockPool, tables: DeferredTables, labels: Any, end: int) -> Sequence[int]:
+    def placing(self: TablePool, tables: DeferredTables, labels: Any, end: int) -> Sequence[int]:
         addresses: Sequence[int] = place(self, tables, labels, end)
         tables.shifted = which(self, tables, addresses)  # type: ignore[attr-defined]
         return addresses
@@ -270,14 +270,14 @@ def labels_off_their_ops(
         for label, offset in labels_of(self, index):
             yield label, offset + (delta_ops if index == getattr(self, 'shifted', -1) else 0)
 
-    monkeypatch.setattr(BlockPool, 'place_deferred', placing)
+    monkeypatch.setattr(TablePool, 'place_deferred', placing)
     monkeypatch.setattr(DeferredTables, 'labels_of', shifted)
 
 
 def build_and_run(
     source: str,
     tmp_path: Path,
-    pool: Optional[BlockPool],
+    pool: Optional[TablePool],
     name: str = 'p',
     fixed_input: bytes = b'',
     memory_width: int = 32,

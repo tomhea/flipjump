@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 from typing import Dict, List, Mapping, Optional, Set, Union
 
 from flipjump.assembler import assembler
-from flipjump.assembler.inner_classes.table_pool import BlockPool
+from flipjump.assembler.inner_classes.table_pool import TablePool
 from flipjump.interpreter.debugging.breakpoints import get_breakpoint_handler
 from flipjump.fjm.fjm_consts import DEFAULT_MEMORY_WIDTH, IO_MODE_NAMES, RUN_FLAG_FLAT_MEMORY, FJMVersion
 from flipjump.fjm.fjm_writer import Writer
@@ -43,7 +43,7 @@ def assemble(
     max_recursion_depth: int = DEFAULT_MAX_MACRO_RECURSION_DEPTH,
     lzma_preset: int = lzma.PRESET_DEFAULT,
     defines: Optional[Mapping[str, Union[int, str]]] = None,
-    table_pool: Optional[BlockPool] = None,
+    table_pool: Optional[TablePool] = None,
     flat_memory: bool = False,
     io_mode: Union[int, str] = 0,
 ) -> Dict[str, int]:
@@ -67,7 +67,7 @@ def assemble(
 
     :param table_pool: if given, move the tables (the expansions of `__relocatable__` macros) to addresses that are
     cheap to arm, so table dispatches run fewer ops. The program's behavior doesn't change.
-    See flipjump/assembler/inner_classes/table_pool.py; `fj --pool-tables` passes BlockPool(memory_width).
+    See flipjump/assembler/inner_classes/table_pool.py; `fj --pool-tables` passes TablePool(memory_width).
     :param flat_memory: written into the .fjm: by default, a run of it must have the whole program in the native
     engine's fast flat array (`fj --flat-memory`), and fails if that array cannot be allocated
     :param io_mode: written into the .fjm: the io device it runs with by default (`fj --io-mode`): 'standard' or
@@ -327,7 +327,7 @@ def assemble_and_run(
     io_mode: Union[int, str] = 0,
     lzma_preset: int = lzma.PRESET_DEFAULT,
     defines: Optional[Mapping[str, Union[int, str]]] = None,
-    table_pool: Optional[BlockPool] = None,
+    table_pool: Optional[TablePool] = None,
     profile: bool = False,
     flat_max_words: Optional[int] = None,
 ) -> TerminationStatistics:
@@ -357,7 +357,7 @@ def assemble_and_run(
     and earlier defines. Overriding a constant that nothing declares is an error.
     @param table_pool: if given, move the tables (the expansions of `__relocatable__` macros) to addresses that are
     cheap to arm, so table dispatches run fewer ops. The program's behavior doesn't change.
-    See flipjump/assembler/inner_classes/table_pool.py; `fj --pool-tables` passes BlockPool(memory_width).
+    See flipjump/assembler/inner_classes/table_pool.py; `fj --pool-tables` passes TablePool(memory_width).
     @param profile: if true collect the full per-op statistics (uses the slower featured run-loop)
     @param flat_max_words: the native engine's flat-storage window, in words (`fj --flat-max-words`): memory below it
     runs in the fast flat array, memory above it paged. Give it or flat_memory=True, not both.
@@ -409,7 +409,7 @@ def assemble_and_debug(
     io_mode: Union[int, str] = 0,
     lzma_preset: int = lzma.PRESET_DEFAULT,
     defines: Optional[Mapping[str, Union[int, str]]] = None,
-    table_pool: Optional[BlockPool] = None,
+    table_pool: Optional[TablePool] = None,
     profile: bool = False,
     flat_max_words: Optional[int] = None,
 ) -> TerminationStatistics:
@@ -444,7 +444,7 @@ def assemble_and_debug(
     and earlier defines. Overriding a constant that nothing declares is an error.
     @param table_pool: if given, move the tables (the expansions of `__relocatable__` macros) to addresses that are
     cheap to arm, so table dispatches run fewer ops. The program's behavior doesn't change.
-    See flipjump/assembler/inner_classes/table_pool.py; `fj --pool-tables` passes BlockPool(memory_width).
+    See flipjump/assembler/inner_classes/table_pool.py; `fj --pool-tables` passes TablePool(memory_width).
     @param profile: if true collect the full per-op statistics (uses the slower featured run-loop)
     @param flat_max_words: the native engine's flat-storage window, in words (`fj --flat-max-words`): memory below it
     runs in the fast flat array, memory above it paged. Give it or flat_memory=True, not both.
@@ -514,7 +514,7 @@ def assemble_and_run_test_output(
     io_mode: Union[int, str] = 0,
     lzma_preset: int = lzma.PRESET_DEFAULT,
     defines: Optional[Mapping[str, Union[int, str]]] = None,
-    table_pool: Optional[BlockPool] = None,
+    table_pool: Optional[TablePool] = None,
     profile: bool = False,
     flat_max_words: Optional[int] = None,
 ) -> bool:
@@ -550,7 +550,7 @@ def assemble_and_run_test_output(
     and earlier defines. Overriding a constant that nothing declares is an error.
     @param table_pool: if given, move the tables (the expansions of `__relocatable__` macros) to addresses that are
     cheap to arm, so table dispatches run fewer ops. The program's behavior doesn't change.
-    See flipjump/assembler/inner_classes/table_pool.py; `fj --pool-tables` passes BlockPool(memory_width).
+    See flipjump/assembler/inner_classes/table_pool.py; `fj --pool-tables` passes TablePool(memory_width).
     @param profile: if true collect the full per-op statistics (uses the slower featured run-loop)
     @param flat_max_words: the native engine's flat-storage window, in words (`fj --flat-max-words`): memory below it
     runs in the fast flat array, memory above it paged. Give it or flat_memory=True, not both.

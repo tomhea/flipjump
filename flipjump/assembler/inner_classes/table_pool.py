@@ -67,7 +67,7 @@ def reserved_below(memory_width: int) -> int:
     return 4 * memory_width
 
 
-# A BlockPool pool_base that means: start the pool at the first power of two above the program.
+# A TablePool pool_base that means: start the pool at the first power of two above the program.
 AFTER_PROGRAM = 'after_program'
 DEFAULT_MAX_SLOT_OPS = 32  # the widest table a block slot holds, in ops
 DEFAULT_SPREAD_MIN_TABLES = 256  # the fewest tables a group spreads with
@@ -86,12 +86,12 @@ _SITE_COORDINATES = re.compile(r'(?<![\w.])[fs]\d+:l\d+:')
 
 def heat_key(path: str) -> str:
     """Return a macro-expansion path (or a group expression) without its call-site coordinates. A heat list matches
-    groups and sites by this key (see BlockPool's `heat`)."""
+    groups and sites by this key (see TablePool's `heat`)."""
     return _SITE_COORDINATES.sub('', path)
 
 
 class PoolHotSite(NamedTuple):
-    """A hot table in a BlockPool's heat list. It is named by the macro path that emitted it (`site`), how many tables
+    """A hot table in a TablePool's heat list. It is named by the macro path that emitted it (`site`), how many tables
     of its group that site emitted before it (`occurrence`), and its width (`slot_ops`). TableSite has the same
     three."""
 
@@ -314,7 +314,7 @@ class Block:
 
 @dataclass(frozen=True, slots=True)
 class PoolOptions:
-    """How a BlockPool lays out the tables of an assembly: what its caller chose. BlockPool's constructor describes
+    """How a TablePool lays out the tables of an assembly: what its caller chose. TablePool's constructor describes
     each option."""
 
     memory_width: int
@@ -432,7 +432,7 @@ class PoolReport:
 
 
 @dataclass(slots=True, eq=False, init=False)
-class BlockPool:
+class TablePool:
     """A pool that gives each group a block, so that arming a jump word flips only the table's index.
 
     `wflip src+w, switch` arms a hex variable's jump word. If the word is pinned at a block base B and its tables live
@@ -489,9 +489,10 @@ class BlockPool:
             program run WRONG, not slower. [] pins every word. None (the default) means the cells are not known: a
             program that uses the pointer runtime then pins no word (its tables still go to cheap addresses). A
             label the program does not define is skipped (unpinned_cells returns it, and the assembler warns).
-        @param pin_words: False pins no word at all: the tables still go to cheap addresses, as in a program that
-            uses the pointer runtime. For a program that reads words raw with pointer code of its own (the pool does
-            not see it), instead of naming every such cell in pin_all_but.
+        @param pin_words: a switch, not a count. True (the default): the pool pins the words the parameters above
+            let it pin. False: it pins no word at all, in any program; the tables still go to cheap addresses, as in
+            a program that uses the pointer runtime. False is for a program that reads words raw with pointer code
+            of its own (the pool does not see it), when naming every such cell in pin_all_but is not worth it.
         """
         self.options = PoolOptions(
             memory_width,
@@ -510,7 +511,7 @@ class BlockPool:
         self.report = PoolReport()
 
     @classmethod
-    def from_options(cls, options: PoolOptions) -> BlockPool:
+    def from_options(cls, options: PoolOptions) -> TablePool:
         """Return a fresh pool with these options."""
         return cls(**{option.name: getattr(options, option.name) for option in fields(options)})
 
@@ -595,7 +596,7 @@ class BlockPool:
     ) -> Optional[PoolReason]:
         """Count a table the expansion reached (at its pad) in the census. Return None if the pool can move it, else
         why it stays inline: PoolReason.ONE_OP (it is not counted), NO_JUMP_WORD, or TOO_WIDE - too wide for a slot, so
-        it stays inline unless the pool has room left for a copy (BlockPool._place_in_the_room_left). `word` is its
+        it stays inline unless the pool has room left for a copy (TablePool._place_in_the_room_left). `word` is its
         group's jump word and `group` its text, which the caller has already (a big program has ~10^5 tables); both
         are None for a table with no group. (A hot path: it reads the census's dict directly.)"""
         if table_ops < MIN_TABLE_OPS:

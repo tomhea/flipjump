@@ -327,11 +327,11 @@ def test_labels_resolve_reports_its_share_of_ops_resolved(tmp_path: Path, monkey
 
 def test_a_warning_during_a_stage_gets_its_own_line(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """the pins are resolved inside the labels-resolve stage, and may warn there (off a terminal here)"""
-    from flipjump.assembler.inner_classes.table_pool import BlockPool
+    from flipjump.assembler.inner_classes.table_pool import TablePool
 
     fj_path = tmp_path / 'p.fj'
     fj_path.write_text('stl.startup\n    hex.xor x, y\n    stl.loop\nx: hex.hex 3\ny: hex.hex 5\n')
-    pool = BlockPool(64, pin_all_but=['nowhere'])
+    pool = TablePool(64, pin_all_but=['nowhere'])
     flipjump_quickstart.assemble(
         [fj_path], tmp_path / 'p.fjm', memory_width=64, warning_as_errors=False, show_progress=True, table_pool=pool
     )

@@ -29,7 +29,7 @@ from flipjump.assembler.inner_classes import op_stream
 from flipjump.assembler.inner_classes.op_stream import OpHandlers, OpStream
 from flipjump.assembler.preprocessor import resolve_macros
 from flipjump.assembler.inner_classes.offset_guard import OffsetGuard
-from flipjump.assembler.inner_classes.table_pool import BlockPool
+from flipjump.assembler.inner_classes.table_pool import TablePool
 from flipjump.assembler.inner_classes.pins import pins_that_hold
 
 
@@ -132,7 +132,7 @@ class BinaryData:
         @param pinned: the pinned words, {jump-word address: block base}, or None for no pins
         @param pool_start: where the table pool starts; no segment may reach into it
         @param wflips_at: if given, the table pool ends here, and the wflip areas go from here on, one after the
-            other, instead of after their segments (BlockPool.wflips_at)
+            other, instead of after their segments (TablePool.wflips_at)
         """
         self.memory_width = memory_width
         self.pinned = pinned
@@ -321,7 +321,7 @@ def labels_resolve(
     *,
     save_wflip_labels: bool = True,
     on_progress: Optional[Callable[[float], None]] = None,
-    table_pool: Optional[BlockPool] = None,
+    table_pool: Optional[TablePool] = None,
     warning_as_errors: bool = True,
 ) -> None:
     """
@@ -511,7 +511,7 @@ def assemble(
     show_progress: bool = True,
     max_recursion_depth: int = DEFAULT_MAX_MACRO_RECURSION_DEPTH,
     defines: Optional[Mapping[str, Union[int, str]]] = None,
-    table_pool: Optional[BlockPool] = None,
+    table_pool: Optional[TablePool] = None,
 ) -> Dict[str, int]:
     """
     runs the assembly pipeline. assembles the input files to a .fjm.

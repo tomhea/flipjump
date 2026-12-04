@@ -17,7 +17,7 @@ from flipjump.assembler import assembler
 from flipjump.assembler.inner_classes.table_pool import (
     DEFAULT_MAX_SLOT_OPS,
     DEFAULT_SPREAD_MIN_TABLES,
-    BlockPool,
+    TablePool,
     UnpinnedCell,
 )
 from flipjump.fjm.fjm_consts import (
@@ -145,7 +145,7 @@ def flat_memory_failure_message(flat_error: FlipJumpFlatMemoryException) -> str:
 
 
 def parse_unpinned_cells(texts: List[str], error_func: ErrorFunc) -> List[UnpinnedCell]:
-    """Parse --pin-all-but's values (it may be given several times): `a,b:4` -> ['a', ('b', 4)] (see BlockPool's
+    """Parse --pin-all-but's values (it may be given several times): `a,b:4` -> ['a', ('b', 4)] (see TablePool's
     pin_all_but). An empty value is no cell: `""` alone pins every word."""
     cells: List[UnpinnedCell] = []
     for item in (item for text in texts if text.strip() for item in text.split(',')):
@@ -168,7 +168,7 @@ def _parse_unpinned_cell(item: str) -> Optional[UnpinnedCell]:
     return None
 
 
-# --pool-options' names: BlockPool's keywords, written with hyphens
+# --pool-options' names: TablePool's keywords, written with hyphens
 POOL_OPTIONS = (
     'pool-base',
     'pool-end',
@@ -178,6 +178,8 @@ POOL_OPTIONS = (
     'pin-incomplete-groups',
     'pin-words',
 )
+# the ones that are switches: 0 (off) or 1 (on)
+POOL_SWITCHES = ('pin-incomplete-groups', 'pin-words')
 
 
 def parse_pool_options(texts: List[str], error_func: ErrorFunc) -> Dict[str, Any]:
@@ -196,18 +198,20 @@ def parse_pool_options(texts: List[str], error_func: ErrorFunc) -> Dict[str, Any
             continue
         if name.replace('-', '_') in options:
             error_func(f'--pool-options gives {name} twice.')
-        options[name.replace('-', '_')] = value
+        if name in POOL_SWITCHES and value not in (0, 1):
+            error_func(f'--pool-options {name} is a switch: 0 (off) or 1 (on), not {value}.')
+        options[name.replace('-', '_')] = bool(value) if name in POOL_SWITCHES else value
     return options
 
 
-def make_table_pool(args: argparse.Namespace, error_func: ErrorFunc) -> Optional[BlockPool]:
-    """Return the BlockPool that --pool-tables and its flags ask for, or None without --pool-tables."""
+def make_table_pool(args: argparse.Namespace, error_func: ErrorFunc) -> Optional[TablePool]:
+    """Return the TablePool that --pool-tables and its flags ask for, or None without --pool-tables."""
     given = [dest for dest in ('pool_options', 'pin_all_but') if getattr(args, dest) is not None]
     if not args.pool_tables:
         if given:
             error_func(f"--{given[0].replace('_', '-')} needs --pool-tables.")
         return None
-    return BlockPool(
+    return TablePool(
         args.width,
         pin_all_but=None if args.pin_all_but is None else parse_unpinned_cells(args.pin_all_but, error_func),
         **({} if args.pool_options is None else parse_pool_options(args.pool_options, error_func)),
@@ -277,7 +281,7 @@ def assemble(
         print_table_pool_summary(table_pool)
 
 
-def print_table_pool_summary(table_pool: BlockPool) -> None:
+def print_table_pool_summary(table_pool: TablePool) -> None:
     """Print what the pool did: the tables it moved and the words it pinned, then what it left as it was, by why."""
     report = table_pool.report
     if report.moved:
@@ -440,9 +444,9 @@ def add_table_pool_arguments(group: argparse._ArgumentGroup) -> None:
         f"block slot holds, in ops (default {DEFAULT_MAX_SLOT_OPS}); wider tables go to the overflow region if room is "
         "left. spread-factor, spread-min-tables: a group of at least "
         "spread-min-tables tables gets spread-factor times the slots it needs, so its tables take the cheapest ones "
-        f"(defaults 1, {DEFAULT_SPREAD_MIN_TABLES}). pin-incomplete-groups=1: pin a group's dispatch word even when "
-        "some of its tables stayed in place. pin-words=0: pin no dispatch word (the tables still move). May be "
-        "given more than once",
+        f"(defaults 1, {DEFAULT_SPREAD_MIN_TABLES}). Two are switches, 0 or 1. pin-incomplete-groups=1: pin a "
+        "group's dispatch word even when some of its tables stayed in place. pin-words=0: pin no dispatch word at "
+        "all (the tables still move). May be given more than once",
     )
 
     group.add_argument(

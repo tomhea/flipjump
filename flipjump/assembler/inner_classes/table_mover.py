@@ -19,7 +19,7 @@ from flipjump.assembler.inner_classes.offset_guard import OffsetGuard, reached_t
 from flipjump.assembler.inner_classes.op_stream import OpStream
 from flipjump.assembler.inner_classes.ops import CodePosition, FlipJump, Macro, NewSegment, WordFlip, get_used_labels
 from flipjump.assembler.inner_classes.table_pool import (
-    BlockPool,
+    TablePool,
     DeferredTables,
     POINTER_RUNTIME_LABELS,
     PoolReason,
@@ -51,7 +51,7 @@ def _dollar_ops(macro: Macro) -> Dict[int, bool]:
 class TableMover:
     """The part of a preprocessor that moves the declared tables to a pool (see the module docstring)."""
 
-    def __init__(self, data: PreprocessorData, pool: BlockPool):
+    def __init__(self, data: PreprocessorData, pool: TablePool):
         pool.begin_expansion(data.memory_width)
         self.data = data  # the preprocessor it is part of
         self.pool = pool
@@ -171,7 +171,7 @@ class TableMover:
         if kept is not None and kept is not PoolReason.TOO_WIDE:
             self.pool.report.count_kept_inline(kept)
             return False
-        # (a raw program's table may have no group: BlockPool._place_cheapest)
+        # (a raw program's table may have no group: TablePool._place_cheapest)
         self.tables.add(group or '', ops_alignment, table_ops, site, NewSegment(0))  # placed once all are queued
         if kept is PoolReason.TOO_WIDE:
             self._copy_inline(ops_alignment, table)
@@ -211,7 +211,7 @@ class TableMover:
 
     def _copy_inline(self, ops_alignment: int, table: str) -> None:
         """Pad the inline code for the table just queued, as the program without the pool does: its ops go there too
-        (end), and stay its place if the pool has no room left for them (BlockPool._place_in_the_room_left)."""
+        (end), and stay its place if the pool has no room left for them (TablePool._place_in_the_room_left)."""
         data = self.data
         data.align_current_address(ops_alignment)
         self.copies[len(self.tables.sizes) - 1] = data.curr_address

@@ -48,6 +48,17 @@ def test_the_package_exports_the_run_header_api() -> None:
         assert hasattr(flipjump, name) and name in flipjump.__all__
 
 
+def test_the_package_exports_the_io_devices() -> None:
+    for name in ('IODevice', 'StandardIO', 'FixedIO', 'BrokenIO', 'IODeviceException'):
+        assert hasattr(flipjump, name) and name in flipjump.__all__
+    assert issubclass(flipjump.FixedIO, flipjump.IODevice)
+
+
+def test_the_package_exports_only_names_it_has() -> None:
+    assert len(set(flipjump.__all__)) == len(flipjump.__all__)
+    assert [name for name in flipjump.__all__ if not hasattr(flipjump, name)] == []
+
+
 @pytest.mark.parametrize('io_mode, expected', [(0, 'standard'), (IO_MODE_PC, 'pc')])
 def test_run_without_a_device_uses_the_compiled_io_mode(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, io_mode: int, expected: str

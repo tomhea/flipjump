@@ -15,7 +15,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 import pytest
 
 from flipjump import assemble
-from flipjump.assembler.inner_classes.table_pool import BlockPool
+from flipjump.assembler.inner_classes.table_pool import TablePool
 from flipjump.utils.exceptions import FlipJumpException
 from tests.unit.pool_fuzzer import run
 
@@ -198,20 +198,20 @@ class SegmentsProgram:
         return lines + [f'j{i}: ;0' for i, block in enumerate(self.blocks) if block.exit in ('tramp', 'tramp_offset')]
 
 
-def pools(memory_width: int) -> Dict[str, Callable[[], BlockPool]]:
+def pools(memory_width: int) -> Dict[str, Callable[[], TablePool]]:
     """name -> a factory: fj --pool-tables's pool, one that pins every word, one based at half the memory, one with
     tiny slots, and one with spread blocks"""
     half = 1 << (memory_width - 1)
     return {
-        'cli': lambda: BlockPool(memory_width),
-        'pin_all': lambda: BlockPool(memory_width, pin_all_but=[]),
-        'half': lambda: BlockPool(memory_width, half),
-        'narrow': lambda: BlockPool(memory_width, max_slot_ops=2),
-        'spread': lambda: BlockPool(memory_width, half, spread_factor=2, spread_min_tables=1),
+        'cli': lambda: TablePool(memory_width),
+        'pin_all': lambda: TablePool(memory_width, pin_all_but=[]),
+        'half': lambda: TablePool(memory_width, half),
+        'narrow': lambda: TablePool(memory_width, max_slot_ops=2),
+        'spread': lambda: TablePool(memory_width, half, spread_factor=2, spread_min_tables=1),
     }
 
 
-def _assemble(files: List[Path], fjm: Path, memory_width: int, pool: Optional[BlockPool] = None) -> LabelsDict:
+def _assemble(files: List[Path], fjm: Path, memory_width: int, pool: Optional[TablePool] = None) -> LabelsDict:
     return assemble(files, fjm, memory_width=memory_width, use_stl=False, show_progress=False, table_pool=pool)
 
 

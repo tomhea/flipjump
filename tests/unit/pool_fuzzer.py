@@ -16,7 +16,7 @@ import pytest
 from flipjump import assemble
 from flipjump.assembler.fj_parser import parse_macro_tree
 from tests.unit.relocation_proof import prove_relocation
-from flipjump.assembler.inner_classes.table_pool import BlockPool
+from flipjump.assembler.inner_classes.table_pool import TablePool
 from flipjump.utils.functions import get_file_tuples
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -188,30 +188,30 @@ class Generator:
         return '\n'.join(lines) + '\n'
 
 
-def pools(memory_width: int, rng: random.Random) -> Dict[str, Callable[[], BlockPool]]:
+def pools(memory_width: int, rng: random.Random) -> Dict[str, Callable[[], TablePool]]:
     """name -> a factory, called in order: `fj --pool-tables`'s pool, one based at half the memory, one with spread
     blocks and width buckets, and one with too small a span (the overflow region)"""
     base = 1 << (memory_width - 1)
-    made: Dict[str, BlockPool] = {}
+    made: Dict[str, TablePool] = {}
 
-    def cli() -> BlockPool:
-        made['cli'] = BlockPool(memory_width)
+    def cli() -> TablePool:
+        made['cli'] = TablePool(memory_width)
         return made['cli']
 
-    def tight() -> BlockPool:
+    def tight() -> TablePool:
         cli_pool = made['cli']  # (it ran first: its extent says how much room the tables take)
         used = cli_pool.layout.end - cli_pool.layout.base if cli_pool.layout.end else 64 * 2 * memory_width
         span = max(32 * memory_width, int(used * rng.uniform(0.3, 0.95)) // (2 * memory_width) * 2 * memory_width)
-        return BlockPool(memory_width, base, pool_end=base + span, pin_incomplete_groups=rng.random() < 0.5)
+        return TablePool(memory_width, base, pool_end=base + span, pin_incomplete_groups=rng.random() < 0.5)
 
-    def spread_buckets() -> BlockPool:
-        return BlockPool(
+    def spread_buckets() -> TablePool:
+        return TablePool(
             memory_width, base, spread_factor=2, spread_min_tables=4, max_slot_ops=512, pin_incomplete_groups=True
         )
 
     return {
         'cli': cli,
-        'half': lambda: BlockPool(memory_width, base),
+        'half': lambda: TablePool(memory_width, base),
         'spread_buckets': spread_buckets,
         'tight': tight,
     }
@@ -245,7 +245,7 @@ def fuzz_case(seed: int, memory_width: int, scratch: Path, timeout: float = 30.0
             findings.append(f'{seed} w={memory_width} {name}: the pooled run differs from the plain one')
     if cli_same is not None:
         macros = parse_macro_tree(get_file_tuples([str(source)]), memory_width, True)
-        proof = prove_relocation(memory_width, macros, BlockPool(memory_width))
+        proof = prove_relocation(memory_width, macros, TablePool(memory_width))
         if bool(proof.mismatches) == cli_same:
             findings.append(
                 f'{seed} w={memory_width} proof: {proof.mismatches[:1]} where the cli pool runs the same: {cli_same}'

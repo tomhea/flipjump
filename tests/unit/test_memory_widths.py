@@ -15,7 +15,7 @@ from typing import Any, List, Optional
 import pytest
 
 from flipjump import assemble, run
-from flipjump.assembler.inner_classes.table_pool import BlockPool
+from flipjump.assembler.inner_classes.table_pool import TablePool
 from flipjump.fjm.fjm_consts import (
     FJMVersion,
     SUPPORTED_MEMORY_WIDTHS,
@@ -196,7 +196,7 @@ def test_a_python_loop_run_ignores_a_request_for_flat_memory(tmp_path: Path) -> 
 @pytest.mark.parametrize('memory_width', WIDTHS)
 def test_a_pool_moves_the_tables_and_pins_their_words_at_every_width(tmp_path: Path, memory_width: int) -> None:
     reference, plain_ops, _ = build_and_run(XOR_PROGRAM, tmp_path, None, name='plain', memory_width=memory_width)
-    pool = BlockPool(memory_width)
+    pool = TablePool(memory_width)
     output, ops, _ = build_and_run(XOR_PROGRAM, tmp_path, pool, memory_width=memory_width)
     assert output == reference == b'5f'
     assert pool.moved == 6 and len(pool.pinned) == 2 and pool.unpins == {}
@@ -206,7 +206,7 @@ def test_a_pool_moves_the_tables_and_pins_their_words_at_every_width(tmp_path: P
 @pytest.mark.parametrize('memory_width', WIDE)
 def test_the_whole_hex_library_runs_the_same_with_a_pool(tmp_path: Path, memory_width: int) -> None:
     reference, plain_ops, _ = build_and_run(MATH_PROGRAM, tmp_path, None, name='plain', memory_width=memory_width)
-    pool = BlockPool(memory_width)
+    pool = TablePool(memory_width)
     output, ops, _ = build_and_run(MATH_PROGRAM, tmp_path, pool, memory_width=memory_width)
     stats = pool_stats(pool)
     assert output == reference == b'>0x3846'  # (0xF5 + 0x31) * 0x31
@@ -216,10 +216,10 @@ def test_the_whole_hex_library_runs_the_same_with_a_pool(tmp_path: Path, memory_
 @pytest.mark.parametrize('memory_width', WIDE)
 def test_a_pointer_program_pins_all_but_the_cells_it_names(tmp_path: Path, memory_width: int) -> None:
     reference, _, _ = build_and_run(POINTER_PROGRAM, tmp_path, None, name='plain', memory_width=memory_width)
-    unpinned = BlockPool(memory_width)  # the cells are not named: nothing is pinned, the tables still move
+    unpinned = TablePool(memory_width)  # the cells are not named: nothing is pinned, the tables still move
     assert build_and_run(POINTER_PROGRAM, tmp_path, unpinned, name='raw', memory_width=memory_width)[0] == reference
     assert unpinned.reads_words_raw and unpinned.moved and not unpinned.pinned
-    pool = BlockPool(memory_width, pin_all_but=[('d', 1)])
+    pool = TablePool(memory_width, pin_all_but=[('d', 1)])
     output, _, _ = build_and_run(POINTER_PROGRAM, tmp_path, pool, memory_width=memory_width)
     assert output == reference == b'B' and pool.pinned and pool.unpins == {}
 
@@ -229,7 +229,7 @@ def test_the_relocation_proof_holds_at_every_width(tmp_path: Path, memory_width:
     fj_path = tmp_path / 'math.fj'
     fj_path.write_text(MATH_PROGRAM)
     macros = parse_macro_tree(get_file_tuples([str(fj_path)], no_stl=False), memory_width, True)
-    pool = BlockPool(memory_width)
+    pool = TablePool(memory_width)
     proof = prove_relocation(memory_width, macros, pool)
     assert proof.mismatches == [] and pool.moved
 
@@ -341,7 +341,7 @@ HIGH_POOLS = [
 @pytest.mark.parametrize('memory_width, pool_base', HIGH_POOLS, ids=_address_id)
 def test_a_pool_at_a_high_address(tmp_path: Path, memory_width: int, pool_base: int) -> None:
     reference, plain_ops, _ = build_and_run(XOR_PROGRAM, tmp_path, None, name='plain', memory_width=memory_width)
-    pool = BlockPool(memory_width, pool_base)
+    pool = TablePool(memory_width, pool_base)
     output, ops, fjm_path = build_and_run(XOR_PROGRAM, tmp_path, pool, memory_width=memory_width)
     assert output == reference == b'5f' and ops < plain_ops
     assert pool.moved == 6 and len(pool.pinned) == 2 and min(pool.pinned.values()) == pool_base
@@ -352,7 +352,7 @@ def test_a_pool_at_a_high_address(tmp_path: Path, memory_width: int, pool_base: 
 
 @pytest.mark.parametrize('memory_width', WIDE)
 def test_a_pool_right_below_the_top_of_the_memory(tmp_path: Path, memory_width: int) -> None:
-    pool = BlockPool(memory_width, (1 << memory_width) - (1 << 20))
+    pool = TablePool(memory_width, (1 << memory_width) - (1 << 20))
     assert build_and_run(XOR_PROGRAM, tmp_path, pool, memory_width=memory_width)[0] == b'5f' and pool.moved == 6
 
 
@@ -481,8 +481,8 @@ L:
 """
 
 
-def _assemble_with_a_pool(tmp_path: Path, line: str) -> BlockPool:
-    pool = BlockPool(32768)
+def _assemble_with_a_pool(tmp_path: Path, line: str) -> TablePool:
+    pool = TablePool(32768)
     _assemble(tmp_path, LONG_NUMBER_WITH_A_POOL.replace('{LINE}', line), 32768, use_stl=False, table_pool=pool)
     return pool
 
