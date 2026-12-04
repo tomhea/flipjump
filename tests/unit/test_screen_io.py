@@ -319,8 +319,9 @@ def test_the_icon_hand_packed_3_bit() -> None:
 
 
 def test_set_window_title_is_utf8() -> None:
-    device = screen_after(ss.init_screen(1, 1, 1) + ss.set_window_title('flipjump שלום'.encode()))
-    assert device.window_title == 'flipjump שלום'
+    title = 'flipjump \U0001f30d'  # (a globe: four UTF-8 bytes)
+    device = screen_after(ss.init_screen(1, 1, 1) + ss.set_window_title(title.encode()))
+    assert device.window_title == title
 
 
 def test_an_empty_title() -> None:

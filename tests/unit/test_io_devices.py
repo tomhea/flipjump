@@ -225,28 +225,28 @@ def test_standard_io_writes_a_big_stream_in_linear_time(monkeypatch: pytest.Monk
     assert device.get_output() == b'A' * BIG_IO_BYTES
 
 
-ALEF = '\u05d0'  # a Hebrew letter: the UTF-8 bytes D7 90
-SAMPLE_TEXT = 'a' + ALEF + '\xe9\u20ac\U0001f600'  # characters of 1, 2, 2, 3 and 4 UTF-8 bytes
+EMOJI = '\U0001f600'  # a grinning face: the UTF-8 bytes F0 9F 98 80
+SAMPLE_TEXT = 'a\xe9\u20ac' + EMOJI  # characters of 1, 2, 3 and 4 UTF-8 bytes
 
 
 def test_standard_io_reads_a_character_as_its_utf8_bytes(monkeypatch: pytest.MonkeyPatch) -> None:
     device, _ = _standard_io(monkeypatch, SAMPLE_TEXT)
-    assert bytes(device.read_byte() for _ in range(12)) == SAMPLE_TEXT.encode('utf-8')
+    assert bytes(device.read_byte() for _ in range(10)) == SAMPLE_TEXT.encode('utf-8')
     with pytest.raises(IOReadOnEOF):
         device.read_byte()
 
 
-def test_standard_io_a_hebrew_letter_is_16_bits_of_input(monkeypatch: pytest.MonkeyPatch) -> None:
-    device, _ = _standard_io(monkeypatch, ALEF)
-    assert [device.read_bit() for _ in range(16)] == [bool((0x90D7 >> i) & 1) for i in range(16)]
+def test_standard_io_an_emoji_is_32_bits_of_input(monkeypatch: pytest.MonkeyPatch) -> None:
+    device, _ = _standard_io(monkeypatch, EMOJI)
+    assert [device.read_bit() for _ in range(32)] == [bool((0x80989FF0 >> i) & 1) for i in range(32)]
     with pytest.raises(IOReadOnEOF):
         device.read_bit()
 
 
 def test_standard_io_bits_and_bytes_share_a_characters_bytes(monkeypatch: pytest.MonkeyPatch) -> None:
-    device, _ = _standard_io(monkeypatch, ALEF + 'b')
-    assert [device.read_bit() for _ in range(8)] == [bool((0xD7 >> i) & 1) for i in range(8)]
-    assert [device.read_byte(), device.read_byte()] == [0x90, ord('b')]
+    device, _ = _standard_io(monkeypatch, EMOJI + 'b')
+    assert [device.read_bit() for _ in range(8)] == [bool((0xF0 >> i) & 1) for i in range(8)]
+    assert [device.read_byte() for _ in range(4)] == [0x9F, 0x98, 0x80, ord('b')]
 
 
 def test_standard_io_a_stdin_byte_that_python_could_not_decode_is_read_as_itself(
@@ -259,14 +259,15 @@ def test_standard_io_a_stdin_byte_that_python_could_not_decode_is_read_as_itself
 
 def test_standard_io_shows_utf8_output_bytes_as_their_character(monkeypatch: pytest.MonkeyPatch) -> None:
     device, stdout = _standard_io(monkeypatch)
-    device.write_byte(0xD7)
-    assert stdout.getvalue() == ''  # half a letter
+    for byte in (0xF0, 0x9F, 0x98):
+        device.write_byte(byte)
+    assert stdout.getvalue() == ''  # three of the emoji's four bytes
     for i in range(8):
-        device.write_bit(bool((0x90 >> i) & 1))
-    assert stdout.getvalue() == ALEF and device.get_output() == b'\xd7\x90'
+        device.write_bit(bool((0x80 >> i) & 1))
+    assert stdout.getvalue() == EMOJI and device.get_output() == b'\xf0\x9f\x98\x80'
     for byte in SAMPLE_TEXT.encode('utf-8'):
         device.write_byte(byte)
-    assert stdout.getvalue() == ALEF + SAMPLE_TEXT
+    assert stdout.getvalue() == EMOJI + SAMPLE_TEXT
 
 
 def test_standard_io_shows_an_output_byte_that_is_not_utf8_as_the_replacement_character(

@@ -2,7 +2,7 @@
 the standard io-device.
 reads the program's input from stdin and writes its output to stdout (output can be
 silenced by turning off the output_verbose flag).
-a character is its UTF-8 bytes, both ways: a Hebrew letter is read as two bytes, and two such bytes print one.
+a character is its UTF-8 bytes, both ways: an emoji is read as four bytes, and four such bytes print one.
 """
 
 import codecs

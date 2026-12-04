@@ -25,8 +25,8 @@ The default device. It connects the two bit streams to the terminal, 8 bits to a
   to stdout at once.
 - **Input**: each byte from stdin is read as 8 bits, the lowest first. Reading past the end of the input ends the
   run.
-- **Characters** are UTF-8, both ways: a Hebrew letter typed in is two bytes of input, and those two bytes written
-  out print the letter (it shows when its last byte is written). Output bytes that are not UTF-8 print as `�`.
+- **Characters** are UTF-8, both ways: an emoji typed in is four bytes of input, and those four bytes written
+  out print the emoji (it shows when its last byte is written). Output bytes that are not UTF-8 print as `�`.
 
 So a program that writes the bits `1, 0, 0, 0, 0, 0, 1, 0` prints `A` (`0x41`).
 
