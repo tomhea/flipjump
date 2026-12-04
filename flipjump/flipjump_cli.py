@@ -490,7 +490,7 @@ def add_assemble_only_arguments(parser: argparse.ArgumentParser) -> None:
         f"engine",
     )
 
-    supported_versions = ', '.join(f"{version}: {name}" for version, name in SUPPORTED_VERSIONS_NAMES.items())
+    supported_versions = ', '.join(f"{version.value}: {name}" for version, name in SUPPORTED_VERSIONS_NAMES.items())
     asm_arguments.add_argument(
         '-v',
         '--fjm-version',

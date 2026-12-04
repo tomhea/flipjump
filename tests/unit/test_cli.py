@@ -124,6 +124,14 @@ def test_cli_non_silent_run_reports_run_statistics(tmp_path: Path, capsys: pytes
     assert 'ops executed' in out
 
 
+def test_cli_help_lists_the_fjm_versions_by_number(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        assemble_run_according_to_cmd_line_args(cmd_line_args=['--help'])
+    assert exit_info.value.code == 0
+    help_text = ' '.join(capsys.readouterr().out.split())
+    assert 'supported versions: 0: Base, 1: Normal, 2: RelativeJump, 3: Compressed, 4: CompressedSegments.' in help_text
+
+
 def test_cli_mutually_exclusive_asm_run(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     fj_path = _write_hello(tmp_path)
     with _exits_saying(capsys, 'not allowed with argument'):
