@@ -189,7 +189,7 @@ device class. Devices can also read the program's memory through the `DeviceMemo
 (`IODevice.attach_memory`); the screen and keyboard protocols are
 [io_devices/README.md](flipjump/interpreter/io_devices/README.md). Headless /
 scripted devices (a scripted keyboard + PNG frames, a plain `InMemoryScreen`, ...) are built
-programmatically and passed to `fjm_run.run(io_device=...)` - e.g. `PcIO.headless(events, dir)`.
+programmatically and passed to `flipjump.run(io_device=...)` - e.g. `flipjump.PcIO.headless(events, dir)`.
 </details>
 
 ### How to Debug?

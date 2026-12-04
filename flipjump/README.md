@@ -59,7 +59,7 @@ For example:
 
 - The [flipjump_cli.py](flipjump_cli.py) file is the main FlipJump cli-script. run with --help to see its capabilities. The `fj` utility runs the main() of this file.
 - The [flipjump_quickstart.py](flipjump_quickstart.py) file contains the fundamental assemble/run functions that are exposed to the users. They are wrappers to the inner api. These are the functions that will be exported when you `import flipjump`.
-- The [native.py](native.py) file gives python code the native engine's memory (`flipjump.native.Memory`), to load words and run them itself; a run returns a `RunResult` with named fields. Its docstring has an example.
+- The [native.py](native.py) file gives python code the native engine's memory (`flipjump.native.Memory`), to load words, attach an io device and run them itself; a run returns a `RunResult` with named fields. Its docstring has an example.
 
 ### FJM versions
 

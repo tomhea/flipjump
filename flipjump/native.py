@@ -9,6 +9,7 @@ after `freeze()`, `reset()` restores the memory for another run. `flipjump.run` 
     memory = native.Memory(64)  # the memory width: 8, 16, 32 or 64
     memory.add_segment(0, 8)  # the segment's first word, and its length in words
     memory.set_words(0, [256, 0])  # one op: it flips bit 256, and jumps to itself
+    memory.attach_device(io_device)  # for a device that reads or writes the memory itself
     result = memory.run(io_device.read_bit, io_device.write_bit)
     assert result.termination_cause == native.TERM_LOOPING and result.op_count == 1
 
@@ -19,6 +20,8 @@ import importlib
 from dataclasses import dataclass
 from typing import Any, Callable, List, NamedTuple, Optional, Sequence, Type, Union
 
+from flipjump.interpreter.io_devices.device_memory import NativeDeviceMemory
+from flipjump.interpreter.io_devices.IODevice import IODevice
 from flipjump.utils.exceptions import IOReadOnEOF
 
 try:
@@ -52,6 +55,7 @@ class Memory:
     """The native engine's segment-aware memory (flat, paged or both), and its run loop."""
 
     _core: Any  # the extension's own Memory
+    memory_width: int
 
     def __init__(
         self, memory_width: int, garbage_stop: bool = True, flat_max_words: int = 0, flat_required: bool = False
@@ -65,6 +69,12 @@ class Memory:
         instead of running paged
         """
         self._core = _fjcore.Memory(memory_width, garbage_stop, flat_max_words, flat_required)
+        self.memory_width = memory_width
+
+    def attach_device(self, io_device: IODevice) -> None:
+        """let `io_device` read and write this memory during a run (it gets IODevice.attach_memory, as in
+        flipjump.run)"""
+        io_device.attach_memory(NativeDeviceMemory(self._core, self.memory_width))
 
     def add_segment(self, start_word_address: int, length_words: int) -> None:
         """declare a segment: the memory the program may use"""

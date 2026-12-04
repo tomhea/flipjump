@@ -237,7 +237,8 @@ The screen's commands can be shown by one of two backends:
   - writes the frame as a PNG, if it was given a `frames_dir`;
   - adds a `(time in ns, sha256)` pair to `frame_hashes`, which golden tests compare.
 
-  It keeps each `message`'s bytes in `messages`, one entry per command.
+  It keeps each `message`'s bytes in `messages`, one entry per command. A subclass can act on each frame by
+  overriding `present()`.
 
 The frame's sha256 is taken over the picture's values in row-major order (one byte each in formats 1-8, two
 little-endian bytes in 9-16), and then over the RGB bytes of all `2^B` entries of the presented palette. In format

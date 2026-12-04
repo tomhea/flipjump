@@ -1,7 +1,7 @@
 """
 unit-tests for the headless screen (ScreenIO.InMemoryScreen) against io_devices/README.md:
 every opcode's happy path, the formats' default palettes and the built-ins, the bit packing,
-the life cycle, the frame hash, PNGs, the messages, and the subclass contract (`_present`).
+the life cycle, the frame hash, PNGs, the messages, and the subclass contract (`present`).
 
 The streams are written by tests/unit/screen_stream.py, from the README alone. The errors (every
 row of the README's table) are in test_screen_errors.py; draw_collines in test_screen_collines.py.
@@ -477,14 +477,14 @@ def test_control_a_misaligned_stream_is_refused() -> None:
 
 
 class PresentRecorder(InMemoryScreen):
-    """overrides _present as downstream harnesses do: super() first, then read pixel_indices and palette."""
+    """overrides present as downstream harnesses do: super() first, then read pixel_indices and palette."""
 
     def __init__(self) -> None:
         super().__init__()
         self.presents: List[Tuple[bytes, List[Tuple[int, int, int]]]] = []
 
-    def _present(self) -> None:
-        super()._present()
+    def present(self) -> None:
+        super().present()
         self.presents.append((bytes(self.pixel_indices), list(self.palette)))
 
 
@@ -601,7 +601,7 @@ def test_a_subclass_using_common_private_names_still_decodes() -> None:
 
 def test_the_device_keeps_its_internals_under_one_prefix() -> None:
     """every private attribute and method of the device is _scr_..., except the documented hooks"""
-    hooks = {'_present', '_message', '_init_screen', '_set_window_title', '_set_window_icon', '_abc_impl'}
+    hooks = {'_message', '_init_screen', '_set_window_title', '_set_window_icon', '_abc_impl'}
     device = InMemoryScreen()
     names = set(vars(device)) | {name for name in vars(InMemoryScreen)}
     private = {name for name in names if name.startswith('_') and not name.startswith('__')}

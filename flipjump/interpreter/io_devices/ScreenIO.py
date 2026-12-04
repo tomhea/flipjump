@@ -139,7 +139,11 @@ def _command_name(command: Optional[Tuple[str, Callable[[], Parser]]], opcode: i
 
 
 class InMemoryScreen(IODevice):
-    """A screen that reads the command stream of io_devices/README.md and keeps the frames in memory."""
+    """A screen that reads the command stream of io_devices/README.md and keeps the frames in memory.
+    `pixel_indices` is the picture (its colour values, row-major) and `palettes` the 256 slots; each present adds to
+    `frame_hashes` and sets `palette` and `last_frame_rgb`. `width`, `height`, `bpp`, `selected_slot`, `max_fps`,
+    `window_title`, `window_icon` and `messages` hold what the commands gave. A subclass that acts on each frame
+    overrides `present`."""
 
     def __init__(self, *, frames_dir: Optional[Path] = None):
         self.frames_dir = frames_dir
@@ -487,11 +491,13 @@ class InMemoryScreen(IODevice):
             raise collines_exception() from None
 
     def _scr_cmd_present(self) -> Generator[None, int, None]:
-        self._present()
+        self.present()
         yield from ()  # a generator, like every command
 
-    def _present(self) -> None:
-        """Record the picture as a frame: snapshot it for last_frame_rgb, hash it, and write its PNG if asked."""
+    def present(self) -> None:
+        """Record the picture as a frame: snapshot it for last_frame_rgb, hash it, and write its PNG if asked.
+        The present command calls it. A subclass that overrides it calls this one first, and then the frame is in
+        pixel_indices and palette."""
         values = tuple(self.pixel_indices)
         palette: List[RGB] = []
         if self.bpp == FORMAT_RGB:

@@ -234,7 +234,7 @@ class InteractiveScreen(InMemoryScreen):
         sys.stdout.write(self._printed.decode(payload))
         sys.stdout.flush()
 
-    def _present(self) -> None:
+    def present(self) -> None:
         # wait for the set_max_fps cap first, so the frame's frame_hashes time is when it is shown. Pump the window
         # while waiting, so keys still queue and closing it still ends the run.
         if self.max_fps:
@@ -243,7 +243,7 @@ class InteractiveScreen(InMemoryScreen):
                 time.sleep(min(remaining, 0.005))
                 self.window.pump_events()
         self._last_flush = time.perf_counter()
-        super()._present()
+        super().present()
         if self.bpp <= 8:  # SDL expands the indices (`last_frame_rgb` is lazy, so no per-pixel RGB list is built)
             self.window.draw_indexed(self.width, self.height, bytes(self.pixel_indices), self.palette)
         else:  # RGB, or more than 256 colours: SDL's 8-bit surfaces cannot hold the palette

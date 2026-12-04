@@ -49,6 +49,38 @@ def test_a_program_runs_on_the_public_memory() -> None:
     assert memory.get_word(4) == 1
 
 
+class AttachedDevice(BrokenIO):
+    def attach_memory(self, device_memory: Any) -> None:
+        self.device_memory = device_memory
+
+
+@needs_the_engine
+@pytest.mark.parametrize('w', [8, 16, 32, 64])
+def test_an_attached_device_reads_and_writes_the_memory(w: int) -> None:
+    native = importlib.import_module('flipjump.native')
+    memory = native.Memory(w)
+    memory.add_segment(0, 8)
+    device = AttachedDevice()
+
+    memory.attach_device(device)
+
+    assert memory.memory_width == device.device_memory.memory_width == w
+    memory.set_word(6, 9)
+    assert device.device_memory.read_word(6) == 9
+    device.device_memory.write_word(5, (1 << w) + 7)  # a device's value is cut to w bits
+    assert memory.get_word(5) == 7
+
+
+@needs_the_engine
+def test_control_a_device_is_attached_only_when_asked() -> None:
+    native = importlib.import_module('flipjump.native')
+    device = AttachedDevice()
+
+    _looping_memory(native).run(device.read_bit, device.write_bit)
+
+    assert not hasattr(device, 'device_memory')
+
+
 @needs_the_engine
 def test_the_result_still_unpacks_as_five_values() -> None:
     # how fjdoom's FjmRunner reads it

@@ -385,13 +385,13 @@ def test_random_pictures_round_trip_through_the_device() -> None:
             targets.append(target)
             previous = target
         presented = []
-        original_present = device._present
+        original_present = device.present
 
         def record(device: InMemoryScreen = device, original=original_present) -> None:  # type: ignore[no-untyped-def]
             original()
             presented.append(list(device.pixel_indices))
 
-        device._present = record  # type: ignore[method-assign]
+        device.present = record  # type: ignore[method-assign]
         ss.feed(device, stream)
         assert presented == targets, (width, height, screen_format)
         assert device.frame_count == stream_frames

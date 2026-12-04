@@ -347,6 +347,15 @@ def read_fjm_header(input_file: Path) -> FjmHeader:
         return _read_header(fjm_file, input_file)
 
 
+def read_fjm_memory(input_file: Path) -> Dict[int, int]:
+    """
+    Read the .fjm's words.
+    @param input_file: the path to the .fjm file
+    @return: word address -> the word's value (word address 3 is bit address 3*w); a word that is not in it reads 0
+    """
+    return Reader(input_file).get_memory()
+
+
 # the decompression buffer starts at most this many times the compressed size, and grows if needed
 # (a typical program expands ~10x)
 _INITIAL_EXPANSION = 16

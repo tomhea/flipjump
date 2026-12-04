@@ -24,7 +24,7 @@ from flipjump.interpreter.fjm_run import (
     env_flat_max_words,
     flat_window,
 )
-from flipjump.utils.exceptions import FlipJumpFlatMemoryException
+from flipjump.utils.exceptions import FlipJumpFlatMemoryException, IOReadOnEOF
 from tests.unit.unit_utils import (
     MINIMAL_STARTUP,
     assemble_to_path,
@@ -49,9 +49,53 @@ def test_the_package_exports_the_run_header_api() -> None:
 
 
 def test_the_package_exports_the_io_devices() -> None:
-    for name in ('IODevice', 'StandardIO', 'FixedIO', 'BrokenIO', 'IODeviceException'):
+    for name in ('IODevice', 'StandardIO', 'FixedIO', 'BrokenIO', 'IODeviceException', 'IOReadOnEOF'):
+        assert hasattr(flipjump, name) and name in flipjump.__all__
+    for name in ('InMemoryScreen', 'KeyboardIO', 'KeyEvent', 'ScriptedKeyEventSource', 'PcIO'):
         assert hasattr(flipjump, name) and name in flipjump.__all__
     assert issubclass(flipjump.FixedIO, flipjump.IODevice)
+
+
+def test_a_scripted_pc_device_is_built_from_the_package_names_alone() -> None:
+    screen = flipjump.InMemoryScreen()
+    keys = flipjump.ScriptedKeyEventSource([flipjump.KeyEvent(tic=0, is_down=True, keycode=0x61)])
+    device = flipjump.PcIO(screen, flipjump.KeyboardIO(keys))
+    assert sum(int(device.read_bit()) << bit for bit in range(4)) == 0x9  # a key was pressed
+    assert sum(int(device.read_bit()) << bit for bit in range(8)) == 0x61
+    for byte in bytes([0x01, 1, 0, 1, 0, 1, 0x1F]):  # init_screen 1 x 1 at 1 bit a colour, then present
+        device.write_byte(byte)
+    assert (screen.width, screen.frame_count) == (1, 1)
+
+
+def test_the_exported_eof_is_what_the_devices_raise() -> None:
+    assert flipjump.IOReadOnEOF is IOReadOnEOF
+    with pytest.raises(flipjump.IOReadOnEOF):
+        flipjump.InMemoryScreen().read_bit()
+    with pytest.raises(flipjump.IOReadOnEOF):
+        flipjump.FixedIO(b'').read_bit()
+
+
+def test_the_package_exports_the_pool_and_debugging_helpers() -> None:
+    for name in ('heat_key', 'load_debugging_labels', 'read_fjm_memory'):
+        assert hasattr(flipjump, name) and name in flipjump.__all__
+    assert flipjump.heat_key('f1:l23:hex.add:f2:l7:hex.tables.add') == 'hex.add:hex.tables.add'
+
+
+def test_read_fjm_memory_gives_the_words_of_the_file(tmp_path: Path) -> None:
+    fjm_path = assemble_to_path(MINIMAL_STARTUP + '\nstartup\n0x100;8\n', tmp_path)
+    memory = flipjump.read_fjm_memory(fjm_path)
+    assert (memory[4], memory[5]) == (0x100, 8)  # the first op after the startup's two
+    assert memory == fjm_reader.Reader(fjm_path).memory
+    assert memory[1 << 40] == 0  # a word the file does not have
+
+
+def test_load_debugging_labels_reads_the_file_assemble_wrote(tmp_path: Path) -> None:
+    source = tmp_path / 'program.fj'
+    source.write_text(MINIMAL_STARTUP + '\nstartup\nhere:\n;here\n')
+    labels_path = tmp_path / 'program.fjd'
+    flipjump.assemble([source], tmp_path / 'program.fjm', debugging_file_path=labels_path, show_progress=False)
+    labels = flipjump.load_debugging_labels(labels_path)
+    assert [address for label, address in labels.items() if label.endswith('here')] == [2 * 2 * 64]
 
 
 def test_the_package_exports_only_names_it_has() -> None:
