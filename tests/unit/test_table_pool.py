@@ -1146,7 +1146,8 @@ def test_a_pool_refuses_what_it_cannot_be() -> None:
             TablePool(W, base)
     with pytest.raises(FlipJumpPreprocessorException, match='pool_end must be above pool_base, not 4096'):
         TablePool(W, 4096, pool_end=4096)
-    for asks_for_pins in ({'pin_all_but': []}, {'heat': {}}, {'pin_incomplete_groups': True}):
+    asking_for_pins: List[Dict[str, Any]] = [{'pin_all_but': []}, {'heat': {}}, {'pin_incomplete_groups': True}]
+    for asks_for_pins in asking_for_pins:
         refusal = f"pin_words=False pins no word, so it can't come with {next(iter(asks_for_pins))}$"
         with pytest.raises(FlipJumpPreprocessorException, match=refusal):
             TablePool(W, pin_words=False, **asks_for_pins)
