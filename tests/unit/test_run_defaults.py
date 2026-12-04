@@ -86,7 +86,7 @@ def test_read_fjm_memory_gives_the_words_of_the_file(tmp_path: Path) -> None:
     memory = flipjump.read_fjm_memory(fjm_path)
     assert (memory[4], memory[5]) == (0x100, 8)  # the first op after the startup's two
     assert memory == fjm_reader.Reader(fjm_path).memory
-    assert memory[1 << 40] == 0  # a word the file does not have
+    assert type(memory) is dict and (1 << 40) not in memory  # only the file's words: no entry appears when read
 
 
 def test_load_debugging_labels_reads_the_file_assemble_wrote(tmp_path: Path) -> None:
