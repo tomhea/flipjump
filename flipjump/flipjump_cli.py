@@ -169,7 +169,15 @@ def _parse_unpinned_cell(item: str) -> Optional[UnpinnedCell]:
 
 
 # --pool-options' names: BlockPool's keywords, written with hyphens
-POOL_OPTIONS = ('pool-base', 'pool-end', 'max-slot-ops', 'spread-factor', 'spread-min-tables', 'pin-incomplete-groups')
+POOL_OPTIONS = (
+    'pool-base',
+    'pool-end',
+    'max-slot-ops',
+    'spread-factor',
+    'spread-min-tables',
+    'pin-incomplete-groups',
+    'pin-words',
+)
 
 
 def parse_pool_options(texts: List[str], error_func: ErrorFunc) -> Dict[str, Any]:
@@ -433,19 +441,22 @@ def add_table_pool_arguments(group: argparse._ArgumentGroup) -> None:
         "left. spread-factor, spread-min-tables: a group of at least "
         "spread-min-tables tables gets spread-factor times the slots it needs, so its tables take the cheapest ones "
         f"(defaults 1, {DEFAULT_SPREAD_MIN_TABLES}). pin-incomplete-groups=1: pin a group's dispatch word even when "
-        "some of its tables stayed in place. May be given more than once",
+        "some of its tables stayed in place. pin-words=0: pin no dispatch word (the tables still move). May be "
+        "given more than once",
     )
 
     group.add_argument(
         '--pin-all-but',
         action='append',
         metavar='LABEL[:OPS],...',
-        help="with --pool-tables: pin every dispatch word (fewer ops) except the words of these cells. Without it, a "
-        "program that uses pointers pins nothing. A cell is LABEL (from LABEL up to the next label) or LABEL:OPS "
-        "(OPS fj ops from LABEL). Use this flag if your program uses pointers and you want its words pinned: list "
-        "every cell the program reads or writes through a pointer, and every cell whose dispatch word is jumped "
-        "through while no table is armed in it. If you miss one, the program runs wrong. An empty list (\"\") pins "
-        "every word. May be given more than once",
+        help="with --pool-tables: pin every dispatch word (fewer ops) except the words of these cells. A cell is "
+        "LABEL (from LABEL up to the next label) or LABEL:OPS (OPS fj ops from LABEL). List every cell the program "
+        "reads or writes through a pointer, and every cell whose dispatch word is jumped through while no table is "
+        "armed in it. If you miss one, the program runs wrong. An empty list (\"\") pins every word. "
+        "Without this flag the pool pins only the words it can tell are safe to pin: none in a program that uses "
+        "the stl's pointer macros, and in any other program every word but those an `a;b` op jumps through. "
+        "The pool does not see pointer code that is not the stl's: such a program names its cells here, or pins "
+        "nothing with --pool-options pin-words=0. May be given more than once",
     )
 
 

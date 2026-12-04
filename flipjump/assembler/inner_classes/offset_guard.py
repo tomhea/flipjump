@@ -21,7 +21,7 @@ from flipjump.utils.exceptions import FlipJumpAssemblerException, FlipJumpExprEx
 from flipjump.utils.functions import readable_int
 from flipjump.assembler.inner_classes.expr import Expr
 from flipjump.assembler.inner_classes.op_stream import linear_parts
-from flipjump.assembler.inner_classes.table_pool import Reason
+from flipjump.assembler.inner_classes.table_pool import PoolReason
 
 LabelsDict = Dict[str, int]
 
@@ -181,14 +181,14 @@ class OffsetGuard:
         if address:
             self.pads[address] = max(self.pads.get(address, 0), bits)
 
-    def why_stay_inline(self, anchor: int) -> Optional[Reason]:
+    def why_stay_inline(self, anchor: int) -> Optional[PoolReason]:
         """Return why the table about to move out of `anchor` must stay inline, or None if it may move."""
         if self.falls_to == anchor:
-            return Reason.FALLEN_INTO
+            return PoolReason.FALLEN_INTO
         if any(pending.target >= anchor and not self._emitted(pending.target) for pending in self._pending):
-            return Reason.REACHED_OVER
+            return PoolReason.REACHED_OVER
         if anchor == self._segment_start and self._an_earlier_segment_ends_at_a_label(anchor):
-            return Reason.EARLIER_SEGMENTS_LABEL
+            return PoolReason.EARLIER_SEGMENTS_LABEL
         return None
 
     def _an_earlier_segment_ends_at_a_label(self, address: int) -> bool:

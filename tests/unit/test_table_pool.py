@@ -32,9 +32,9 @@ from flipjump.assembler.inner_classes.table_pool import (
     BlockPool,
     DeferredTables,
     GroupCensus,
-    HotSite,
+    PoolHotSite,
     PoolOptions,
-    Reason,
+    PoolReason,
     heat_key,
     reserved_below,
 )
@@ -465,15 +465,15 @@ def test_a_counted_table_joins_the_census_and_a_too_wide_one_stays_inline() -> N
     pool = BlockPool(W, POOL_BASE)
     word = Expr('g')
     assert [pool.count_table('g', word, 16, width) for width in (16, 16, 31)] == [None] * 3  # they leave the stream
-    assert pool.count_table('g', word, 16, 40) == table_pool.Reason.TOO_WIDE  # wider than max_slot_ops (32)
-    assert pool.count_table(None, None, 16, 16) == table_pool.Reason.NO_JUMP_WORD
+    assert pool.count_table('g', word, 16, 40) == table_pool.PoolReason.TOO_WIDE  # wider than max_slot_ops (32)
+    assert pool.count_table(None, None, 16, 16) == table_pool.PoolReason.NO_JUMP_WORD
     assert pool.census == {'g': GroupCensus(word, {16: 2, 31: 1, 40: 1})}
 
 
 def test_a_table_of_one_op_stays_inline_whatever_its_pad() -> None:
     pool = BlockPool(W, POOL_BASE)
     word = Expr('g')
-    assert [pool.count_table('g', word, pad, 1) for pad in (1, 16)] == [table_pool.Reason.ONE_OP] * 2
+    assert [pool.count_table('g', word, pad, 1) for pad in (1, 16)] == [table_pool.PoolReason.ONE_OP] * 2
     assert [pool.count_table('g', word, pad, 2) for pad in (2, 16)] == [None] * 2  # (shorter than its pad: it moves)
     assert pool.census == {'g': GroupCensus(word, {2: 1, 16: 1})}
 
@@ -504,7 +504,7 @@ def test_a_declared_table_of_one_op_stays_inline_and_the_program_runs_the_same(
     source = TABLE_OF_OPS_PROGRAM.replace('{PAD}', str(pad)).replace('{TABLE}', table)
     pool = BlockPool(W, POOL_BASE)
     assert build_and_run(source, tmp_path, pool)[0] == build_and_run(source, tmp_path, None, name='inline')[0] == b'A'
-    assert (pool.moved, pool.kept_inline) == ((1, {}) if moves else (0, {table_pool.Reason.ONE_OP: 1}))
+    assert (pool.moved, pool.kept_inline) == ((1, {}) if moves else (0, {table_pool.PoolReason.ONE_OP: 1}))
 
 
 @pytest.mark.parametrize('pad, ops, slot_ops', [(16, 17, 32), (16, 31, 32), (16, 33, 64), (2, 31, 32)])
@@ -570,7 +570,7 @@ def test_the_runtime_words_are_never_relocated() -> None:
     data.labels['stl.IO'] = 64
     assert data.mover is not None
     assert not data.mover.begin(16, '', 16, sum_expr('stl.IO', 32), 'T')
-    assert pool.kept_inline == {table_pool.Reason.RUNTIME_WORD: 1} and not pool.census  # it stayed inline
+    assert pool.kept_inline == {table_pool.PoolReason.RUNTIME_WORD: 1} and not pool.census  # it stayed inline
     assert data.mover.begin(16, '', 16, sum_expr('x', 32), 'T')
     assert len(pool.census) == 1 and len(pool.kept_inline) == 1
 
@@ -726,7 +726,7 @@ def test_a_heat_ordered_program_is_the_same_program_in_fewer_ops(tmp_path: Path)
     group = max(counts, key=lambda g: (counts[g], g))
     last = [table for table in recorder.table_sites if table.group == group][-1]
     assert last.site.endswith('hex.exact_xor(5)') and last.address  # a real table's path, and where it went
-    placing = BlockPool(W, POOL_BASE, heat={group: [HotSite(last.site, last.occurrence, 16)]})
+    placing = BlockPool(W, POOL_BASE, heat={group: [PoolHotSite(last.site, last.occurrence, 16)]})
     output, ops, _ = build_and_run(XOR_PROGRAM, tmp_path, placing, name='heat')
     assert output == reference
     assert pool_stats(placing)['heat']['hot_sites_matched'] == 1 and placing.pinned_words()
@@ -871,7 +871,7 @@ def test_a_table_too_wide_for_any_slot_breaks_its_group_and_the_program_runs_the
     first = pool()
     build_and_run(CMP_PROGRAM, tmp_path, first, name='first')
     hot = next(group for group, block in first.layout.blocks.items() if block.broken and block.taken)
-    heat: Optional[Dict[str, List[HotSite]]] = {hot: []} if pins == 'hot' else None
+    heat: Optional[Dict[str, List[PoolHotSite]]] = {hot: []} if pins == 'hot' else None
     probe = pool(heat=heat)
     build_and_run(CMP_PROGRAM, tmp_path, probe, name='probe')
     tested = pool(
@@ -1029,15 +1029,28 @@ def test_a_pool_is_its_options_census_layout_and_report(tmp_path: Path) -> None:
 
 
 def test_a_pool_made_from_options_has_them() -> None:
-    options = PoolOptions(W, POOL_BASE, pool_end=POOL_BASE << 1, spread_factor=2, heat={'g': [HotSite('s', 0, 16)]})
+    options = PoolOptions(W, POOL_BASE, pool_end=POOL_BASE << 1, spread_factor=2, heat={'g': [PoolHotSite('s', 0, 16)]})
     assert BlockPool.from_options(options).options == options
 
 
 def test_a_reason_reads_as_its_text(tmp_path: Path) -> None:
     pool = BlockPool(W, POOL_BASE)
     build_and_run(POINTER_PROGRAM, tmp_path, pool)
-    assert pool.report.unpins == {'the pointer runtime': 20} and list(pool.report.unpins) == [Reason.POINTER_RUNTIME]
-    assert f'{Reason.ONE_OP}' == 'it has one op'
+    assert pool.report.unpins == {'the pointer runtime': 20} and list(pool.report.unpins) == [
+        PoolReason.POINTER_RUNTIME
+    ]
+    assert f'{PoolReason.ONE_OP}' == 'it has one op'
+
+
+def test_a_pool_told_to_pin_no_word_still_moves_the_tables(tmp_path: Path) -> None:
+    # a program with no pointers: the pool pins its words, unless pin_words is off
+    pinning, moving = BlockPool(W, POOL_BASE), BlockPool(W, POOL_BASE, pin_words=False)
+    pinned_run, moved_run = build_and_run(XOR_PROGRAM, tmp_path, pinning), build_and_run(XOR_PROGRAM, tmp_path, moving)
+    assert pinned_run[0] == moved_run[0] == b'0x1234' and pinned_run[1] < moved_run[1]
+    assert pinning.report.pinned and pinning.blocks and not pinning.unpins
+    assert moving.moved == pinning.moved > 0 and not moving.report.pinned and not moving.blocks
+    assert not moving.reads_words_raw and list(moving.unpins) == [PoolReason.PIN_WORDS_OFF]
+    assert moving.options == PoolOptions(W, POOL_BASE, pin_words=False) and pinning.options.pin_words
 
 
 def test_the_offset_guard_does_not_outlive_the_assembly(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1133,6 +1146,10 @@ def test_a_pool_refuses_what_it_cannot_be() -> None:
             BlockPool(W, base)
     with pytest.raises(FlipJumpPreprocessorException, match='pool_end must be above pool_base, not 4096'):
         BlockPool(W, 4096, pool_end=4096)
+    for asks_for_pins in ({'pin_all_but': []}, {'heat': {}}, {'pin_incomplete_groups': True}):
+        refusal = f"pin_words=False pins no word, so it can't come with {next(iter(asks_for_pins))}$"
+        with pytest.raises(FlipJumpPreprocessorException, match=refusal):
+            BlockPool(W, pin_words=False, **asks_for_pins)
 
 
 def test_a_pool_of_another_width_is_refused(tmp_path: Path) -> None:
@@ -1264,7 +1281,7 @@ def test_tables_too_wide_to_move_need_no_room_in_the_pool(tmp_path: Path) -> Non
     reference, _, _ = build_and_run(XOR_PROGRAM, tmp_path, None, name='plain')
     pool = BlockPool(W, POOL_BASE, max_slot_ops=8, pool_end=POOL_BASE + 2 * W)
     assert build_and_run(XOR_PROGRAM, tmp_path, pool)[0] == reference
-    assert pool.moved == 0 and set(pool.kept_inline) == {table_pool.Reason.TOO_WIDE}
+    assert pool.moved == 0 and set(pool.kept_inline) == {table_pool.PoolReason.TOO_WIDE}
 
 
 # a wflip at an address that is no word's start flips bits of two words: x's jump word, and the one after it
@@ -1553,7 +1570,7 @@ def test_a_table_too_wide_for_a_slot_goes_to_the_room_the_blocks_leave(tmp_path:
     tight = BlockPool(W, POOL_BASE, max_slot_ops=16, pool_end=blocks_end)
     output, _, _ = build_and_run(CMP_PROGRAM, tmp_path, tight, name='tight')
     assert output == reference and _blocks(tight) == _blocks(roomy)
-    assert tight.report.kept_inline == {Reason.TOO_WIDE: len(wide)}
+    assert tight.report.kept_inline == {PoolReason.TOO_WIDE: len(wide)}
     assert not any(site.address for site in tight.report.table_sites if site.slot_ops > 16)
 
 
@@ -1643,7 +1660,7 @@ def test_a_wflip_area_with_no_room_after_a_wide_table_says_where_the_pool_ends_a
     # as it says: a pool that ends below the wide table's slot keeps that table inline, and the wflip areas fit
     lower = BlockPool(16, pool_end=0xC000, pin_all_but=pin_all_but)
     output, _, _ = build_and_run(source, tmp_path, lower, name='lower', memory_width=16)
-    assert output == reference == b'NW' and lower.kept_inline == {Reason.TOO_WIDE: 1}
+    assert output == reference == b'NW' and lower.kept_inline == {PoolReason.TOO_WIDE: 1}
     assert lower.wflips_at() == _blocks_end(lower) < 0xC000
 
 

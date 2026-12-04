@@ -30,7 +30,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 import pytest
 
 from flipjump import assemble
-from flipjump.assembler.inner_classes.table_pool import BlockPool, HotSite, heat_key
+from flipjump.assembler.inner_classes.table_pool import BlockPool, PoolHotSite, heat_key
 from tests.unit.unit_utils import pool_stats
 from flipjump.interpreter import fjm_run
 from flipjump.interpreter.io_devices.FixedIO import FixedIO
@@ -88,7 +88,7 @@ NO_POOL = 'no pool'
 # {configuration: its digests}. (A line added to the stl moves none of them: see _labels_digest.)
 GOLDEN: Dict[str, Dict[str, Any]] = json.loads(GOLDEN_PATH.read_text())
 
-Heat = Dict[str, List[HotSite]]
+Heat = Dict[str, List[PoolHotSite]]
 
 # fjdoom's shipped knobs, and a narrow variant whose 32-op tables are too wide for a block slot (they go to the room
 # the blocks leave, their groups broken)
@@ -130,7 +130,7 @@ def _heat(tmp_path: Path) -> Heat:
     _assemble(tmp_path, 'record', recorder)
     sites: Heat = {}
     for table in recorder.table_sites:
-        sites.setdefault(table.group, []).append(HotSite(table.site, table.occurrence, table.slot_ops))
+        sites.setdefault(table.group, []).append(PoolHotSite(table.site, table.occurrence, table.slot_ops))
     biggest = sorted(sites, key=lambda group: (-len(sites[group]), group))[:3]
     return {heat_key(group): sites[group][::-1][:3] for group in biggest}
 

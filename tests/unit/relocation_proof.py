@@ -302,7 +302,8 @@ def prove_relocation(
         table_pool.pinned_words(), pooled_labels, memory_width, table_pool.unpinned_cells(pooled_labels)[0]
     )
     # (spelled out, not asked of the pool: the proof judges the pool, so it takes none of its answers)
-    raw = table_pool.census.reads_words_raw and table_pool.options.pin_all_but is None
+    options = table_pool.options
+    raw = not options.pin_words or (table_pool.census.reads_words_raw and options.pin_all_but is None)
     if pinned:
         unpin(pooled_stream, pooled_labels, pinned, table_pool)
 
@@ -416,7 +417,7 @@ def _copied_extents(
     """the declared tables (by their index in `extents`) that a pool keeps inline as they are, being wider than a
     block slot, and may copy to the pool too. None in a pool that pins no word: it moves every table."""
     options = table_pool.options
-    if table_pool.census.reads_words_raw and options.pin_all_but is None:
+    if not options.pin_words or (table_pool.census.reads_words_raw and options.pin_all_but is None):
         return set()
     copied = set()
     for index, (start, end) in enumerate(extents):

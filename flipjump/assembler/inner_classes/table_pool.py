@@ -90,7 +90,7 @@ def heat_key(path: str) -> str:
     return _SITE_COORDINATES.sub('', path)
 
 
-class HotSite(NamedTuple):
+class PoolHotSite(NamedTuple):
     """A hot table in a BlockPool's heat list. It is named by the macro path that emitted it (`site`), how many tables
     of its group that site emitted before it (`occurrence`), and its width (`slot_ops`). TableSite has the same
     three."""
@@ -103,7 +103,7 @@ class HotSite(NamedTuple):
 @dataclass(frozen=True, slots=True)
 class TableSite:
     """A table the pool met (PoolReport.table_sites). A profile of the run at these addresses gives a heat list's
-    HotSites."""
+    PoolHotSites."""
 
     group: str  # its group: the word it is dispatched through
     site: str  # the macro path that emitted it (heat_key)
@@ -112,7 +112,7 @@ class TableSite:
     address: int  # where it went; 0 means it stayed inline
 
 
-class Reason(StrEnum):
+class PoolReason(StrEnum):
     """Why a pool left a table inline (PoolReport.kept_inline) or a word unpinned (PoolReport.unpins). A member is
     its own text, so a count keyed by it compares equal to one keyed by that text."""
 
@@ -126,6 +126,7 @@ class Reason(StrEnum):
     EARLIER_SEGMENTS_LABEL = 'a label of an earlier segment is at its place'
     # why a word stays unpinned
     POINTER_RUNTIME = 'the pointer runtime'
+    PIN_WORDS_OFF = 'the pool was told to pin no word'
     NO_BLOCK = 'its group got no block'
     GROUP_HAS_A_TOO_WIDE_TABLE = 'a table of its group is wider than any slot'
     TWO_BASES = 'two groups pin it at different bases'
@@ -138,7 +139,7 @@ class Reason(StrEnum):
     JUMPED_THROUGH_UNARMED = 'an op jumps through it without arming it'
 
 
-KEPT_NO_JUMP_WORD = Reason.NO_JUMP_WORD  # the name callers outside flipjump import
+KEPT_NO_JUMP_WORD = PoolReason.NO_JUMP_WORD  # the name callers outside flipjump import
 MIN_TABLE_OPS = 2  # the fewest ops of a table the pool moves
 
 
@@ -247,7 +248,7 @@ class HotGroup:
     """A group the heat list names. Each width's k-th listed site takes that width's k-th cheapest index; the group's
     other tables take the indices after the listed ones."""
 
-    def __init__(self, sites: Sequence[HotSite], group_key: str):
+    def __init__(self, sites: Sequence[PoolHotSite], group_key: str):
         # (site, occurrence) -> (its slot width, its rank among the listed sites of that width)
         self.ranks: Dict[Tuple[str, int], Tuple[int, int]] = {}
         self.listed: Dict[int, int] = {}  # slot width -> how many listed sites have it
@@ -324,8 +325,9 @@ class PoolOptions:
     spread_factor: int = 1
     spread_min_tables: int = DEFAULT_SPREAD_MIN_TABLES
     pin_incomplete_groups: bool = False
-    heat: Optional[Mapping[str, Sequence[HotSite]]] = None
+    heat: Optional[Mapping[str, Sequence[PoolHotSite]]] = None
     pin_all_but: Optional[Sequence[UnpinnedCell]] = None
+    pin_words: bool = True
 
     def __post_init__(self) -> None:
         self._validate()
@@ -347,6 +349,15 @@ class PoolOptions:
             raise FlipJumpPreprocessorException(f'pool_base must be an address of the memory, not {self.pool_base}')
         if self.pool_end is not None and self.pool_end <= (0 if isinstance(self.pool_base, str) else self.pool_base):
             raise FlipJumpPreprocessorException(f'pool_end must be above pool_base, not {self.pool_end}')
+        asks_for_pins = [
+            name
+            for name in ('pin_all_but', 'heat', 'pin_incomplete_groups')
+            if getattr(self, name) not in (None, False)
+        ]
+        if not self.pin_words and asks_for_pins:
+            raise FlipJumpPreprocessorException(
+                f'pin_words=False pins no word, so it can\'t come with {asks_for_pins[0]}'
+            )
 
     @property
     def after_program(self) -> bool:
@@ -398,12 +409,12 @@ class Layout:
 
 @dataclass(slots=True, eq=False)
 class PoolReport:
-    """What a pool did in its assembly, and what it left as it was, counted by why (Reason). The cli prints it."""
+    """What a pool did in its assembly, and what it left as it was, counted by why (PoolReason). The cli prints it."""
 
     table_sites: List[TableSite] = field(default_factory=list)  # every table met and queued, in expansion order
     pinned: Dict[int, int] = field(default_factory=dict)  # the words the assembly pinned: {address: block base}
-    kept_inline: Dict[Reason, int] = field(default_factory=dict)  # the tables kept inline
-    unpins: Dict[Reason, int] = field(default_factory=dict)  # the words a block would pin, left unpinned
+    kept_inline: Dict[PoolReason, int] = field(default_factory=dict)  # the tables kept inline
+    unpins: Dict[PoolReason, int] = field(default_factory=dict)  # the words a block would pin, left unpinned
     # the heat list's groups this program has none of, or several of. For the caller that gave `heat` to read: the
     # assembler does not use it
     heat_unmatched: List[str] = field(default_factory=list)
@@ -413,10 +424,10 @@ class PoolReport:
         """how many tables the pool moved"""
         return sum(1 for site in self.table_sites if site.address)
 
-    def count_kept_inline(self, why: Reason) -> None:
+    def count_kept_inline(self, why: PoolReason) -> None:
         self.kept_inline[why] = self.kept_inline.get(why, 0) + 1
 
-    def count_unpinned(self, why: Reason, words: int = 1) -> None:
+    def count_unpinned(self, why: PoolReason, words: int = 1) -> None:
         self.unpins[why] = self.unpins.get(why, 0) + words
 
 
@@ -455,8 +466,9 @@ class BlockPool:
         spread_factor: int = 1,
         spread_min_tables: int = DEFAULT_SPREAD_MIN_TABLES,
         pin_incomplete_groups: bool = False,
-        heat: Optional[Mapping[str, Sequence[HotSite]]] = None,
+        heat: Optional[Mapping[str, Sequence[PoolHotSite]]] = None,
         pin_all_but: Optional[Iterable[UnpinnedCell]] = None,
+        pin_words: bool = True,
     ):
         """
         @param pool_base: the address of the pool's first block, or AFTER_PROGRAM: the first power of two above the
@@ -468,7 +480,7 @@ class BlockPool:
         @param spread_factor: a group of at least `spread_min_tables` tables gets this many times the slots it needs,
             and uses the cheapest indices
         @param pin_incomplete_groups: pin a broken group's word too (see pinned_words)
-        @param heat: the heat list, `{group: [HotSite, ...]}`, each group's hottest site first. It comes from a
+        @param heat: the heat list, `{group: [PoolHotSite, ...]}`, each group's hottest site first. It comes from a
             profile of `table_sites`; groups and sites are matched by heat_key. The listed tables get their group's
             cheapest indices.
         @param pin_all_but: pin every word except the words of these cells. List every cell the program reads or
@@ -477,6 +489,9 @@ class BlockPool:
             program run WRONG, not slower. [] pins every word. None (the default) means the cells are not known: a
             program that uses the pointer runtime then pins no word (its tables still go to cheap addresses). A
             label the program does not define is skipped (unpinned_cells returns it, and the assembler warns).
+        @param pin_words: False pins no word at all: the tables still go to cheap addresses, as in a program that
+            uses the pointer runtime. For a program that reads words raw with pointer code of its own (the pool does
+            not see it), instead of naming every such cell in pin_all_but.
         """
         self.options = PoolOptions(
             memory_width,
@@ -488,6 +503,7 @@ class BlockPool:
             pin_incomplete_groups=pin_incomplete_groups,
             heat=heat,
             pin_all_but=None if pin_all_but is None else tuple(pin_all_but),
+            pin_words=pin_words,
         )
         self.census = Census()
         self.layout = Layout(self.options.first_base())
@@ -538,11 +554,11 @@ class BlockPool:
         return self.report.pinned
 
     @property
-    def kept_inline(self) -> Dict[Reason, int]:
+    def kept_inline(self) -> Dict[PoolReason, int]:
         return self.report.kept_inline
 
     @property
-    def unpins(self) -> Dict[Reason, int]:
+    def unpins(self) -> Dict[PoolReason, int]:
         return self.report.unpins
 
     @property
@@ -554,9 +570,9 @@ class BlockPool:
         return self.report.moved
 
     def pins_no_word(self) -> bool:
-        """Return whether no word can be pinned: the program reads words raw, and no pin_all_but says which. Its
-        tables then go to cheap addresses, in no block (_place_cheapest)."""
-        return self.census.reads_words_raw and self.options.pin_all_but is None
+        """Return whether no word is pinned: the program reads words raw and no pin_all_but says which, or pin_words
+        is off. Its tables then go to cheap addresses, in no block (_place_cheapest)."""
+        return not self.options.pin_words or (self.census.reads_words_raw and self.options.pin_all_but is None)
 
     # ---- while the expansion runs ----
 
@@ -576,14 +592,14 @@ class BlockPool:
 
     def count_table(
         self, group: Optional[str], word: Optional[Expr], ops_alignment: int, table_ops: int
-    ) -> Optional[Reason]:
+    ) -> Optional[PoolReason]:
         """Count a table the expansion reached (at its pad) in the census. Return None if the pool can move it, else
-        why it stays inline: Reason.ONE_OP (it is not counted), NO_JUMP_WORD, or TOO_WIDE - too wide for a slot, so it
-        stays inline unless the pool has room left for a copy (BlockPool._place_in_the_room_left). `word` is its
+        why it stays inline: PoolReason.ONE_OP (it is not counted), NO_JUMP_WORD, or TOO_WIDE - too wide for a slot, so
+        it stays inline unless the pool has room left for a copy (BlockPool._place_in_the_room_left). `word` is its
         group's jump word and `group` its text, which the caller has already (a big program has ~10^5 tables); both
         are None for a table with no group. (A hot path: it reads the census's dict directly.)"""
         if table_ops < MIN_TABLE_OPS:
-            return Reason.ONE_OP
+            return PoolReason.ONE_OP
         width = max(table_ops, ops_alignment)
         no_pins = self.pins_no_word()
         if group is not None and word is not None:
@@ -593,9 +609,9 @@ class BlockPool:
                 census = groups[group] = GroupCensus(word, {})
             census.widths[width] = census.widths.get(width, 0) + 1
         elif not no_pins:  # (with no word to pin, a table needs no group: see _place_cheapest)
-            return Reason.NO_JUMP_WORD
+            return PoolReason.NO_JUMP_WORD
         if width > self.options.max_slot_ops and not no_pins:
-            return Reason.TOO_WIDE
+            return PoolReason.TOO_WIDE
         return None
 
     # ---- once the expansion is done ----
@@ -610,8 +626,9 @@ class BlockPool:
         groups = self.merged_census()
         if self.pins_no_word():
             addresses = self._place_cheapest(tables)
-            if groups:
-                self.report.count_unpinned(Reason.POINTER_RUNTIME, len(groups))  # the words a block would have pinned
+            if groups:  # the words a block would have pinned
+                why = PoolReason.POINTER_RUNTIME if self.options.pin_words else PoolReason.PIN_WORDS_OFF
+                self.report.count_unpinned(why, len(groups))
         else:
             blocks_end = self.lay_out_blocks(groups)
             addresses = self._place_in_blocks(tables, blocks_end)
@@ -825,7 +842,7 @@ class BlockPool:
         for index, slot_bits in self._widest_first(tables, too_wide):
             address = _align_up(cursor, slot_bits)
             if address + slot_bits > limit:
-                self.report.count_kept_inline(Reason.TOO_WIDE)
+                self.report.count_kept_inline(PoolReason.TOO_WIDE)
                 continue
             addresses[index] = address
             cursor = address + slot_bits
@@ -938,16 +955,16 @@ class BlockPool:
         """May the word of `block`'s group be pinned? Not if a table of it got no slot, unless the options say so."""
         return self.options.pin_incomplete_groups or block.hot is not None or not block.broken
 
-    def unpinned_groups(self) -> Dict[Reason, int]:
+    def unpinned_groups(self) -> Dict[PoolReason, int]:
         """Count the groups whose word pinned_words leaves out, by why: the group got no block (its tables went to the
         overflow region), or a table of it stayed in place for being too wide."""
-        unpinned: Dict[Reason, int] = {}
+        unpinned: Dict[PoolReason, int] = {}
         for block in self.layout.blocks.values():
             why = None
             if block.base is None:
-                why = Reason.NO_BLOCK
+                why = PoolReason.NO_BLOCK
             elif block.taken and not self._may_pin(block):
-                why = Reason.GROUP_HAS_A_TOO_WIDE_TABLE
+                why = PoolReason.GROUP_HAS_A_TOO_WIDE_TABLE
             if why is not None:
                 unpinned[why] = unpinned.get(why, 0) + 1
         return unpinned

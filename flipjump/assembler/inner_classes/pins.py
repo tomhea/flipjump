@@ -17,7 +17,7 @@ from flipjump.assembler.inner_classes.expr import Expr
 from flipjump.assembler.inner_classes.offset_guard import OffsetGuard
 from flipjump.assembler.inner_classes.op_stream import OpHandlers, OpStream, VALUE_ADDRESS, VALUE_COMPUTED, VALUE_NUMBER
 from flipjump.assembler.inner_classes.ops import NewSegment, ReserveBits
-from flipjump.assembler.inner_classes.table_pool import BlockPool, Reason, reserved_below
+from flipjump.assembler.inner_classes.table_pool import BlockPool, PoolReason, reserved_below
 
 
 def pins_that_hold(ops: OpStream, labels: Dict[str, int], pool: BlockPool, warning_as_errors: bool) -> Dict[int, int]:
@@ -31,7 +31,7 @@ def pins_that_hold(ops: OpStream, labels: Dict[str, int], pool: BlockPool, warni
     pinned, conflicts = resolve_pinned(pool.pinned_words(), labels, pool.options.memory_width, unpinned_cells)
     report.unpins.update(pool.unpinned_groups())
     if conflicts:
-        report.count_unpinned(Reason.TWO_BASES, conflicts)
+        report.count_unpinned(PoolReason.TWO_BASES, conflicts)
     if pinned:
         try:
             unpin(ops, labels, pinned, pool)
@@ -229,25 +229,25 @@ class WordUses:
             if address is not None and address + w in arms:
                 self.jumped.add(address + w)
 
-    def why_unpin(self, word: int, base: int) -> Optional[Reason]:
+    def why_unpin(self, word: int, base: int) -> Optional[PoolReason]:
         """Return why `word`, pinned at `base`, can't stay pinned, or None if its pin holds (see unpin)."""
         if word in self.split:
-            return Reason.WFLIP_ACROSS_TWO_WORDS
+            return PoolReason.WFLIP_ACROSS_TWO_WORDS
         if word not in self.own_op:
-            return Reason.NO_OWN_OP
+            return PoolReason.NO_OWN_OP
         if word in self.not_tables:
-            return Reason.ARMED_WITH_NO_TABLE
+            return PoolReason.ARMED_WITH_NO_TABLE
         # The word's window: its low bits, below its base's alignment and below its widest armed table.
         top = (base & -base).bit_length() - 1 if base else self.memory_width
         if self.arms[word]:
             top = min(top, max(self.arms[word]))
         above = ~((1 << top) - 1)
         if self.flipped_bits.get(word, 0) & above:
-            return Reason.FLIP_ABOVE_ITS_WINDOW
+            return PoolReason.FLIP_ABOVE_ITS_WINDOW
         if self.numbers.get(word, 0) & above:
-            return Reason.ARMED_WITH_A_NUMBER
+            return PoolReason.ARMED_WITH_A_NUMBER
         if self.computed.get(word, 0) & above:
-            return Reason.ARMED_WITH_A_COMPUTED_VALUE
+            return PoolReason.ARMED_WITH_A_COMPUTED_VALUE
         if word in self.misarmed or (word in self.jumped and not self.jumps_follow_an_arm):
-            return Reason.JUMPED_THROUGH_UNARMED
+            return PoolReason.JUMPED_THROUGH_UNARMED
         return None

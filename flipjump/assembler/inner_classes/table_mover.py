@@ -22,7 +22,7 @@ from flipjump.assembler.inner_classes.table_pool import (
     BlockPool,
     DeferredTables,
     POINTER_RUNTIME_LABELS,
-    Reason,
+    PoolReason,
     heat_key,
     reserved_below,
 )
@@ -168,12 +168,12 @@ class TableMover:
         group = None if word is None else str(word)
         site = sys.intern(heat_key(labels_prefix))
         kept = self._why_kept_inline(group, word, ops_alignment, table_ops)
-        if kept is not None and kept is not Reason.TOO_WIDE:
+        if kept is not None and kept is not PoolReason.TOO_WIDE:
             self.pool.report.count_kept_inline(kept)
             return False
         # (a raw program's table may have no group: BlockPool._place_cheapest)
         self.tables.add(group or '', ops_alignment, table_ops, site, NewSegment(0))  # placed once all are queued
-        if kept is Reason.TOO_WIDE:
+        if kept is PoolReason.TOO_WIDE:
             self._copy_inline(ops_alignment, table)
         else:
             self._cut_out(ops_alignment, table_ops, table)
@@ -182,13 +182,13 @@ class TableMover:
 
     def _why_kept_inline(
         self, group: Optional[str], word: Optional[Expr], ops_alignment: int, table_ops: int
-    ) -> Optional[Reason]:
+    ) -> Optional[PoolReason]:
         """Return why the table the expansion reached stays inline, or None if it moves."""
         unsafe = self.guard.why_stay_inline(self.data.curr_address)
         if unsafe is not None:
             return unsafe
         if word is not None and self._is_runtime_word(word):
-            return Reason.RUNTIME_WORD
+            return PoolReason.RUNTIME_WORD
         return self.pool.count_table(group, word, ops_alignment, table_ops)
 
     def _is_runtime_word(self, word: Expr) -> bool:

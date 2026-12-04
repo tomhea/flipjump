@@ -499,17 +499,43 @@ def test_cli_pin_all_but_names_the_pointed_cells_and_the_pool_pins_the_rest(tmp_
     assert _output_and_ops(named)[0] == _output_and_ops(plain)[0] != b''
 
 
+def test_cli_pin_words_0_pins_no_word_and_the_tables_still_move(tmp_path: Path) -> None:
+    # basic_math uses no pointers, so --pool-tables pins its words: with pin-words=0 it is another binary, which runs
+    # the same, and still in fewer ops than with no pool
+    files = _POOLED_PROGRAMS['basic_math']
+    plain, pinned = _cli_assemble(tmp_path, 'plain', files), _cli_assemble(tmp_path, 'pinned', files, '--pool-tables')
+    unpinned = _cli_assemble(tmp_path, 'unpinned', files, '--pool-tables', '--pool-options', 'pin-words=0')
+    (plain_output, plain_ops), (pinned_output, pinned_ops) = _output_and_ops(plain), _output_and_ops(pinned)
+    unpinned_output, unpinned_ops = _output_and_ops(unpinned)
+    assert plain_output and pinned_output == unpinned_output == plain_output
+    assert unpinned.read_bytes() != pinned.read_bytes() and max(pinned_ops, unpinned_ops) < plain_ops
+
+
+def test_cli_pin_words_0_with_pin_all_but_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(FlipJumpException, match="pin_words=False pins no word, so it can't come with pin_all_but"):
+        _cli_assemble(
+            tmp_path,
+            'bad',
+            _POOLED_PROGRAMS['and'],
+            '--pool-tables',
+            '--pool-options',
+            'pin-words=0',
+            '--pin-all-but',
+            '',
+        )
+
+
 @pytest.mark.parametrize(
     'options, message',
     [
         (['--pin-all-but', 'd0'], '--pin-all-but needs --pool-tables.'),
         (['--pool-options', 'pool-end=0x1000'], '--pool-options needs --pool-tables.'),
         (['--pool-tables', '--pin-all-but', 'd0:x'], "--pin-all-but expects LABEL or LABEL:OPS"),
-        (['--pool-tables', '--pool-options', 'max-slot-ops'], "pin-incomplete-groups), got 'max-slot-ops'"),
-        (['--pool-tables', '--pool-options', 'max-slot-ops=x'], "pin-incomplete-groups), got 'max-slot-ops=x'"),
-        (['--pool-tables', '--pool-options', 'max_slot_ops=8'], "pin-incomplete-groups), got 'max_slot_ops=8'"),
-        (['--pool-tables', '--pool-options', 'heat=1'], "pin-incomplete-groups), got 'heat=1'"),
-        (['--pool-tables', '--pool-options', ''], "pin-incomplete-groups), got ''"),
+        (['--pool-tables', '--pool-options', 'max-slot-ops'], "pin-words), got 'max-slot-ops'"),
+        (['--pool-tables', '--pool-options', 'max-slot-ops=x'], "pin-words), got 'max-slot-ops=x'"),
+        (['--pool-tables', '--pool-options', 'max_slot_ops=8'], "pin-words), got 'max_slot_ops=8'"),
+        (['--pool-tables', '--pool-options', 'heat=1'], "pin-words), got 'heat=1'"),
+        (['--pool-tables', '--pool-options', ''], "pin-words), got ''"),
     ],
 )
 def test_cli_pin_all_but_refuses_a_bad_use(

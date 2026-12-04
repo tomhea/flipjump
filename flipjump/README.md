@@ -124,7 +124,15 @@ The pool does not check these, so a program that depends on one of them may run 
 
 The pool also pins dispatch words: a pinned word rests at its block's base, so arming it flips only the table's index bits.
 
-Without `--pin-all-but`, a word that an `a;b` op jumps through is not pinned, and a program that uses pointers (`hex.pointers`) pins no word at all. `--pin-all-but d0,d1:1` pins every word but those of the cells named: `d0` up to the next label, and `d1` for one op. Name every cell the program reads or writes through a pointer, and every cell whose dispatch word is jumped through while no table is armed in it. A missing cell makes the program run wrong.
+Without `--pin-all-but` the pool pins only the words it can tell are safe to pin:
+- in a program that uses pointers, no word at all (its tables still move);
+- in a program that does not, every word but those an `a;b` op jumps through.
+
+A program uses pointers if it calls an stl macro that reads, writes, flips or jumps through a pointer: a macro that names `bit.pointers.to_flip` / `to_jump` or `hex.pointers.to_flip` / `to_jump` (`hex.read_hex`, `hex.ptr_jump`, and so on). `ptr_init` and the pointer arithmetic (`hex.ptr_inc`, `hex.ptr_add`) do not count. The pool does not see pointer code that is not the stl's: a program with its own must use `--pin-all-but`, or `--pool-options pin-words=0`.
+
+`--pin-all-but d0,d1:1` pins every word but those of the cells named: `d0` up to the next label, and `d1` for one op. Name every cell the program reads or writes through a pointer, and every cell whose dispatch word is jumped through while no table is armed in it. A missing cell makes the program run wrong. `--pin-all-but ""` names no cell: it pins every word, the ones an `a;b` op jumps through too.
+
+`--pool-options pin-words=0` pins no word in any program: the tables still move, as in a program that uses pointers. It is the way out for a program with pointer code of its own, when naming its cells is not worth it.
 
 The `table pool:` line `fj` prints says how many tables moved and how many words were pinned; the lines under it say what stayed in place, and why. `--pool-options` tunes the pool's layout (see `fj -h`).
 

@@ -19,7 +19,7 @@ from flipjump.assembler.inner_classes.offset_guard import OffsetGuard
 from flipjump.assembler.inner_classes.table_pool import (
     BlockPool,
     DeferredTables,
-    Reason,
+    PoolReason,
     heat_key,
 )
 from flipjump.fjm.fjm_consts import FJMVersion, HEADER_BASE_SIZE
@@ -215,9 +215,9 @@ def every_table_moves(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(OffsetGuard, 'why_stay_inline', lambda self, anchor: None)
 
 
-def kept_by_the_guard(pool: BlockPool) -> Dict[Reason, int]:
+def kept_by_the_guard(pool: BlockPool) -> Dict[PoolReason, int]:
     """the tables a pool kept inline because moving them would change an operand, counted by why"""
-    other = (Reason.ONE_OP, Reason.NO_JUMP_WORD, Reason.RUNTIME_WORD, Reason.TOO_WIDE)
+    other = (PoolReason.ONE_OP, PoolReason.NO_JUMP_WORD, PoolReason.RUNTIME_WORD, PoolReason.TOO_WIDE)
     return {why: count for why, count in pool.kept_inline.items() if why not in other}
 
 
@@ -239,7 +239,7 @@ def pool_stats(pool: BlockPool) -> Dict[str, Any]:
         'allocated': in_blocks,  # tables placed in a block
         'deferred': len(placed),  # tables moved
         'overflowed': len(placed) - in_blocks,  # tables placed in the overflow region
-        'ungrouped': pool.kept_inline.get(Reason.NO_JUMP_WORD, 0),
+        'ungrouped': pool.kept_inline.get(PoolReason.NO_JUMP_WORD, 0),
         'declined': sum(1 for site in pool.table_sites if not site.address and site.group in blocked),
         'groups': len(blocked),
         'broken_groups': sum(block.broken for block in pool.blocks.values()),
