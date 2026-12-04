@@ -379,7 +379,7 @@ ns hex {
             ;end
 
           copy: ..vec n
-          digit_hexes: ..vec digits, c & ((1<<(4*digits))-1)
+          digit_hexes: ..vec digits, c
           end:
         }
 
