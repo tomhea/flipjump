@@ -334,13 +334,12 @@ ns hex {
       end:
     }
 
-    //  Time Complexity: r(3@+38) + d(7@+56) + n(3@)        (if c a power of two: at most n(6@+7))
-    // Space Complexity: r(3@+54) + d(7@+50) + n(3@+38)     (if c a power of two: at most n(6@+136))
+    //  Time Complexity: n*d(3@+38) + n(3@) + d(7@+56)        (if c a power of two: at most n(6@+7))
+    // Space Complexity: n*d(3@+54) + n(3@+38) + d(7@+50)     (if c a power of two: at most n(6@+136))
     //   dst[:n] = src[:n] * c    (c is a constant, c >= 0)
     //
-    // A row for each non-zero hex digit of c: the row of digit j adds src[:n-j] * that digit into dst[j:n].
-    //   d is how many such digits c has (below 16^n), and r is the hexes their rows work on: the sum of n-j over
-    //   them (so at most d*n). A c that is a power of two (or 0) is done by shifts alone.
+    // d = how many of c's hex digits are non-zero (below 16^n).
+    //   A c that is a power of two (or 0) is done by shifts alone.
     // dst,src are hex[:n] (dst may alias src).
     // @requires hex.add.init & hex.mul.init (or hex.init)
     // @Assumes: n >= 1.
@@ -367,9 +366,10 @@ ns hex {
             rep(bits%4, _) ..shl_bit n, dst
         }
 
-        //  Time Complexity: r(3@+38) + d(7@+56) + n(3@)
-        // Space Complexity: r(3@+54) + d(7@+50) + n(3@+38)
-        //   dst[:n] = src[:n] * c, a row for each non-zero hex digit of c (r, d: see hex.mul_const)
+        //  Time Complexity: n*d(3@+38) + n(3@) + d(7@+56)
+        // Space Complexity: n*d(3@+54) + n(3@+38) + d(7@+50)
+        //   dst[:n] = src[:n] * c
+        // implemented by a row for each non-zero hex digit of c. d = how many of them, below 16^n)
         // digits is how many of c's hex digits have a row inside dst (at most n).
         // @requires hex.add.init & hex.mul.init (or hex.init)
         def by_rows n, dst, src, c, digits @ copy, digit_hexes, end {
