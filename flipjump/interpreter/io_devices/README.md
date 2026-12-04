@@ -203,7 +203,7 @@ ScreenIO: draw_collines (0x11) at output byte 1,204, frame 37, column 17, cursor
 | unknown opcode | `opcode 0x23 is not a command (commands: 0x01-0x07, 0x10, 0x11, 0x1F)` |
 | reserved opcode | `opcode 0x00 is reserved (a stray zero byte?)` |
 | a command before `init_screen` | `select_palette (0x06) before init_screen: the first command must be init_screen (0x01)` |
-| screen size / format | `w = 0: must be 1..65,534` · `h = 65,534: must be 1..65,531` · `w * h = 64,000,000 pixels: must be at most 33,554,432` · `format = 20: must be 1-16 or 24` |
+| screen size / format | `w = 0: must be 1..65,534` · `h = 65,534: must be 1..65,531` · `w * h must be at most 33,554,432` · `format = 20: must be 1-16 or 24` |
 | a palette command in RGB | `define_palette (0x02) in format 24 (direct RGB): palettes exist only in formats 1-16` |
 | palette range / built-in | `first = 12 > last = 3` · `id = 7: the built-ins are 0..4` |
 | column | `x = 170: the screen has columns 0..159 (w = 160)` |
