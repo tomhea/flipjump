@@ -11,7 +11,7 @@ import zlib
 from functools import lru_cache
 from itertools import chain
 from pathlib import Path
-from typing import Callable, Dict, Generator, List, Literal, Optional, Tuple, Union
+from typing import Callable, Dict, Generator, List, Optional, Tuple, Union
 
 from flipjump.interpreter.io_devices.IODevice import IODevice
 from flipjump.utils.exceptions import IODeviceException, IOReadOnEOF
@@ -154,6 +154,7 @@ class InMemoryScreen(IODevice):
         self.window_title: Optional[str] = None
         self.window_icon: Optional[Tuple[int, int, List[RGB]]] = None
         self.max_fps = 0
+        self.messages: List[bytes] = []  # one per message command: its payload
 
         self._scr_default: List[RGB] = []  # init_screen's palette, the list every slot starts sharing
         self._scr_presented: Optional[Tuple[int, ...]] = None  # the last frame's colour values (RGB only when asked)
@@ -163,7 +164,6 @@ class InMemoryScreen(IODevice):
         self._scr_acc = self._scr_nacc = 0
         self._scr_command: Optional[Tuple[str, int, int]] = None  # (name, opcode, byte offset) of the current command
         self._scr_failure: Optional[IODeviceException] = None
-        self._scr_in_extension = False  # inside an _extension_command's payload
         self._scr_parser: Parser = self._scr_parse()
         next(self._scr_parser)
 
@@ -194,12 +194,9 @@ class InMemoryScreen(IODevice):
         raise IOReadOnEOF('the screen device has no input - use a device that also reads input (e.g. --io pc)')
 
     def end_of_run(self) -> None:
-        """Raise if the output ended inside a command.
-        (Inside an _extension_command's payload, that is the subclass's to check.)"""
+        """Raise if the output ended inside a command."""
         if self._scr_failure is not None:
             raise self._scr_failure
-        if self._scr_in_extension:
-            return
         if self._scr_command is not None:
             self._scr_parser.throw(_OutputEnded())
         elif self._scr_bits_count:
@@ -216,15 +213,6 @@ class InMemoryScreen(IODevice):
         return b''
 
     # ---------------------------------------------------------------- command decoding
-
-    def _extension_command(self, opcode: int) -> Optional[Union[Callable[[int], bool], Literal[True]]]:
-        """
-        A subclass hook (not part of the wire format) for an opcode that is neither a command nor 0x00.
-        Return None for the unknown-opcode error, True for a command with no payload, or a callable that gets each
-        next output byte until it returns True; commands resume at the byte after that. The byte offsets and the
-        frame count keep counting through these bytes.
-        """
-        return None
 
     def _scr_bits(self, count: int) -> Generator[None, int, int]:
         """read the next `count` bits of the stream as a number (lsb first)."""
@@ -255,10 +243,6 @@ class InMemoryScreen(IODevice):
                 assert self._scr_nacc == 0  # every command starts on a byte boundary
                 opcode = yield from self._scr_bits(8)
                 command = commands.get(opcode)
-                extension = self._extension_command(opcode) if command is None and opcode else None
-                if extension is not None:
-                    yield from self._scr_extension_payload(extension)
-                    continue
                 self._scr_command = (_command_name(command, opcode), opcode, self._scr_bytes_in - 1)
                 self._scr_validate_command(command)
                 assert command is not None
@@ -282,17 +266,11 @@ class InMemoryScreen(IODevice):
             0x05: ('set_window_icon', self._scr_cmd_set_window_icon),
             0x06: ('select_palette', self._scr_cmd_select_palette),
             0x07: ('builtin_palette', self._scr_cmd_builtin_palette),
+            0x08: ('message', self._scr_cmd_message),
             0x10: ('draw_raw', self._scr_cmd_draw_raw),
             0x11: ('draw_collines', self._scr_cmd_draw_collines),
             0x1F: ('present', self._scr_cmd_present),
         }
-
-    def _scr_extension_payload(self, extension: Union[Callable[[int], bool], Literal[True]]) -> Parser:
-        """the subclass's command (_extension_command): its payload bytes are its own"""
-        self._scr_in_extension = True
-        while extension is not True and not extension((yield)):
-            pass
-        self._scr_in_extension = False
 
     def _scr_validate_command(self, command: Optional[Tuple[str, Callable[[], Parser]]]) -> None:
         """raise if the current command is no command, or can't run now"""
@@ -300,11 +278,11 @@ class InMemoryScreen(IODevice):
         name, opcode, _ = self._scr_command
         if command is None:
             raise self._scr_exception(
-                f'opcode 0x{opcode:02X} is not a command (commands: 0x01-0x07, 0x10, 0x11, 0x1F)'
+                f'opcode 0x{opcode:02X} is not a command (commands: 0x01-0x08, 0x10, 0x11, 0x1F)'
                 if opcode
                 else 'opcode 0x00 is reserved (a stray zero byte?)'
             )
-        if opcode != 0x01 and self.width == 0:
+        if self.width == 0 and name not in ('init_screen', 'message'):
             raise self._scr_exception(
                 f'{name} (0x{opcode:02X}) before init_screen: the first command must be init_screen (0x01)'
             )
@@ -402,6 +380,16 @@ class InMemoryScreen(IODevice):
         if builtin_id > 4:
             raise self._scr_exception(f'id = {builtin_id}: the built-ins are 0..4')
         self.palettes[slot] = list(builtin_palette(builtin_id, self.bpp))
+
+    def _scr_cmd_message(self) -> Generator[None, int, None]:
+        length = yield from self._scr_bits(16)
+        payload = bytearray()
+        for _ in range(length):  # whole bytes: the length ended on a byte boundary
+            payload.append((yield))
+        self._message(bytes(payload))
+
+    def _message(self, payload: bytes) -> None:
+        self.messages.append(payload)
 
     def _scr_cmd_draw_raw(self) -> Generator[None, int, None]:
         yield from self._scr_colours(self.pixel_indices, self.width)

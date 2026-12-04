@@ -10,7 +10,9 @@ It needs pygame-ce (`pip install flipjump[io]`). Upstream pygame has the same mo
 checks IS_CE.
 """
 
+import codecs
 import os
+import sys
 import time
 import warnings
 from collections import deque
@@ -208,6 +210,7 @@ class InteractiveScreen(InMemoryScreen):
         # perf_counter() at the previous present, for the max-fps cap. -inf means the first present never waits
         # (perf_counter's zero point is undefined, so 0.0 could delay the first frame).
         self._last_flush = float('-inf')
+        self._printed = codecs.getincrementaldecoder('utf-8')('replace')  # message bytes -> stdout's characters
 
     def close(self) -> None:
         """close the window (a shared one too: it closes once)"""
@@ -225,6 +228,11 @@ class InteractiveScreen(InMemoryScreen):
     def _set_window_icon(self, width: int, height: int, colours: List[Tuple[int, int, int]]) -> None:
         super()._set_window_icon(width, height, colours)
         self.window.set_icon(width, height, colours)
+
+    def _message(self, payload: bytes) -> None:
+        # printed as the standard device prints output, and not kept: a long run's messages would only pile up
+        sys.stdout.write(self._printed.decode(payload))
+        sys.stdout.flush()
 
     def _present(self) -> None:
         # wait for the set_max_fps cap first, so the frame's frame_hashes time is when it is shown. Pump the window

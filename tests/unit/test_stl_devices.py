@@ -203,6 +203,8 @@ OUT_OF_RANGE = [
     ('stl.screen.set_max_fps 256', 'stl.screen.set_max_fps: fps must be 0 to 255'),
     ('stl.screen.set_window_icon_header 256, 1', 'stl.screen.set_window_icon_header: width, height must be 1 to 255'),
     ('stl.screen.set_window_icon_header 1, 0', 'stl.screen.set_window_icon_header: width, height must be 1 to 255'),
+    ('stl.screen.message_header 65536', 'stl.screen.message_header: n must be 0 to 65535'),
+    ('stl.screen.message_header 0-1', 'stl.screen.message_header: n must be 0 to 65535'),
 ]
 
 
@@ -228,6 +230,7 @@ stl.screen.select_palette 255
 stl.screen.builtin_palette 255, 4
 stl.screen.set_max_fps 255
 stl.screen.set_window_icon_header 255, 255
+stl.screen.message_header 65535
 stl.loop
 '''
     expected = (
@@ -240,8 +243,29 @@ stl.loop
         + ss.builtin_palette(255, 4)
         + ss.set_max_fps(255)
         + bytes([0x05, 255, 255])
+        + bytes([0x08, 255, 255])
     )
     assert _output_bytes(tmp_path, program) == expected
+
+
+@pytest.mark.parametrize('length', [0, 2, 0x0102])
+def test_message_header_is_byte_exact_and_its_payload_reaches_the_screen(tmp_path: Path, length: int) -> None:
+    """the payload is the program's own output; a message before init_screen, and one after it."""
+    program = f'''
+stl.startup
+stl.screen.message_header {length}
+rep({length}, i) stl.output_char (i*7)&0xff
+stl.screen.init_screen 1, 1, 1
+stl.screen.message_header 1
+stl.output_char 0x1F
+stl.loop
+'''
+    payload = bytes(i * 7 & 0xFF for i in range(length))
+    assert _output_bytes(tmp_path, program) == ss.message(payload) + ss.init_screen(1, 1, 1) + ss.message(b'\x1f')
+    screen = InMemoryScreen()
+    _run_program(tmp_path, program, screen)
+    assert screen.messages == [payload, b'\x1f']
+    assert (screen.width, screen.frame_count) == (1, 0)
 
 
 FULL_WIDTH_PROGRAM = '''

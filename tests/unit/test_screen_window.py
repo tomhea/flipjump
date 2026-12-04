@@ -6,9 +6,11 @@ pinned: the screen opens/draws the shared window; live key events (io_devices/RE
 keycodes) flow from the window into a KeyboardIO that does NOT depend on the screen;
 F11 toggles fullscreen and is never delivered; closing the window stops the run; and the CLI
 wires the two interactive devices onto one shared window (a lone live keyboard opens its own);
-the title and the icon reach the window, and the set_max_fps cap holds a fast present until its slot.
+the title and the icon reach the window, the set_max_fps cap holds a fast present until its slot, and a
+message is printed to stdout.
 """
 
+import sys
 import time
 from pathlib import Path
 from typing import Any, Callable, Iterator, List, Tuple
@@ -28,7 +30,7 @@ from flipjump.interpreter.io_devices.pygame_window import (  # noqa: E402
     PygameWindow,
     WindowKeyEventSource,
 )
-from flipjump.interpreter.io_devices.ScreenIO import XTERM256  # noqa: E402
+from flipjump.interpreter.io_devices.ScreenIO import XTERM256, InMemoryScreen  # noqa: E402
 from flipjump.utils.classes import TerminationCause  # noqa: E402
 from flipjump.utils.exceptions import IODeviceException  # noqa: E402
 from tests.unit import screen_stream as ss  # noqa: E402
@@ -275,6 +277,55 @@ def test_control_a_bad_title_stops_the_window_device() -> None:
         'set_window_title: title byte 0 (0xFF) is not valid UTF-8'
     )
     assert pygame.display.get_caption()[0] == 'FlipJump'
+
+
+# ---------------------------------------------------------------- messages
+
+
+def test_a_message_is_printed_to_stdout(capsys: pytest.CaptureFixture[str]) -> None:
+    device = InteractiveScreen()
+    ss.feed(device, ss.message(b'hi\n') + ss.init_screen(2, 2, 8) + ss.message(b'') + ss.message(b'!'))
+    assert capsys.readouterr().out == 'hi\n!'
+    assert device.messages == []  # printed, not kept
+    assert device.window.is_open  # and the commands went on
+
+
+def test_a_message_through_the_pc_device_is_printed_too(capsys: pytest.CaptureFixture[str]) -> None:
+    ss.feed(PcIO.interactive(), ss.message(b'pc'))
+    assert capsys.readouterr().out == 'pc'
+
+
+def test_a_message_is_printed_as_utf8_also_when_a_character_spans_two_messages(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    emoji = '\U0001f600'.encode()
+    ss.feed(InteractiveScreen(), ss.message(emoji[:2]) + ss.message(emoji[2:] + b'\xff.'))
+    assert capsys.readouterr().out == '\U0001f600\ufffd.'
+
+
+class RecordingStdout:
+    def __init__(self) -> None:
+        self.events: List[str] = []
+
+    def write(self, text: str) -> None:
+        self.events.append(text)
+
+    def flush(self) -> None:
+        self.events.append('<flush>')
+
+
+def test_each_message_is_flushed_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    recorder = RecordingStdout()
+    monkeypatch.setattr(sys, 'stdout', recorder)
+    ss.feed(InteractiveScreen(), ss.message(b'a') + ss.message(b'b'))
+    assert recorder.events == ['a', '<flush>', 'b', '<flush>']
+
+
+def test_control_the_headless_screen_prints_nothing(capsys: pytest.CaptureFixture[str]) -> None:
+    device = InMemoryScreen()
+    ss.feed(device, ss.message(b'kept'))
+    assert capsys.readouterr().out == ''
+    assert device.messages == [b'kept']
 
 
 # ---------------------------------------------------------------- the keys

@@ -96,6 +96,17 @@ ns stl {
             stl.output_char height
         }
 
+        // Complexity: 24
+        //   message: [0x08] [n:16]. This is only the header: the program itself outputs the n payload bytes. They are
+        //   the program's own, not a command: the window prints them, a headless screen keeps them. A message may
+        //   also come before init_screen.
+        // n (0..65535) is a constant.
+        def message_header n {
+            assert 0 <= n && n <= 65535, "stl.screen.message_header: n must be 0 to 65535"
+            stl.output_char 0x08
+            .output_bits 16, n
+        }
+
         // Complexity: 8
         //   draw_raw: [0x10]. This is only the header: the program itself outputs the width*height colours (B bits
         //   each, row-major), then zero bits up to the byte.

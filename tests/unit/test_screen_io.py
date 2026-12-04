@@ -1,7 +1,7 @@
 """
 unit-tests for the headless screen (ScreenIO.InMemoryScreen) against io_devices/README.md:
 every opcode's happy path, the formats' default palettes and the built-ins, the bit packing,
-the life cycle, the frame hash, PNGs, and the subclass contracts (`_present`, `_extension_command`).
+the life cycle, the frame hash, PNGs, the messages, and the subclass contract (`_present`).
 
 The streams are written by tests/unit/screen_stream.py, from the README alone. The errors (every
 row of the README's table) are in test_screen_errors.py; draw_collines in test_screen_collines.py.
@@ -11,7 +11,7 @@ import hashlib
 import struct
 import zlib
 from pathlib import Path
-from typing import Callable, List, Literal, Optional, Tuple, Union
+from typing import List, Optional, Tuple
 
 import pytest
 
@@ -469,11 +469,11 @@ def test_control_a_misaligned_stream_is_refused() -> None:
     # the init's format field reads 0x10 (format 16, valid), and the stream is lost from there on
     assert str(failure.value) == (
         'ScreenIO: unknown (0xD1) at output byte 6, frame 0: '
-        'opcode 0xD1 is not a command (commands: 0x01-0x07, 0x10, 0x11, 0x1F)'
+        'opcode 0xD1 is not a command (commands: 0x01-0x08, 0x10, 0x11, 0x1F)'
     )
 
 
-# ---------------------------------------------------------------- the subclass contracts
+# ---------------------------------------------------------------- the subclass contract
 
 
 class PresentRecorder(InMemoryScreen):
@@ -505,72 +505,51 @@ def test_present_runs_once_per_present_command_with_the_presented_picture_and_pa
     assert device.frame_count == 3
 
 
-ExtensionResult = Optional[Union[Callable[[int], bool], Literal[True]]]
+# ---------------------------------------------------------------- message
 
 
-class HostChannelScreen(InMemoryScreen):
-    """a test harness's multiplexed commands: 0x80 takes 2 payload bytes, 0x81 has none."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.messages: List[Tuple[int, bytes]] = []
-
-    def _extension_command(self, opcode: int) -> ExtensionResult:
-        if opcode == 0x81:
-            self.messages.append((0x81, b''))
-            return True
-        if opcode == 0x80:
-            payload = bytearray()
-
-            def take(byte: int) -> bool:
-                payload.append(byte)
-                if len(payload) == 2:
-                    self.messages.append((0x80, bytes(payload)))
-                    return True
-                return False
-
-            return take
-        return None
-
-
-def test_an_extension_command_takes_its_payload_bytes_and_parsing_resumes() -> None:
-    device = HostChannelScreen()
-    # the payload bytes look like commands (0x1F present, 0x00 reserved) and must not be parsed as such
-    ss.feed(
-        device, ss.init_screen(1, 1, 1) + bytes([0x80, 0x1F, 0x00]) + bytes([0x81]) + ss.draw_raw([1], 1) + ss.PRESENT
-    )
-    assert device.messages == [(0x80, bytes([0x1F, 0x00])), (0x81, b'')]
+def test_a_message_keeps_its_payload_and_the_commands_resume_after_it() -> None:
+    # the payload bytes look like commands (0x1F present, 0x00 reserved) and must not be read as such
+    payload = bytes([0x1F, 0x00])
+    device = screen_after(ss.init_screen(1, 1, 1) + ss.message(payload) + ss.draw_raw([1], 1) + ss.PRESENT)
+    assert device.messages == [payload]
     assert device.frame_count == 1 and device.last_frame_rgb == [WHITE]
 
 
-def test_an_extension_command_before_init_screen() -> None:
-    device = HostChannelScreen()
-    ss.feed(device, bytes([0x81, 0x80, 1, 2]) + ss.init_screen(1, 1, 1))
-    assert device.messages == [(0x81, b''), (0x80, bytes([1, 2]))]
+def test_an_empty_message_is_an_entry_too() -> None:
+    device = screen_after(ss.init_screen(1, 1, 1) + ss.message(b'') + ss.message(b'a') + ss.message(b''))
+    assert device.messages == [b'', b'a', b'']
 
 
-def test_the_byte_offsets_count_the_extension_bytes() -> None:
-    device = HostChannelScreen()
+def test_a_message_may_come_before_init_screen() -> None:
+    device = screen_after(ss.message(b'hi') + ss.init_screen(1, 1, 1) + ss.PRESENT)
+    assert device.messages == [b'hi']
+    assert (device.width, device.frame_count) == (1, 1)
+
+
+@pytest.mark.parametrize('length, length_bytes', [(0x0102, (0x02, 0x01)), (0xFFFF, (0xFF, 0xFF))])
+def test_the_length_of_a_message_is_16_bits_little_endian(length: int, length_bytes: Tuple[int, int]) -> None:
+    payload = bytes(i * 7 & 0xFF for i in range(length))
+    device = screen_after(ss.init_screen(1, 1, 1) + bytes([0x08, *length_bytes]) + payload + ss.PRESENT)
+    assert device.messages == [payload]
+    assert device.frame_count == 1
+
+
+def test_a_message_changes_nothing_on_the_screen_and_a_reinit_keeps_the_messages() -> None:
+    drawn = ss.init_screen(2, 1, 1) + ss.draw_raw([1, 0], 1)
+    device = screen_after(drawn + ss.message(b'one') + ss.PRESENT)
+    assert device.frame_hashes[0][1] == screen_after(drawn + ss.PRESENT).frame_hashes[0][1]
+    ss.feed(device, ss.init_screen(1, 1, 1) + ss.message(b'two'))
+    assert device.messages == [b'one', b'two']
+
+
+def test_the_byte_offsets_count_the_message_bytes() -> None:
     with pytest.raises(IODeviceException) as failure:
-        ss.feed(device, ss.init_screen(1, 1, 1) + bytes([0x80, 5, 6, 0x81, 0x82]))
+        screen_after(ss.init_screen(1, 1, 1) + ss.message(bytes([5, 6])) + bytes([0x82]))
     assert str(failure.value) == (
-        'ScreenIO: unknown (0x82) at output byte 10, frame 0: '
-        'opcode 0x82 is not a command (commands: 0x01-0x07, 0x10, 0x11, 0x1F)'
+        'ScreenIO: unknown (0x82) at output byte 11, frame 0: '
+        'opcode 0x82 is not a command (commands: 0x01-0x08, 0x10, 0x11, 0x1F)'
     )
-
-
-def test_control_without_the_hook_an_extension_opcode_is_unknown() -> None:
-    with pytest.raises(IODeviceException) as failure:
-        ss.feed(InMemoryScreen(), ss.init_screen(1, 1, 1) + bytes([0x80, 5, 6]))
-    assert str(failure.value) == (
-        'ScreenIO: unknown (0x80) at output byte 6, frame 0: '
-        'opcode 0x80 is not a command (commands: 0x01-0x07, 0x10, 0x11, 0x1F)'
-    )
-
-
-def test_the_hook_is_not_asked_about_the_reserved_opcode() -> None:
-    with pytest.raises(IODeviceException, match=r'opcode 0x00 is reserved'):
-        ss.feed(HostChannelScreen(), bytes([0x00]))
 
 
 # ---------------------------------------------------------------- last_frame_rgb
@@ -622,7 +601,7 @@ def test_a_subclass_using_common_private_names_still_decodes() -> None:
 
 def test_the_device_keeps_its_internals_under_one_prefix() -> None:
     """every private attribute and method of the device is _scr_..., except the documented hooks"""
-    hooks = {'_present', '_extension_command', '_init_screen', '_set_window_title', '_set_window_icon', '_abc_impl'}
+    hooks = {'_present', '_message', '_init_screen', '_set_window_title', '_set_window_icon', '_abc_impl'}
     device = InMemoryScreen()
     names = set(vars(device)) | {name for name in vars(InMemoryScreen)}
     private = {name for name in names if name.startswith('_') and not name.startswith('__')}
@@ -639,11 +618,3 @@ def test_end_of_run_inside_a_command_raises_and_between_commands_does_not() -> N
         'ScreenIO: draw_raw (0x10) at output byte 6, frame 0, pixel (1, 0): '
         "the program's output ended inside draw_raw (0x10): 16 of its bits read"
     )
-
-
-def test_an_unfinished_extension_command_is_silent_at_the_end() -> None:
-    device = HostChannelScreen()
-    ss.feed(device, ss.init_screen(1, 1, 1) + bytes([0x80, 5]))
-    device.write_bit(True)  # even a partial byte inside its payload
-    device.end_of_run()
-    assert device.get_output() == b''

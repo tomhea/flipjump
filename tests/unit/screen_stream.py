@@ -60,6 +60,10 @@ def builtin_palette(slot: int, builtin_id: int) -> bytes:
     return command(0x07, (slot, 8), (builtin_id, 8))
 
 
+def message(payload: bytes) -> bytes:
+    return bytes([0x08]) + len(payload).to_bytes(2, 'little') + payload
+
+
 def draw_raw(colours: Sequence[int], bits: int) -> bytes:
     return command(0x10, *[(colour, bits) for colour in colours])
 

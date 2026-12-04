@@ -65,7 +65,7 @@ Offers macros for manipulating hexadecimal variables and vectors (i.e. numbers):
 Offers casting between bits and hexes: bit2hex, hex2bit.
 
 ### [screen.fj](screen.fj)
-The screen device's commands, under `stl.screen` (output_bits, init_screen, define_palette, select_palette, builtin_palette, set_max_fps, set_window_title, set_window_icon_header, draw_raw_header, draw_collines_header, end_frame, end_command, present), as the [I/O devices README](../interpreter/io_devices/README.md) specifies them.
+The screen device's commands, under `stl.screen` (output_bits, init_screen, define_palette, select_palette, builtin_palette, set_max_fps, set_window_title, set_window_icon_header, message_header, draw_raw_header, draw_collines_header, end_frame, end_command, present), as the [I/O devices README](../interpreter/io_devices/README.md) specifies them.
 
 ### [ptrlib.fj](ptrlib.fj)
 Init macros for pointers, stack and call/ret functions based on hex.pointers (ptr_init, stack_init, call, return, get_sp). Also offers fast call/ret macros (fcall, fret).
