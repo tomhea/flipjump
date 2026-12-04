@@ -1,5 +1,5 @@
 """
-a golden test of the table pool: a real stl program assembled with a one-pass BlockPool configured as fjdoom's
+a golden test of the table pool: a real stl program assembled with a one-pass TablePool configured as fjdoom's
 shipped build is (merged aliases, spread factor 2, max_slot_ops 512, pin_incomplete_groups, width buckets, a heat
 list, a pin_all_but), whose .fjm, labels and census are frozen by their sha256. A refactor of the pool may not move
 a byte.
@@ -7,17 +7,30 @@ a byte.
 The negative controls perturb a real knob (the spread, the heat list's order) or the raw placement's index order,
 and require the digests to change. EXTRA freezes more configurations: the CLI's flat pool, a raw program, the
 overflow region and the constructor's defaults.
+
+The digests are in pool_golden.json. They follow everything PROGRAM assembles to, so two kinds of change move them:
+  - an stl macro that PROGRAM uses takes other ops (or the assembler emits other bytes). The pool is not the cause:
+    PROGRAM changes without a pool too ('no pool'), and every configuration fails together.
+  - the pool places a table or a pin elsewhere. PROGRAM without a pool stays the same.
+A failing test says which of the two it is.
+
+Updating the digests, once the change is one you mean:
+    FLIPJUMP_UPDATE_POOL_GOLDENS=1 pytest tests/unit/test_pool_golden.py --unit-tests
+(in PowerShell: set $env:FLIPJUMP_UPDATE_POOL_GOLDENS = '1', run the pytest command, then remove the variable.)
+It rewrites pool_golden.json with what PROGRAM assembles to now (run it without -n). Read that file's diff, and
+commit it with the change.
 """
 
 import hashlib
 import json
+import os
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import pytest
 
 from flipjump import assemble
-from flipjump.assembler.inner_classes.table_pool import BlockPool, HotSite, heat_key
+from flipjump.assembler.inner_classes.table_pool import TablePool, PoolHotSite, heat_key
 from tests.unit.unit_utils import pool_stats
 from flipjump.interpreter import fjm_run
 from flipjump.interpreter.io_devices.FixedIO import FixedIO
@@ -69,61 +82,16 @@ v: hex.hex
 p: hex.vec w/4, d
 """
 
-# each configuration's digests. A label carries its call site's line number, so a comment line added to the stl
-# moves the labels digest, and only it.
-GOLDEN: Dict[str, Dict[str, Any]] = {
-    'shipped': {
-        'fjm': 'dca7d91cc81896ec582654f2f52571dafb5782279fa640f0b98808c708cbc2c4',
-        'labels': '603d08bf3bbc0771f5ce6fecaa31a55e934ce392dbc5f307a1428cbb2323b1a7',
-        'census': '20d6836eccf20d893928fb4207643af6cb391fb73d48d8b2d6934f42ff8214b3',
-        'stats': {
-            'allocated': 416,
-            'deferred': 416,
-            'ungrouped': 0,
-            'declined': 0,
-            'groups': 41,
-            'pinned_words': 41,
-            'broken_groups': 0,
-            'unpins': {},
-            'heat': {
-                'hot_groups': 3,
-                'hot_groups_missing': 0,
-                'hot_groups_ambiguous': 0,
-                'hot_sites_listed': 9,
-                'hot_sites_matched': 9,
-                'hot_sites_width_changed': 0,
-            },
-        },
-    },
-    'narrow': {
-        'fjm': '600b438f73607cde39a1755b63aea737f9c900933dc11898f86a322f34461b67',
-        'labels': 'baf137cf93304a14895d2d3cc825dc9cc35b9b26637d5768cf0a0e847da72dd2',
-        'census': '20d6836eccf20d893928fb4207643af6cb391fb73d48d8b2d6934f42ff8214b3',
-        'stats': {
-            'allocated': 289,
-            'deferred': 289,
-            'ungrouped': 0,
-            'declined': 127,
-            'groups': 41,
-            'pinned_words': 13,
-            'broken_groups': 30,
-            'unpins': {},
-            'heat': {
-                'hot_groups': 3,
-                'hot_groups_missing': 0,
-                'hot_groups_ambiguous': 0,
-                'hot_sites_listed': 9,
-                'hot_sites_matched': 7,
-                'hot_sites_width_changed': 0,
-            },
-        },
-    },
-}
+GOLDEN_PATH = Path(__file__).parent / 'pool_golden.json'
+UPDATE = 'FLIPJUMP_UPDATE_POOL_GOLDENS'  # set to 1: the tests write the digests instead of checking them
+NO_POOL = 'no pool'
+# {configuration: its digests}. (A line added to the stl moves none of them: see _labels_digest.)
+GOLDEN: Dict[str, Dict[str, Any]] = json.loads(GOLDEN_PATH.read_text())
 
-Heat = Dict[str, List[HotSite]]
+Heat = Dict[str, List[PoolHotSite]]
 
-
-# fjdoom's shipped knobs, and a narrow variant whose 32-op tables are too wide (declined, their groups broken)
+# fjdoom's shipped knobs, and a narrow variant whose 32-op tables are too wide for a block slot (they go to the room
+# the blocks leave, their groups broken)
 CONFIGS: Dict[str, Dict[str, Any]] = {
     'shipped': {'spread_factor': 2, 'max_slot_ops': MAX_SLOT_OPS, 'pin_incomplete_groups': True},
     'narrow': {'spread_factor': 2, 'max_slot_ops': 16, 'pin_incomplete_groups': False},
@@ -133,9 +101,9 @@ CONFIGS: Dict[str, Dict[str, Any]] = {
 ALL_BUT_D = [('d', 1)]  # the cell the pointer reads
 
 
-def _pool(heat: Optional[Heat] = None, cls: type = BlockPool, pin_all_but: Any = ALL_BUT_D, **knobs: Any) -> BlockPool:
+def _pool(heat: Optional[Heat] = None, cls: type = TablePool, pin_all_but: Any = ALL_BUT_D, **knobs: Any) -> TablePool:
     knobs = {**CONFIGS['shipped'], **knobs}
-    pool: BlockPool = cls(
+    pool: TablePool = cls(
         W,
         POOL_BASE,
         pool_end=POOL_BASE + SPAN_BITS,
@@ -147,12 +115,12 @@ def _pool(heat: Optional[Heat] = None, cls: type = BlockPool, pin_all_but: Any =
     return pool
 
 
-def _assemble(tmp_path: Path, name: str, pool: Optional[BlockPool]) -> Tuple[bytes, Dict[str, int]]:
+def _assemble(tmp_path: Path, name: str, pool: Optional[TablePool]) -> Tuple[bytes, Dict[str, int]]:
     """the .fjm bytes and the debugging labels of PROGRAM assembled with `pool`"""
     source = tmp_path / f'{name}.fj'
     source.write_text(PROGRAM)
     fjm, debug = tmp_path / f'{name}.fjm', tmp_path / f'{name}.fjd'
-    assemble([source], fjm, memory_width=W, print_time=False, table_pool=pool, debugging_file_path=debug)
+    assemble([source], fjm, memory_width=W, show_progress=False, table_pool=pool, debugging_file_path=debug)
     return fjm.read_bytes(), load_debugging_labels(debug)
 
 
@@ -162,12 +130,27 @@ def _heat(tmp_path: Path) -> Heat:
     _assemble(tmp_path, 'record', recorder)
     sites: Heat = {}
     for table in recorder.table_sites:
-        sites.setdefault(table.group, []).append(HotSite(table.site, table.occurrence, table.slot_ops))
+        sites.setdefault(table.group, []).append(PoolHotSite(table.site, table.occurrence, table.slot_ops))
     biggest = sorted(sites, key=lambda group: (-len(sites[group]), group))[:3]
     return {heat_key(group): sites[group][::-1][:3] for group in biggest}
 
 
-def _digests(tmp_path: Path, heat: Heat, pool: Optional[BlockPool] = None, **knobs: Any) -> Dict[str, Any]:
+def _labels_digest(labels: Dict[str, int]) -> str:
+    """the sha256 of every label with its address. A label is named by its macro-expansion path without the call
+    sites' file and line numbers (heat_key), so a line added to a source file - a comment in the stl, say - does not
+    move the digest; a label that moves to another address does."""
+    named = sorted((heat_key(name), address) for name, address in labels.items())
+    return hashlib.sha256(json.dumps(named).encode()).hexdigest()
+
+
+def test_the_labels_digest_follows_the_addresses_and_not_the_line_numbers() -> None:
+    labels = {'f1:l5:go(1)---s16:l12:hex.exact_xor(5)---switch': 0x100, 'x': 0x40}
+    other_lines = {'f2:l9:go(1)---s17:l40:hex.exact_xor(5)---switch': 0x100, 'x': 0x40}
+    assert _labels_digest(labels) == _labels_digest(other_lines)
+    assert _labels_digest(labels) != _labels_digest({**labels, 'x': 0x80})  # the control: a label that moved
+
+
+def _digests(tmp_path: Path, heat: Heat, pool: Optional[TablePool] = None, **knobs: Any) -> Dict[str, Any]:
     pool = _pool(heat, **knobs) if pool is None else pool
     fjm, labels = _assemble(tmp_path, 'golden', pool)
     census = pool.merged_census()
@@ -177,7 +160,7 @@ def _digests(tmp_path: Path, heat: Heat, pool: Optional[BlockPool] = None, **kno
     stats = pool_stats(pool)
     return {
         'fjm': hashlib.sha256(fjm).hexdigest(),
-        'labels': hashlib.sha256(json.dumps(sorted(labels.items())).encode()).hexdigest(),
+        'labels': _labels_digest(labels),
         'census': hashlib.sha256(census_json.encode()).hexdigest(),
         'stats': {
             'allocated': stats['allocated'],
@@ -198,181 +181,88 @@ def heat(tmp_path_factory: pytest.TempPathFactory) -> Heat:
     return _heat(tmp_path_factory.mktemp('heat'))
 
 
+def _no_pool_digests(tmp_path: Path) -> Dict[str, Any]:
+    """the digests of PROGRAM assembled without a pool"""
+    fjm, labels = _assemble(tmp_path, 'plain', None)
+    return {'fjm': hashlib.sha256(fjm).hexdigest(), 'labels': _labels_digest(labels)}
+
+
+@pytest.fixture(scope='module')
+def program_changed(tmp_path_factory: pytest.TempPathFactory) -> bool:
+    """Does PROGRAM assemble, without a pool, to something else than when the digests were made?"""
+    return _no_pool_digests(tmp_path_factory.mktemp('plain')) != GOLDEN.get(NO_POOL)
+
+
+def _check_golden(config: str, digests: Dict[str, Any], program_changed: bool) -> None:
+    """Fail, saying why and what to do, unless `digests` are the configuration's golden ones.
+    With FLIPJUMP_UPDATE_POOL_GOLDENS=1: write them to pool_golden.json instead."""
+    if os.environ.get(UPDATE) == '1':
+        goldens = json.loads(GOLDEN_PATH.read_text())
+        goldens[config] = digests
+        GOLDEN_PATH.write_text(json.dumps(goldens, indent=2) + '\n', newline='\n')
+        return
+    if digests == GOLDEN.get(config):
+        return
+    moved = sorted(key for key in digests if digests[key] != GOLDEN.get(config, {}).get(key))
+    if program_changed:
+        why = (
+            'PROGRAM assembles to something else without a pool too, so the pool is not the cause: an stl macro '
+            'that PROGRAM uses takes other ops (or the assembler emits other bytes). Every configuration here '
+            'fails together.'
+        )
+    else:
+        why = (
+            'PROGRAM without a pool is as it was, so the pool is the cause: it places a table or a pin elsewhere, '
+            'or reports other numbers. Check that this is meant.'
+        )
+    pytest.fail(
+        f"the pool golden {config!r} changed in: {', '.join(moved)}.\n{why}\n"
+        f'To take the new digests: {UPDATE}=1 pytest tests/unit/test_pool_golden.py --unit-tests\n'
+        f'(it rewrites {GOLDEN_PATH.name}; read its diff and commit it with the change).',
+        pytrace=False,
+    )
+
+
+def test_golden_program_without_a_pool(tmp_path: Path, program_changed: bool) -> None:
+    _check_golden(NO_POOL, _no_pool_digests(tmp_path), program_changed)
+
+
 @pytest.mark.parametrize('config', sorted(CONFIGS))
-def test_golden(tmp_path: Path, heat: Heat, config: str) -> None:
+def test_golden(tmp_path: Path, heat: Heat, program_changed: bool, config: str) -> None:
     digests = _digests(tmp_path, heat, **CONFIGS[config])
-    print(json.dumps(digests, indent=1))
     assert digests['stats']['allocated'] >= 200 and digests['stats']['heat']['hot_sites_listed'] == 9
-    assert digests == GOLDEN[config]
+    _check_golden(config, digests, program_changed)
 
 
-# more configurations: {name: (the pool, its digests)} - the
-# CLI's flat pool (with pin_all_but it lays blocks out above the program; without it the
-# pointer read makes the program raw: each table takes a cheap address), a raw program at POOL_BASE, a span too small
-# for every block (the overflow region) and the constructor's defaults
-EXTRA: Dict[str, Tuple[Callable[[Heat], BlockPool], Dict[str, Any]]] = {
-    'flat': (
-        lambda heat: BlockPool(W, pin_all_but=ALL_BUT_D),
-        {
-            'fjm': '3b25d9f82260d1985d07ee2508b454fd0c0b4a30ae546175754dc6493a02f5c7',
-            'labels': 'c0618ddbc7119cbac7d120c8c8fe2dba29eee8b7cd3caf1e0c50baa2df144479',
-            'census': '20d6836eccf20d893928fb4207643af6cb391fb73d48d8b2d6934f42ff8214b3',
-            'stats': {
-                'allocated': 400,
-                'deferred': 400,
-                'ungrouped': 0,
-                'declined': 16,
-                'groups': 41,
-                'pinned_words': 25,
-                'broken_groups': 16,
-                'unpins': {},
-                'heat': {
-                    'hot_groups': 0,
-                    'hot_groups_missing': 0,
-                    'hot_groups_ambiguous': 0,
-                    'hot_sites_listed': 0,
-                    'hot_sites_matched': 0,
-                    'hot_sites_width_changed': 0,
-                },
-                'overflowed': 0,
-                'end': 2349056,
-            },
-        },
+# more configurations, {name: the pool}: the CLI's flat pool (with pin_all_but it lays blocks out above the program;
+# without it the pointer read makes the program raw: each table takes a cheap address), a raw program at POOL_BASE,
+# a span too small for every block (the overflow region) and the constructor's defaults
+EXTRA: Dict[str, Callable[[Heat], TablePool]] = {
+    'flat': lambda heat: TablePool(W, pin_all_but=ALL_BUT_D),
+    'flat_raw': lambda heat: TablePool(W),
+    'raw': lambda heat: _pool(pin_all_but=None),
+    'overflow': lambda heat: TablePool(
+        W,
+        POOL_BASE,
+        pool_end=POOL_BASE + 0x278000,
+        spread_factor=2,
+        spread_min_tables=8,
+        max_slot_ops=MAX_SLOT_OPS,
+        heat=heat,
+        pin_all_but=ALL_BUT_D,
     ),
-    'flat_raw': (
-        lambda heat: BlockPool(W),
-        {
-            'fjm': 'd414bcbf643c069c887c278547824d353cd787defd3bee951e78491c52bad437',
-            'labels': 'd373ef42284c574cf15b9827ee413e8c8704501854f0e2aa91b4827b7be45fd7',
-            'census': '20d6836eccf20d893928fb4207643af6cb391fb73d48d8b2d6934f42ff8214b3',
-            'stats': {
-                'allocated': 416,
-                'deferred': 416,
-                'ungrouped': 0,
-                'declined': 0,
-                'groups': 0,
-                'pinned_words': 0,
-                'broken_groups': 0,
-                'unpins': {'the pointer runtime': 41},
-                'heat': {
-                    'hot_groups': 0,
-                    'hot_groups_missing': 0,
-                    'hot_groups_ambiguous': 0,
-                    'hot_sites_listed': 0,
-                    'hot_sites_matched': 0,
-                    'hot_sites_width_changed': 0,
-                },
-                'overflowed': 0,
-                'end': 234882048,
-            },
-        },
-    ),
-    'raw': (
-        lambda heat: _pool(pin_all_but=None),
-        {
-            'fjm': '328751a21ccf58e62e271b8ec042109246127146b5a6a7a85d9d290b6788973a',
-            'labels': '9efc48b5ce56b404a7dc67ca523d187e97f93e0ba5ba63303a36d1ab0cae83d5',
-            'census': '20d6836eccf20d893928fb4207643af6cb391fb73d48d8b2d6934f42ff8214b3',
-            'stats': {
-                'allocated': 416,
-                'deferred': 416,
-                'ungrouped': 0,
-                'declined': 0,
-                'groups': 0,
-                'pinned_words': 0,
-                'broken_groups': 0,
-                'unpins': {'the pointer runtime': 41},
-                'heat': {
-                    'hot_groups': 0,
-                    'hot_groups_missing': 0,
-                    'hot_groups_ambiguous': 0,
-                    'hot_sites_listed': 0,
-                    'hot_sites_matched': 0,
-                    'hot_sites_width_changed': 0,
-                },
-                'overflowed': 0,
-                'end': 2382365696,
-            },
-        },
-    ),
-    'overflow': (
-        lambda heat: BlockPool(
-            W,
-            POOL_BASE,
-            pool_end=POOL_BASE + 0x278000,
-            spread_factor=2,
-            spread_min_tables=8,
-            max_slot_ops=MAX_SLOT_OPS,
-            heat=heat,
-            pin_all_but=ALL_BUT_D,
-        ),
-        {
-            'fjm': '4c0d3ce9fcd2d1655d70b939c1fa92b0118df4e9837e07df2fda32cc9c78967f',
-            'labels': '0bc09a148cd26d1a16aa0fdca7af282226dd523790c66b2ae8ce4a4487464ef9',
-            'census': '20d6836eccf20d893928fb4207643af6cb391fb73d48d8b2d6934f42ff8214b3',
-            'stats': {
-                'allocated': 306,
-                'deferred': 416,
-                'ungrouped': 0,
-                'declined': 0,
-                'groups': 7,
-                'pinned_words': 7,
-                'broken_groups': 0,
-                'unpins': {},
-                'heat': {
-                    'hot_groups': 3,
-                    'hot_groups_missing': 0,
-                    'hot_groups_ambiguous': 0,
-                    'hot_sites_listed': 9,
-                    'hot_sites_matched': 9,
-                    'hot_sites_width_changed': 0,
-                },
-                'overflowed': 110,
-                'end': 2150017024,
-            },
-        },
-    ),
-    'defaults': (
-        lambda heat: BlockPool(W, POOL_BASE, pin_all_but=ALL_BUT_D),
-        {
-            'fjm': 'eebaeed778db6c6c71186b334847fcd3b39ca51a72b0336dbc57b7236c3ddbbd',
-            'labels': '36174596224b12ae687ee0c11b9c481f7aa7c17fc1412c71c3e3cd1ff4aec671',
-            'census': '20d6836eccf20d893928fb4207643af6cb391fb73d48d8b2d6934f42ff8214b3',
-            'stats': {
-                'allocated': 400,
-                'deferred': 400,
-                'ungrouped': 0,
-                'declined': 16,
-                'groups': 41,
-                'pinned_words': 25,
-                'broken_groups': 16,
-                'unpins': {},
-                'heat': {
-                    'hot_groups': 0,
-                    'hot_groups_missing': 0,
-                    'hot_groups_ambiguous': 0,
-                    'hot_sites_listed': 0,
-                    'hot_sites_matched': 0,
-                    'hot_sites_width_changed': 0,
-                },
-                'overflowed': 0,
-                'end': 2148784128,
-            },
-        },
-    ),
+    'defaults': lambda heat: TablePool(W, POOL_BASE, pin_all_but=ALL_BUT_D),
 }
 
 
 @pytest.mark.parametrize('config', sorted(EXTRA))
-def test_golden_extra(tmp_path: Path, heat: Heat, config: str) -> None:
-    make, golden = EXTRA[config]
-    pool = make(heat)
+def test_golden_extra(tmp_path: Path, heat: Heat, program_changed: bool, config: str) -> None:
+    pool = EXTRA[config](heat)
     digests = _digests(tmp_path, heat, pool)
     digests['stats']['overflowed'] = pool_stats(pool)['overflowed']
-    digests['stats']['end'] = pool.end
-    print(json.dumps(digests, indent=1))
+    digests['stats']['end'] = pool.layout.end
     assert digests['stats']['allocated'] >= 200
-    assert digests == golden
+    _check_golden(config, digests, program_changed)
 
 
 def test_golden_program_runs_as_without_the_pool(tmp_path: Path, heat: Heat) -> None:
@@ -380,7 +270,7 @@ def test_golden_program_runs_as_without_the_pool(tmp_path: Path, heat: Heat) -> 
     for name, pool in (('plain', None), ('pooled', _pool(heat))):
         _assemble(tmp_path, name, pool)
         io_device = FixedIO(b'')
-        fjm_run.run(tmp_path / f'{name}.fjm', io_device=io_device, print_time=False)
+        fjm_run.run(tmp_path / f'{name}.fjm', io_device=io_device, show_progress=False)
         outputs.append(io_device.get_output(allow_incomplete_output=True))
     assert outputs[0] == outputs[1] and outputs[0]
 
@@ -401,9 +291,9 @@ def test_golden_negative_control_heat_order(tmp_path: Path, heat: Heat) -> None:
 def test_golden_negative_control_raw_span(tmp_path: Path, heat: Heat) -> None:
     """R9: a raw program's tables take the cheapest addresses of a region 256 times their slots - in a span with no
     room for that, of their slots alone: the layout changes"""
-    make, golden = EXTRA['flat_raw']
-    probe = make(heat)
+    golden = GOLDEN['flat_raw']
+    probe = EXTRA['flat_raw'](heat)
     _digests(tmp_path, heat, probe)  # where the pool goes: the first power of two above the program
-    pool = BlockPool(W, pool_end=probe.pool_base + (1 << 24))  # 256 times the slots: 2^27.8 bits; the slots: 2^20
+    pool = TablePool(W, pool_end=probe.pool_base + (1 << 24))  # 256 times the slots: 2^27.8 bits; the slots: 2^20
     digests = _digests(tmp_path, heat, pool)
     assert digests['fjm'] != golden['fjm'] and digests['labels'] != golden['labels']

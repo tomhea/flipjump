@@ -1,0 +1,36 @@
+name: Set up flipjump
+description: Set up Python and pip-install what the job needs; with `native`, build the native engine in place too.
+
+inputs:
+  python-version:
+    description: The Python to set up.
+    default: '3.15'
+  install:
+    description: What pip installs.
+    default: '.[tests]'
+  native:
+    description: >
+      'true' builds the native engine in the checkout (pytest imports flipjump from there, so without it every
+      native-engine test is skipped), and fails if the engine is not active.
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python ${{ inputs.python-version }}
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+    - name: Install dependencies
+      shell: bash
+      run: |
+        set -o noglob
+        python -m pip install --upgrade pip
+        pip install ${{ inputs.install }}
+    - name: Build the native engine in place
+      if: inputs.native == 'true'
+      shell: bash
+      run: |
+        pip install setuptools
+        python setup.py build_ext --inplace
+        python -c "import flipjump, sys; sys.exit(not flipjump.is_native_engine_active())"

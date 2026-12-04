@@ -11,32 +11,20 @@ import zlib
 from functools import lru_cache
 from itertools import chain
 from pathlib import Path
-from typing import Callable, Generator, List, Literal, Optional, Tuple, Union
+from typing import Callable, Dict, Generator, List, Literal, Optional, Tuple, Union
 
 from flipjump.interpreter.io_devices.IODevice import IODevice
 from flipjump.utils.exceptions import IODeviceException, IOReadOnEOF
 
 RGB = Tuple[int, int, int]
 
-# opcode -> command; each is parsed by the `_scr_cmd_<name>` method
-COMMAND_NAMES = {
-    0x01: 'init_screen',
-    0x02: 'define_palette',
-    0x03: 'set_max_fps',
-    0x04: 'set_window_title',
-    0x05: 'set_window_icon',
-    0x06: 'select_palette',
-    0x07: 'builtin_palette',
-    0x10: 'draw_raw',
-    0x11: 'draw_collines',
-    0x1F: 'present',
-}
 PALETTE_COMMANDS = ('define_palette', 'select_palette', 'builtin_palette')
 
 FORMAT_RGB = 24
 PALETTE_SLOTS = 256
 MAX_WIDTH = 65_534  # C = 16 needs w < 2^16 - 1
 MAX_HEIGHT = 65_531  # R = 16 needs h < 2^16 - 4
+MAX_PIXELS = 1 << 25  # w * h. An 8K screen (7,680 x 4,320) fits; a wrong size can't take gigabytes of memory
 FIELD_WIDTHS = (4, 8, 12, 16)
 
 
@@ -99,7 +87,7 @@ def builtin_palette(builtin_id: int, bits: int) -> Tuple[RGB, ...]:
         red_bits, green_bits, blue_bits = rgb_cube_split(bits)
         colours = tuple(
             (
-                scale_level(value >> (green_bits + blue_bits), red_bits),
+                scale_level((value >> (green_bits + blue_bits)) & ((1 << red_bits) - 1), red_bits),
                 scale_level((value >> blue_bits) & ((1 << green_bits) - 1), green_bits),
                 scale_level(value & ((1 << blue_bits) - 1), blue_bits),
             )
@@ -119,7 +107,7 @@ def default_palette(screen_format: int) -> Tuple[RGB, ...]:
 
 def rgb_of(value: int) -> RGB:
     """a format-24 colour value (R in the low byte) as an RGB tuple."""
-    return value & 0xFF, (value >> 8) & 0xFF, value >> 16
+    return value & 0xFF, (value >> 8) & 0xFF, (value >> 16) & 0xFF
 
 
 def to_rgb(values: Union[List[int], Tuple[int, ...]], palette: List[RGB]) -> List[RGB]:
@@ -143,6 +131,11 @@ class _OutputEnded(Exception):
 
 
 Parser = Generator[None, int, None]
+
+
+def _command_name(command: Optional[Tuple[str, Callable[[], Parser]]], opcode: int) -> str:
+    """the name of the command `opcode` names, for messages: 'unknown' if it names none, 'reserved' for 0x00"""
+    return command[0] if command is not None else 'unknown' if opcode else 'reserved'
 
 
 class InMemoryScreen(IODevice):
@@ -256,51 +249,79 @@ class InMemoryScreen(IODevice):
 
     def _scr_parse(self) -> Parser:
         """the command parser: a generator sent one output byte at a time."""
-        handlers = {opcode: getattr(self, f'_scr_cmd_{name}') for opcode, name in COMMAND_NAMES.items()}
+        commands = self._scr_commands()
         try:
             while True:
                 assert self._scr_nacc == 0  # every command starts on a byte boundary
                 opcode = yield from self._scr_bits(8)
-                offset = self._scr_bytes_in - 1
-                name = COMMAND_NAMES.get(opcode, 'unknown' if opcode else 'reserved')
-                extension = self._extension_command(opcode) if name == 'unknown' else None
-                if extension is not None:  # the subclass's command: its payload bytes are its own
-                    self._scr_in_extension = True
-                    while extension is not True and not extension((yield)):
-                        pass
-                    self._scr_in_extension = False
+                command = commands.get(opcode)
+                extension = self._extension_command(opcode) if command is None and opcode else None
+                if extension is not None:
+                    yield from self._scr_extension_payload(extension)
                     continue
-                self._scr_command = (name, opcode, offset)
-                if opcode not in COMMAND_NAMES:
-                    raise self._scr_exception(
-                        f'opcode 0x{opcode:02X} is not a command (commands: 0x01-0x07, 0x10, 0x11, 0x1F)'
-                        if opcode
-                        else 'opcode 0x00 is reserved (a stray zero byte?)'
-                    )
-                if opcode != 0x01 and self.width == 0:
-                    raise self._scr_exception(
-                        f'{name} (0x{opcode:02X}) before init_screen: the first command must be init_screen (0x01)'
-                    )
-                if name in PALETTE_COMMANDS and self.bpp == FORMAT_RGB:
-                    raise self._scr_exception(
-                        f'{name} (0x{opcode:02X}) in format 24 (direct RGB): palettes exist only in formats 1-16'
-                    )
-                try:
-                    yield from handlers[opcode]()
+                self._scr_command = (_command_name(command, opcode), opcode, self._scr_bytes_in - 1)
+                self._scr_validate_command(command)
+                assert command is not None
+                try:  # here, not in a helper generator: each of the command's bytes would pass through it too
+                    yield from command[1]()
                 except _OutputEnded:
                     raise self._scr_exception() from None
-
-                padding_bits, padding = self._scr_nacc, self._scr_acc
-                self._scr_acc = self._scr_nacc = 0
-                if padding:
-                    raise self._scr_exception(
-                        f'the padding bits after the command are 0b{padding:0{padding_bits}b}, '
-                        'not zero (the stream is probably misaligned)'
-                    )
+                self._scr_validate_padding()
                 self._scr_command = None
         except IODeviceException as failure:  # the parser stops here: every later write raises this failure again
             self._scr_failure = failure
             raise
+
+    def _scr_commands(self) -> Dict[int, Tuple[str, Callable[[], Parser]]]:
+        """opcode -> (the command's name, the method that parses its fields)"""
+        return {
+            0x01: ('init_screen', self._scr_cmd_init_screen),
+            0x02: ('define_palette', self._scr_cmd_define_palette),
+            0x03: ('set_max_fps', self._scr_cmd_set_max_fps),
+            0x04: ('set_window_title', self._scr_cmd_set_window_title),
+            0x05: ('set_window_icon', self._scr_cmd_set_window_icon),
+            0x06: ('select_palette', self._scr_cmd_select_palette),
+            0x07: ('builtin_palette', self._scr_cmd_builtin_palette),
+            0x10: ('draw_raw', self._scr_cmd_draw_raw),
+            0x11: ('draw_collines', self._scr_cmd_draw_collines),
+            0x1F: ('present', self._scr_cmd_present),
+        }
+
+    def _scr_extension_payload(self, extension: Union[Callable[[int], bool], Literal[True]]) -> Parser:
+        """the subclass's command (_extension_command): its payload bytes are its own"""
+        self._scr_in_extension = True
+        while extension is not True and not extension((yield)):
+            pass
+        self._scr_in_extension = False
+
+    def _scr_validate_command(self, command: Optional[Tuple[str, Callable[[], Parser]]]) -> None:
+        """raise if the current command is no command, or can't run now"""
+        assert self._scr_command is not None
+        name, opcode, _ = self._scr_command
+        if command is None:
+            raise self._scr_exception(
+                f'opcode 0x{opcode:02X} is not a command (commands: 0x01-0x07, 0x10, 0x11, 0x1F)'
+                if opcode
+                else 'opcode 0x00 is reserved (a stray zero byte?)'
+            )
+        if opcode != 0x01 and self.width == 0:
+            raise self._scr_exception(
+                f'{name} (0x{opcode:02X}) before init_screen: the first command must be init_screen (0x01)'
+            )
+        if name in PALETTE_COMMANDS and self.bpp == FORMAT_RGB:
+            raise self._scr_exception(
+                f'{name} (0x{opcode:02X}) in format 24 (direct RGB): palettes exist only in formats 1-16'
+            )
+
+    def _scr_validate_padding(self) -> None:
+        """raise unless the bits after the command, up to its last byte's end, are zero"""
+        padding_bits, padding = self._scr_nacc, self._scr_acc
+        self._scr_acc = self._scr_nacc = 0
+        if padding:
+            raise self._scr_exception(
+                f'the padding bits after the command are 0b{padding:0{padding_bits}b}, '
+                'not zero (the stream is probably misaligned)'
+            )
 
     # ---------------------------------------------------------------- screen functions
 
@@ -312,6 +333,8 @@ class InMemoryScreen(IODevice):
             raise self._scr_exception(f'w = {width:,}: must be 1..{MAX_WIDTH:,}')
         if not 1 <= height <= MAX_HEIGHT:
             raise self._scr_exception(f'h = {height:,}: must be 1..{MAX_HEIGHT:,}')
+        if width * height > MAX_PIXELS:
+            raise self._scr_exception(f'w * h = {width * height:,} pixels: must be at most {MAX_PIXELS:,}')
         if not 1 <= bpp <= 16 and bpp != FORMAT_RGB:
             raise self._scr_exception(f'format = {bpp}: must be 1-16 or 24')
         self._init_screen(width, height, bpp)
@@ -406,6 +429,8 @@ class InMemoryScreen(IODevice):
         row_mask, column_mask, colour_mask = (1 << row_bits) - 1, (1 << column_bits) - 1, (1 << colour_bits) - 1
         end_command, reserved_column = column_mask, column_mask - 1
         end, keep, copy, reserved_row = row_mask, row_mask - 1, row_mask - 2, row_mask - 3
+        # one generator for the whole command, the columns too: each byte of the command passes through every
+        # generator it is in, and a generator per column made a frame of columns ~8% slower
         acc = nacc = 0  # the bit buffer, local and read inline (not a _scr_bits generator per field): the hot path
         x: Optional[int] = None
         cursor = 0

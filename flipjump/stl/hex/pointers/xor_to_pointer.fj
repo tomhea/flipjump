@@ -19,7 +19,6 @@ ns hex {
 
     //  Time Complexity: w(0.5@+4)  + @+6
     // Space Complexity: w(0.5@+22) + @+6
-    // The stl.comp_flip_if executes in ~##w, which should be much less than @/2 operations.
     //   like:  (*ptr)+dbit;
     //   Flip the address dbit-ahead of what the pointer points to.
     // ptr is a hex[:w/4] that holds an address, which we assume is dw-aligned.
@@ -51,29 +50,27 @@ ns hex {
         .pointers.xor_byte_to_flip_ptr hex
     }
 
-    //  Time Complexity: n(7@+18) + w(0.5@+4)
+    //  Time Complexity: w(0.5@+4) + n(7@+18)
     // Space Complexity: n((w-#w)(@+18) + 5@+76)
     //   like:  hex.xor *ptr[:n], hex[:n]
     // ptr is a hex[:w/4] that holds an address, which we assume is an hex-variable, which is dw-aligned.
-    // Arms ptr once; the armed fields then advance a cell at a time (see hex.pointers.advance).
-    // @Assumes: n >= 1 (n < 1 is refused at assemble time), and hex does not overlap ptr.
+    // @Assumes: n >= 1, and hex does not overlap ptr.
     // @requires stl.ptr_init (or stl.startup_and_init_all).
     def xor_hex_to_ptr n, ptr, hex {
-        rep(n < 1, i) .pointers.n_cell_ops__n_must_be_at_least_1
+        assert n >= 1, "hex.xor_hex_to_ptr: n must be at least 1"
         .pointers.set_flip_pointer ptr
         .pointers.xor_hex_to_flip_ptr hex
         rep(n-1, i) .pointers.advance_and_xor_to_flip_ptr 1, hex + (i+1)*dw
     }
 
-    //  Time Complexity: n(12@+30) + w(0.5@+4)
+    //  Time Complexity: w(0.5@+4) + n(12@+30)
     // Space Complexity: n((w-#w)(@+18) + 10@+152)
     //   like:  hex.xor *ptr[:n], hex[:2n]
     // ptr is a hex[:w/4] that holds an address, which we assume is an hex-variable, which is dw-aligned.
-    // Arms ptr once; the armed fields then advance a cell at a time (see hex.pointers.advance).
-    // @Assumes: n >= 1 (n < 1 is refused at assemble time), and hex does not overlap ptr.
+    // @Assumes: n >= 1, and hex does not overlap ptr.
     // @requires stl.ptr_init (or stl.startup_and_init_all).
     def xor_byte_to_ptr n, ptr, hex {
-        rep(n < 1, i) .pointers.n_cell_ops__n_must_be_at_least_1
+        assert n >= 1, "hex.xor_byte_to_ptr: n must be at least 1"
         .pointers.set_flip_pointer ptr
         .pointers.xor_byte_to_flip_ptr hex
         rep(n-1, i) .pointers.advance_and_xor_to_flip_ptr 2, hex + (i+1)*2*dw
@@ -81,7 +78,7 @@ ns hex {
 
     ns pointers {
         //  Time Complexity: h(5@+12) + 2@+6
-        // Space Complexity: h(5@+76) + (w-#w)(@+18)
+        // Space Complexity: (w-#w)(@+18) + h(5@+76)
         //   the armed fields += 2w;  then *armed ^= hex[:h]      (h is 1 or 2)
         // @requires stl.ptr_init (or stl.startup_and_init_all).
         def advance_and_xor_to_flip_ptr h, hex {
@@ -117,7 +114,7 @@ ns hex {
         //   xors (the parameter hex) to the hex pointed by the memory-word hex.pointers.to_flip.
         //   use after:  .pointers.set_flip_pointer ptr
         //   does:       .xor *ptr, hex    (as it uses the address in to_flip)
-        // It assumes that the value in the memory-word to_flip is a dw-aligned address to an hex-variable.
+        // @Assumes: to_flip holds the dw-aligned address of a hex.
         def xor_hex_to_flip_ptr hex {
             .xor_hex_to_flip_ptr hex, 0
         }
@@ -127,18 +124,17 @@ ns hex {
         //   xors (the byte hex[:2]) to the byte pointed by the memory-word hex.pointers.to_flip.
         //   use after:  .pointers.set_flip_pointer ptr
         //   does:       .xor *ptr, hex[:2]    (as it uses the address in to_flip)
-        // It assumes that the value in the memory-word to_flip is a dw-aligned address to an hex-variable.
+        // @Assumes: to_flip holds the dw-aligned address of a hex.
         def xor_byte_to_flip_ptr hex {
             rep(2, i) .xor_hex_to_flip_ptr hex+i*dw, 4*i
         }
 
-        //  Time Complexity: 5(PTR_WIDE/4)@ + 12(PTR_WIDE/4)
-        // Space Complexity: 5(PTR_WIDE/4)@ + 76(PTR_WIDE/4)
-        //   xors a whole cell (PTR_WIDE/4 hexes) to the cell pointed by hex.pointers.to_flip.
+        //  Time Complexity: B(1.25@+3)      // B = PTR_WIDE
+        // Space Complexity: B(1.25@+19)
+        //   xors a whole cell (B/4 hexes) to the cell pointed by hex.pointers.to_flip.
         //   use after:  .pointers.set_flip_and_jump_pointers ptr
-        //
-        // The read decodes every bit of a cell, so a write must cover every bit too: writing only the low two hexes
-        // of a wider cell leaves its top bits as they were, and the cell reads back wrong.
+        //   does:       .xor *ptr, hex[:B/4]    (as it uses the address in to_flip)
+        // @Assumes: to_flip holds the dw-aligned address of a cell.
         def xor_cell_to_flip_ptr hex {
             rep(hex.pointers.PTR_WIDE/4, i) .xor_hex_to_flip_ptr hex+i*dw, 4*i
         }
@@ -148,8 +144,8 @@ ns hex {
         //   xors (the parameter hex, shifted left by bit_shift) to the hex/byte pointed by the memory-word hex.pointers.to_flip.
         //   use after:  .pointers.set_flip_pointer ptr
         //   does:       .xor *ptr, hex<<bit_shift    (as it uses the address in to_flip)
-        // It assumes that the value in the memory-word to_flip is a dw-aligned address to an hex-variable.
-        // bit_shift is a constant that's assumed to be divisible by 4.
+        // @Assumes: to_flip holds the dw-aligned address of a hex.
+        // bit_shift is a constant.
         // @Assumes: bit_shift is divisible by 4.
         def xor_hex_to_flip_ptr hex, bit_shift @ prepare_flip_bit0, prepare_flip_bit1, prepare_flip_bit2, prepare_flip_bit3, \
                 after_flip_bit0, after_flip_bit1, after_flip_bit2, after_flip_bit3,  cleanup  < hex.pointers.to_flip {

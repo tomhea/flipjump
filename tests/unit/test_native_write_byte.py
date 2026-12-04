@@ -7,19 +7,21 @@ and the same bits already out at every input read - including output that is not
 the end of the run. the reference is the pure-python fast loop, which calls write_bit once a bit.
 """
 
+import sys
 from pathlib import Path
 from typing import Any, List, Tuple
 
 import pytest
 
-from flipjump.interpreter import fjm_run
 from flipjump.interpreter.io_devices.FixedIO import FixedIO
 from flipjump.interpreter.io_devices.IODevice import IODevice
+from flipjump.utils.exceptions import IOReadOnEOF
 from tests.unit.unit_utils import (
     CAT_PROGRAM,
     RecordingIO,
     overrides,
     assemble_to_path,
+    load_native_core,
     native_engine_required,
     run_recorded,
 )
@@ -191,14 +193,8 @@ def test_only_a_device_with_its_own_write_byte_gets_bytes() -> None:
 def test_reset_starts_the_device_stream_on_a_byte_boundary(tmp_path: Path) -> None:
     """a run that ends mid-byte leaves the device's phase at 3; reset() (a fresh stream: the per-frame walker's
     fresh device) must gather the next run's first byte again"""
-    from flipjump.fjm import fjm_reader
-    from flipjump.utils.exceptions import IOReadOnEOF
-    from flipjump.utils.progress import ProgressBar
-
     fjm_path = assemble_to_path(ELEVEN_BITS_PROGRAM, tmp_path, use_stl=True)
-    header = fjm_reader.read_fjm_header(fjm_path)
-    with ProgressBar('', show_progress=False) as progress:
-        core = fjm_run._load_native(fjm_path, header, None, False, progress)
+    core = load_native_core(fjm_path)
     core.freeze()
     kinds = []
     for _ in range(2):
@@ -208,3 +204,43 @@ def test_reset_starts_the_device_stream_on_a_byte_boundary(tmp_path: Path) -> No
         kinds.append([e[0] for e in io.events])
     assert kinds[0] == ['byte'] + ['bit'] * 3
     assert kinds[1] == kinds[0]
+
+
+@native_engine_required
+def test_a_run_after_a_failed_one_writes_to_its_own_device(tmp_path: Path) -> None:
+    class BrokenIO(BitInputIO):
+        def write_byte(self, byte: int) -> None:
+            raise ValueError('device failure')
+
+    fjm_path = assemble_to_path(ELEVEN_BITS_PROGRAM, tmp_path, use_stl=True)
+    core = load_native_core(fjm_path)
+    core.freeze()
+    broken = BrokenIO(b'')
+    with pytest.raises(ValueError, match='device failure'):
+        core.run(broken.read_bit, broken.write_bit, IOReadOnEOF, write_byte=broken.write_byte)
+    for write_byte in (True, False):
+        core.reset()
+        io = BitInputIO(b'')
+        core.run(io.read_bit, io.write_bit, IOReadOnEOF, write_byte=io.write_byte if write_byte else None)
+        assert as_bits(io.events) == as_bits([('byte', 0x41), ('bit', 1), ('bit', 0), ('bit', 1)])
+
+
+@native_engine_required
+@pytest.mark.skipif(sys.version_info >= (3, 12), reason="the int of a byte is immortal there: it has no count to leak")
+def test_the_engine_keeps_no_reference_to_a_byte_it_wrote(tmp_path: Path) -> None:
+    """the int of a byte is one shared object, so a reference the engine kept for each byte it hands to write_byte
+    shows in that object's count"""
+    bytes_out = 200
+    program = f"stl.startup\nrep({bytes_out}, i) stl.output 'A'\nstl.loop\n"
+    fjm_path = assemble_to_path(program, tmp_path, use_stl=True)
+    core = load_native_core(fjm_path)
+    written = [0]
+
+    def write_byte(byte: int) -> None:
+        written[0] += byte == ord('A')
+
+    io = BitInputIO(b'')
+    references = sys.getrefcount(ord('A'))
+    core.run(io.read_bit, io.write_bit, IOReadOnEOF, write_byte=write_byte)
+    assert written == [bytes_out] and io.events == []
+    assert sys.getrefcount(ord('A')) - references < bytes_out // 2

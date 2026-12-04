@@ -10,13 +10,13 @@ import gc
 from array import array
 from collections import defaultdict
 from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import Callable, Iterator, List, Dict, Mapping, MutableSequence, Tuple, Optional, Union
 
 from flipjump.fjm.fjm_writer import Writer, new_word_buffer
 from flipjump.utils.constants import WFLIP_LABEL_PREFIX, DEFAULT_MAX_MACRO_RECURSION_DEPTH
-from flipjump.utils.functions import save_debugging_labels, write_defines_file
+from flipjump.utils.functions import save_debugging_labels
 from flipjump.utils.progress import ProgressBar
 from flipjump.assembler.fj_parser import parse_macro_tree
 from flipjump.utils.exceptions import (
@@ -26,11 +26,11 @@ from flipjump.utils.exceptions import (
 )
 from flipjump.assembler.inner_classes.ops import NewSegment, ReserveBits
 from flipjump.assembler.inner_classes import op_stream
-from flipjump.assembler.inner_classes.op_stream import OpStream
+from flipjump.assembler.inner_classes.op_stream import OpHandlers, OpStream
 from flipjump.assembler.preprocessor import resolve_macros
 from flipjump.assembler.inner_classes.offset_guard import OffsetGuard
-from flipjump.assembler.inner_classes.table_pool import BlockPool
-from flipjump.assembler.pins import pins_that_hold
+from flipjump.assembler.inner_classes.table_pool import TablePool
+from flipjump.assembler.inner_classes.pins import pins_that_hold
 
 
 def assert_address_in_memory(memory_width: int, address: int) -> None:
@@ -51,7 +51,7 @@ def validate_addresses(memory_width: int, first_address: int, last_address: int)
 def validate_words_fit(memory_width: int, first_address: int, words: MutableSequence[int]) -> None:
     """Check that each word of the segment at `first_address` fits the memory width. Only a list of python ints
     can hold one that does not: a typed array (the widths up to 64) refuses such a word as it is inserted (see
-    _resolve_ops)."""
+    _raise_resolve_exception)."""
     if isinstance(words, list) and words and not 0 <= min(words) <= max(words) < 1 << memory_width:
         raise FlipJumpAssemblerException(
             f'Not enough space with the {memory_width}-bits memory-width: a word of the segment at '
@@ -131,7 +131,8 @@ class BinaryData:
         @param save_wflip_labels: record a `:wflips:N` label for each generated wflip-chain op
         @param pinned: the pinned words, {jump-word address: block base}, or None for no pins
         @param pool_start: where the table pool starts; no segment may reach into it
-        @param wflips_at: if given, put the wflip areas here instead (BlockPool.wflips_at)
+        @param wflips_at: if given, the table pool ends here, and the wflip areas go from here on, one after the
+            other, instead of after their segments (TablePool.wflips_at)
         """
         self.memory_width = memory_width
         self.pinned = pinned
@@ -162,24 +163,33 @@ class BinaryData:
             return WFlipSpot(self.fj_words, index, self.first_address + self.memory_width * index)
 
         if self.next_wflip_address + 2 * self.memory_width > 1 << self.memory_width:
-            after_the_pool = '' if self.wflips_at is None else ' The wflip areas come after the table pool.'
             raise FlipJumpAssemblerException(
                 f'Not enough space with the {self.memory_width}-bits memory-width: the wflip area of the segment at '
                 f'{hex(self.first_address)} reaches {hex(self.next_wflip_address + 2 * self.memory_width)}.'
-                f'{after_the_pool}'
+                f'{self._after_the_pool()}'
             )
         wflip_spot = WFlipSpot(self.wflip_words, len(self.wflip_words), self.next_wflip_address)
         self.wflip_words.extend((0, 0))
         self.next_wflip_address += 2 * self.memory_width
         return wflip_spot
 
+    def _after_the_pool(self) -> str:
+        """Return what to tell a wflip area that passes the top of memory about the table pool before it ('' if
+        no pool is before the wflip areas)."""
+        if self.wflips_at is None:
+            return ''
+        return (
+            f' The wflip areas come after the table pool, which ends at {hex(self.wflips_at)}: lower pool_end to '
+            f'leave them more room, or assemble without the pool.'
+        )
+
     def close_and_add_segment(self, fjm_writer: Writer) -> None:
-        if self.wflips_at is not None:  # write the code here, and its wflip area after the pool
+        if self.wflips_at is not None:  # write the code here, and its wflip area after the previous one
             code_end = self.first_address + len(self.fj_words) * self.memory_width
             fj_words, wflip_words = self.fj_words, self.wflip_words
+            area_start = self.next_wflip_address - len(wflip_words) * self.memory_width
             add_segment_to_fjm(self.memory_width, fjm_writer, self.first_address, code_end, fj_words, [], take=True)
-            add_segment_to_fjm(self.memory_width, fjm_writer, self.wflips_at, self.next_wflip_address, wflip_words, [])
-            self.wflips_at = self.next_wflip_address
+            add_segment_to_fjm(self.memory_width, fjm_writer, area_start, self.next_wflip_address, wflip_words, [])
             self._new_buffers()
             return
         if self.next_wflip_address == self.first_address:
@@ -285,7 +295,8 @@ class BinaryData:
         self.close_and_add_segment(fjm_writer)
 
         self.first_address = first_address
-        self.next_wflip_address = wflip_first_address if self.wflips_at is None else self.wflips_at
+        if self.wflips_at is None:  # (else the wflip areas follow each other, after the pool)
+            self.next_wflip_address = wflip_first_address
 
         del self.padding_ops_indices[:]  # (an array has no clear())
 
@@ -302,10 +313,6 @@ class BinaryData:
         del self.padding_ops_indices[:]
 
 
-# labels_resolve reports its progress once per this many ops
-_PROGRESS_CHUNK = 1 << 16
-
-
 def labels_resolve(
     ops: OpStream,
     labels: Dict[str, int],
@@ -314,7 +321,7 @@ def labels_resolve(
     *,
     save_wflip_labels: bool = True,
     on_progress: Optional[Callable[[float], None]] = None,
-    table_pool: Optional[BlockPool] = None,
+    table_pool: Optional[TablePool] = None,
     warning_as_errors: bool = True,
 ) -> None:
     """
@@ -324,9 +331,9 @@ def labels_resolve(
     @param memory_width: the memory-width
     @param fjm_writer: [out]: the .fjm file writer
     @param save_wflip_labels: record a `:wflips:N` debugging label for each generated wflip-chain op
-    @param on_progress: if given, called every _PROGRESS_CHUNK ops with the fraction resolved so far
+    @param on_progress: if given, called every op_stream.PROGRESS_CHUNK ops with the fraction resolved so far
     @param table_pool: the pool the preprocessor laid out, if any. Now that every label is known, the words it pins
-    are resolved to addresses (pins.pins_that_hold).
+    are resolved to addresses (pins.pins_that_hold). The guard of its expansion comes with `ops` (OpStream.guard).
     @param warning_as_errors: treat warnings as errors (a pin_all_but label the program does not define)
     """
     pinned = None if table_pool is None else pins_that_hold(ops, labels, table_pool, warning_as_errors)
@@ -339,7 +346,7 @@ def labels_resolve(
         on_progress=on_progress,
         pinned=pinned or None,
         pool_start=None if table_pool is None else table_pool.pool_start(),
-        offset_guard=None if table_pool is None else table_pool.offset_guard,
+        offset_guard=ops.guard,
         wflips_at=None if table_pool is None else table_pool.wflips_at(),
     )
 
@@ -399,101 +406,50 @@ def _resolve_ops(
     guard: Optional[OffsetGuard],
     on_progress: Optional[Callable[[float], None]],
 ) -> None:
-    """Resolve every op after the first NewSegment into `binary_data`, in stream order. The literal ops (most of
-    them) are inserted right here, with no `_resolve_*` call."""
-    insert_fj_op = binary_data.insert_fj_op
-    kinds = ops.kinds
-    refs = ops.refs
-    next_slot = iter(ops.vals).__next__
-    next_slot()  # the first op is the first NewSegment
-    op_index = 1
-    FJ, FJ_POS, WFLIP, PAD = op_stream.FJ, op_stream.FJ_POS, op_stream.WFLIP, op_stream.PAD
-    FJ_PACKED, PACKED_JUMP_BITS, PACKED_JUMP_MASK = (
-        op_stream.FJ_PACKED,
-        op_stream.PACKED_JUMP_BITS,
-        op_stream.PACKED_JUMP_MASK,
+    """Resolve every op after the first NewSegment into `binary_data`, in stream order. A flip-jump op goes straight
+    to BinaryData.insert_fj_op, with no call in between: most ops are these."""
+    handlers = OpHandlers(
+        binary_data.insert_fj_op,
+        partial(_resolve_word_flip, ops, binary_data),
+        binary_data.insert_padding,
+        partial(_resolve_object, binary_data, fjm_writer),
+        on_progress,
+        partial(_raise_resolve_exception, ops, binary_data.memory_width),
     )
-    try:
-        while op_index < len(kinds):
-            chunk_end = min(op_index + _PROGRESS_CHUNK, len(kinds))
-            for kind in kinds[op_index:chunk_end]:
-                if kind == FJ_PACKED:
-                    packed = next_slot()
-                    insert_fj_op(packed >> PACKED_JUMP_BITS, packed & PACKED_JUMP_MASK)
-                elif kind == FJ:
-                    insert_fj_op(next_slot(), next_slot())
-                elif kind == FJ_POS or kind == WFLIP:
-                    try:
-                        if kind == FJ_POS:
-                            _resolve_flip_jump(ops, next_slot, labels, binary_data, guard)
-                        else:
-                            _resolve_word_flip(ops, next_slot, labels, binary_data, guard)
-                    except FlipJumpException as e:
-                        raise FlipJumpAssemblerException(f"{e} in op {ops.op_at(op_index)}.")
-                elif kind == PAD:
-                    binary_data.insert_padding(next_slot())
-                else:
-                    _resolve_object(refs[next_slot()], binary_data, fjm_writer)
-                op_index += 1
-            if on_progress is not None:
-                on_progress(op_index / len(kinds))
-    except OverflowError:  # a typed word array took a word that does not fit its width
-        width = binary_data.memory_width
-        raise FlipJumpAssemblerException(
-            f'Not enough space with the {width}-bits memory-width: a word of the op {ops.op_at(op_index)} does not '
-            f'fit in {width} bits.'
-        ) from None
-
-
-def _resolve_flip_jump(
-    ops: OpStream,
-    next_slot: Callable[[], int],
-    labels: Dict[str, int],
-    binary_data: BinaryData,
-    guard: Optional[OffsetGuard],
-) -> None:
-    """Resolve an `a;b` op that has a deferred operand: read its slots, and insert it. (Each operand is read in
-    place, here and in _resolve_word_flip, not through OpStream.read_value: these run for a big share of the
-    ops.)"""
-    flip = next_slot()
-    if flip < 0:
-        flip = ops.deferred_value(~flip, next_slot, labels, guard)
-    jump = next_slot()
-    if jump < 0:
-        jump = ops.deferred_value(~jump, next_slot, labels, guard)
-    next_slot()  # the position
-    binary_data.insert_fj_op(flip, jump)
+    ops.walk(handlers, labels, guard, start_op=1)  # the first op is the first NewSegment
 
 
 def _resolve_word_flip(
     ops: OpStream,
-    next_slot: Callable[[], int],
-    labels: Dict[str, int],
     binary_data: BinaryData,
-    guard: Optional[OffsetGuard],
+    word_address: int,
+    flip_value: int,
+    value_ref: Optional[int],
+    return_address: int,
 ) -> None:
-    """Resolve a wflip op: read its slots, and insert its chain of ops. Into a pinned word, an address is flipped xor
-    the word's base (BinaryData.pinned_value)."""
-    pinned = binary_data.pinned
-    word_address = next_slot()
-    if word_address < 0:
-        word_address = ops.deferred_value(~word_address, next_slot, labels, guard)
-    flip_value = next_slot()
-    value_kind = op_stream.VALUE_NUMBER
-    if flip_value < 0:
-        if pinned:
-            value_kind = ops.value_kind(~flip_value)
-        flip_value = ops.deferred_value(~flip_value, next_slot, labels, guard, False)
-    return_address = next_slot()
-    if return_address < 0:
-        return_address = ops.deferred_value(~return_address, next_slot, labels, guard)
-    next_slot()  # the position
-    if pinned:
+    """Insert a wflip op's chain of ops. Into a pinned word, an address is flipped xor the word's base
+    (BinaryData.pinned_value)."""
+    if binary_data.pinned:
+        value_kind = op_stream.VALUE_NUMBER if value_ref is None else ops.value_kind(value_ref)
         flip_value = binary_data.pinned_value(word_address, flip_value, value_kind)
     binary_data.insert_wflip_ops(word_address, flip_value, return_address)
 
 
-def _resolve_object(op: Union[NewSegment, ReserveBits], binary_data: BinaryData, fjm_writer: Writer) -> None:
+def _raise_resolve_exception(ops: OpStream, memory_width: int, error: Exception, op_index: int) -> None:
+    """Raise what the failure of the op at `op_index` means to labels-resolve: a word that does not fit the memory
+    width, or an operand that can't be resolved (said with its op). Return for any other failure."""
+    if isinstance(error, OverflowError):  # a typed word array took a word that does not fit its width
+        raise FlipJumpAssemblerException(
+            f'Not enough space with the {memory_width}-bits memory-width: a word of the op {ops.op_at(op_index)} '
+            f'does not fit in {memory_width} bits.'
+        ) from None
+    if isinstance(error, FlipJumpException) and ops.keeps_position(op_index):
+        said = str(error)
+        its_op = 'The op:' if said.endswith('.') else 'in op'  # after a whole sentence, or inside one
+        raise FlipJumpAssemblerException(f'{said} {its_op} {ops.op_at(op_index)}.')
+
+
+def _resolve_object(binary_data: BinaryData, fjm_writer: Writer, op: Union[NewSegment, ReserveBits]) -> None:
     """Resolve a NewSegment or a ReserveBits: close what was gathered so far into a segment, and start anew."""
     if isinstance(op, NewSegment):
         binary_data.insert_new_segment(fjm_writer, op.start_address, op.wflip_start_address)
@@ -528,19 +484,6 @@ def _validated_writer(fjm_writer: Optional[Writer], memory_width: Optional[int])
 
 
 @contextmanager
-def _defines_as_a_file(defines: Optional[Mapping[str, Union[int, str]]]) -> Iterator[Optional[Path]]:
-    """For the block, write the defines as a temporary .fj file of constants, and yield its path (None if there are
-    no defines)."""
-    if not defines:
-        yield None
-        return
-    with TemporaryDirectory(suffix='__defines') as directory:
-        defines_file = Path(directory) / '_defines.fj'
-        write_defines_file(defines, defines_file)
-        yield defines_file
-
-
-@contextmanager
 def _no_cyclic_gc() -> Iterator[None]:
     """For the block, switch python's cyclic garbage collector off (and back on after, if it was on).
     The collector only finds objects that refer to each other in a cycle, by walking every live object again and
@@ -557,94 +500,6 @@ def _no_cyclic_gc() -> Iterator[None]:
             gc.enable()
 
 
-def _parse_and_resolve_macros(
-    input_files: List[Tuple[str, Path]],
-    memory_width: int,
-    defines_file: Optional[Path],
-    table_pool: Optional[BlockPool],
-    *,
-    warning_as_errors: bool,
-    save_debug_labels: bool,
-    show_statistics: bool,
-    show_progress: bool,
-    max_recursion_depth: int,
-) -> Tuple[OpStream, Dict[str, int]]:
-    """The first two stages: parse the files into the macro tree, and expand it into the op stream and the labels.
-    The defines, if any, are parsed first (before the stl), so they override the stl's constants too.
-    The program's macro tree is this function's own, so it is freed when the function returns (the op stream keeps
-    what it still needs of it: label names, positions, the odd Expr; the parsed stl stays in the parser's cache)."""
-    if defines_file is not None:
-        input_files = [('d1', defines_file), *input_files]
-    with ProgressBar('  parsing:         ', show_progress=show_progress) as progress:
-        macros = parse_macro_tree(
-            input_files, memory_width, warning_as_errors, defines_file, progress.get_active_update_function()
-        )
-    with ProgressBar('  macro resolve:   ', show_progress=show_progress) as progress:
-        return resolve_macros(
-            memory_width,
-            macros,
-            table_pool=table_pool,
-            show_statistics=show_statistics,
-            max_recursion_depth=max_recursion_depth,
-            save_debug_labels=save_debug_labels,
-            on_progress=progress.get_active_update_function(),
-            consume_main=True,  # the macro tree is not read again
-        )
-
-
-def _assemble_into(
-    fjm_writer: Writer,
-    input_files: List[Tuple[str, Path]],
-    defines_file: Optional[Path],
-    table_pool: Optional[BlockPool],
-    *,
-    warning_as_errors: bool,
-    debugging: bool,
-    show_statistics: bool,
-    show_progress: bool,
-    max_recursion_depth: int,
-) -> Dict[str, int]:
-    """The first three stages - parsing, macro resolve, labels resolve - which fill `fjm_writer` with the program's
-    segments. Return the labels. `debugging` asks for the labels only the debugging file reads (each macro's start,
-    each wflip-chain op).
-    Each stage's input is freed when the stage ends: the program's macro tree is _parse_and_resolve_macros's own,
-    and the op stream is this
-    function's, so neither is alive while the binary is packed and compressed."""
-    ops, labels = _parse_and_resolve_macros(
-        input_files,
-        fjm_writer.word_size,
-        defines_file,
-        table_pool,
-        warning_as_errors=warning_as_errors,
-        save_debug_labels=debugging,
-        show_statistics=show_statistics,
-        show_progress=show_progress,
-        max_recursion_depth=max_recursion_depth,
-    )
-    with ProgressBar('  labels resolve:  ', show_progress=show_progress) as progress:
-        labels_resolve(
-            ops,
-            labels,
-            fjm_writer.word_size,
-            fjm_writer,
-            save_wflip_labels=debugging,
-            on_progress=progress.get_active_update_function(),
-            table_pool=table_pool,
-            warning_as_errors=warning_as_errors,
-        )
-    assert_first_op_assembled(fjm_writer)
-    return labels
-
-
-def _write(
-    fjm_writer: Writer, labels: Dict[str, int], debugging_file_path: Optional[Path], show_progress: bool
-) -> None:
-    """The last stage: write the .fjm, and the debugging file if asked."""
-    with ProgressBar('  create binary:   ', show_progress=show_progress) as progress:
-        fjm_writer.write_to_file(progress.get_active_update_function())
-        save_debugging_labels(debugging_file_path, labels)
-
-
 def assemble(
     input_files: List[Tuple[str, Path]],
     memory_width: Optional[int] = None,
@@ -656,8 +511,7 @@ def assemble(
     show_progress: bool = True,
     max_recursion_depth: int = DEFAULT_MAX_MACRO_RECURSION_DEPTH,
     defines: Optional[Mapping[str, Union[int, str]]] = None,
-    table_pool: Optional[BlockPool] = None,
-    print_time: Optional[bool] = None,
+    table_pool: Optional[TablePool] = None,
 ) -> Dict[str, int]:
     """
     runs the assembly pipeline. assembles the input files to a .fjm.
@@ -668,7 +522,6 @@ def assemble(
     :param debugging_file_path:[out]: is specified, save debug information in this file
     :param show_statistics: if true shows macro-usage statistics
     :param show_progress: if true, show each stage's time (and, on a terminal, a progress bar)
-    :param print_time: flipjump 1.5's name for show_progress. If given, it is used as show_progress.
     :param max_recursion_depth: The compiler supports macros that recursively uses other macros,
     up to the specified recursion depth.
     :param defines: constants that override the program's own declarations (`fj -D NAME=VALUE`), as {full name:
@@ -678,25 +531,50 @@ def assemble(
     :return: the labels, {full name: address in bits}. With debugging_file_path, also the labels only the debugging
     file needs (`...---:start:` for each macro use, `:wflips:N` for each wflip-chain op).
     """
-    show_progress = show_progress if print_time is None else print_time
     fjm_writer = _validated_writer(fjm_writer, memory_width)
-    with _defines_as_a_file(defines) as defines_file, _no_cyclic_gc():
+    memory_width = fjm_writer.word_size
+    debugging = debugging_file_path is not None  # then, also make the labels that only the debugging file reads
+    with _no_cyclic_gc():
         try:
-            labels = _assemble_into(
-                fjm_writer,
-                input_files,
-                defines_file,
-                table_pool,
-                warning_as_errors=warning_as_errors,
-                debugging=debugging_file_path is not None,
-                show_statistics=show_statistics,
-                show_progress=show_progress,
-                max_recursion_depth=max_recursion_depth,
-            )
-            _write(fjm_writer, labels, debugging_file_path, show_progress)
+            with ProgressBar('  parsing:         ', show_progress=show_progress) as progress:
+                macros = parse_macro_tree(
+                    input_files, memory_width, warning_as_errors, defines, progress.get_active_update_function()
+                )
+
+            with ProgressBar('  macro resolve:   ', show_progress=show_progress) as progress:
+                ops, labels = resolve_macros(
+                    memory_width,
+                    macros,
+                    table_pool=table_pool,
+                    show_statistics=show_statistics,
+                    max_recursion_depth=max_recursion_depth,
+                    save_debug_labels=debugging,
+                    on_progress=progress.get_active_update_function(),
+                    consume_main=True,  # the macro tree is not read again
+                )
+            del macros  # free the program's macro tree now: the op stream keeps the little it still needs of it
+
+            with ProgressBar('  labels resolve:  ', show_progress=show_progress) as progress:
+                labels_resolve(
+                    ops,
+                    labels,
+                    memory_width,
+                    fjm_writer,
+                    save_wflip_labels=debugging,
+                    on_progress=progress.get_active_update_function(),
+                    table_pool=table_pool,
+                    warning_as_errors=warning_as_errors,
+                )
+            del ops  # free the op stream now: it must not be alive while the binary is packed and compressed
+            assert_first_op_assembled(fjm_writer)
+
+            with ProgressBar('  create binary:   ', show_progress=show_progress) as progress:
+                fjm_writer.write_to_file(progress.get_active_update_function())
+                save_debugging_labels(debugging_file_path, labels)
+
             return labels
-        except FlipJumpException as fj_exception:
-            raise fj_exception
+        except FlipJumpException:
+            raise
         except Exception as unknown_exception:
             raise FlipJumpAssemblerException(
                 "Unknown exception during assembling the .fj files, please report this bug"

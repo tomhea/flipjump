@@ -1,6 +1,6 @@
 """
 the stl's n-cell pointer ops (read_hex / read_byte / write_hex / write_byte / xor_hex_to_ptr / xor_byte_to_ptr n)
-refuse n < 1 at assemble time, by name, as ptr_init refuses a bad PTR_CELL_BITS: an n = 0 call would otherwise still
+refuse n < 1 at assemble time, naming the macro, as ptr_init refuses a bad PTR_CELL_BITS: an n = 0 call would still
 run its first and last cell's code. The negative control: the same calls at n = 1 assemble.
 """
 
@@ -31,7 +31,8 @@ def _assemble_call(tmp_path: Path, call: str, n: int) -> None:
 def test_n_0_is_refused_at_assemble_time(tmp_path: Path, call: str, capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(FlipJumpException) as refused:
         _assemble_call(tmp_path, call, 0)
-    assert 'n_cell_ops__n_must_be_at_least_1' in str(refused.value) + capsys.readouterr().out
+    macro = call.split()[0]
+    assert f'{macro}: n must be at least 1' in str(refused.value) + capsys.readouterr().out
 
 
 @pytest.mark.parametrize('call', CALLS)

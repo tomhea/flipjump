@@ -106,22 +106,26 @@ ns hex {
         //   x[:n] += y[:n]
         //   carry = 0. jump to c0 if it was 0, and to c1 otherwise.
         //
-        // x,y are hex[:n] (not named dst,src, because .dst already names the add table's jumper).
+        // x,y are hex[:n].
         // @Assumes: n >= 1.
-        // The two carry clears and the n hex adds run as one chain of table jumps (see hex.tables.chained_jump).
         // @requires hex.add.init (or hex.init)
         def chain n, x, y, c0, c1 @ head, tail, return < ..tables.ret, ..tables.res, .dst {
+            // init: a jump to the add table with no operands (0 + 0 + carry) clears the carry, and leaves in res
+            // what it was (0/1). It returns to head, where res is cleared.
             ..tables.chained_jump .dst, 0
           head:
             ..zero ..tables.res
+            // main: x[i] += y[i] + carry for every hex; the table keeps the carry between them. Each lookup returns
+            // to where the next one starts, which first xors the result into the previous hex.
             ..tables.chained_jump_to_table_entry x, y, .dst, head
             rep(n-1, i) ..tables.chain_step x+i*dw, x+(i+1)*dw, y+(i+1)*dw, .dst
           tail:
+            // finish: the last hex gets its result. Then the init's jump again: res is the carry out (0/1).
             ..xor_zero x+(n-1)*dw, ..tables.res
             ..tables.chained_jump .dst, tail
           return:
+            // clear ret, and jump by the carry out, with res clear.
             wflip ..tables.ret+w, return
-            // carry is 0/1
             ..if0 ..tables.res, c0
             ..tables.res+dbit; c1
         }
@@ -283,26 +287,29 @@ ns hex {
         //   x[:n] -= y[:n]
         //   carry = 0. jump to c0 if it was 0, and to c1 otherwise.
         //
-        // x,y are hex[:n] (not named dst,src, because .dst already names the sub table's jumper).
+        // x,y are hex[:n].
         // @Assumes: n >= 1.
-        // The two carry clears and the n hex subtracts run as one chain of table jumps (see hex.tables.chained_jump).
         // @requires hex.sub.init (or hex.init)
         def chain n, x, y, c0, c1 @ head, cleared, tail, return < ..tables.ret, ..tables.res, .dst {
+            // init: a jump to the sub table with no operands (0 - 0 - carry) keeps the carry, and leaves in res
+            // what it is (0/f). It returns to head: a set carry is flipped to 0 there, and res is cleared.
             ..tables.chained_jump .dst, 0
           head:
-            // carry is 0/f
             ..if0 ..tables.res, cleared
             .not_carry
             wflip ..tables.res+w, 0xf*dw
           cleared:
+            // main: x[i] -= y[i] + carry for every hex; the table keeps the carry between them. Each lookup returns
+            // to where the next one starts, which first xors the result into the previous hex.
             ..tables.chained_jump_to_table_entry x, y, .dst, head
             rep(n-1, i) ..tables.chain_step x+i*dw, x+(i+1)*dw, y+(i+1)*dw, .dst
           tail:
+            // finish: the last hex gets its result. Then the init's jump again: res is the carry out (0/f).
             ..xor_zero x+(n-1)*dw, ..tables.res
             ..tables.chained_jump .dst, tail
           return:
+            // clear ret, and jump by the carry out, with the carry and res clear (as at head).
             wflip ..tables.ret+w, return
-            // carry is 0/f
             ..if0 ..tables.res, c0
             .not_carry
             wflip ..tables.res+w, 0xf*dw, c1

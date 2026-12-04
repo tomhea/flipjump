@@ -3,13 +3,14 @@
 
 ns stl {
     // NOTE: must be placed just after the startup, so that the read_ptr_byte_table will be in address 256.
-    // Complexity: 2.5w+263
+    // Complexity: 2.5w + 2^C + B/4 + 5    (default: 423)
+    // C = PTR_CELL_BITS, B = PTR_WIDE (a wide table adds 2^B+1).
     def ptr_init {
         hex.pointers.ptr_init
         bit.pointers.ptr_init
     }
 
-    // Space Complexity: n+w/4
+    // Space Complexity: n+w/4 + 330
     //   Initializes a stack of size n (maximal capacity of n hexes / return-addresses).
     // n is the size of the stack.
     def stack_init n {
@@ -32,7 +33,7 @@ ns stl {
     // note: the pop_ret_address is for the future return (counts as space, but not time, complexity).
     // @requires hex.add.init & hex.sub.init (or hex.init), stl.ptr_init and the stack_init
     //   (or stl.startup_and_init_all).
-    // @Assumes: stack has room (caller-side responsibility).
+    // @Assumes: the stack has room.
     def call address @ return_label {
         hex.push_ret_address return_label
         ;address
@@ -50,7 +51,7 @@ ns stl {
     // note: the pop_ret_address is for the future return (counts as space, but not time, complexity).
     // @requires hex.add.init & hex.sub.init (or hex.init), stl.ptr_init and the stack_init
     //   (or stl.startup_and_init_all).
-    // @Assumes: stack has room (caller-side responsibility).
+    // @Assumes: the stack has room.
     def call address, params_stack_length @ return_label {
         hex.push_ret_address return_label
         ;address
@@ -68,7 +69,7 @@ ns stl {
     //
     // note: jumps to the last-call's pop_ret_address (which this macro counts as time, but not space, complexity).
     // @requires stl.ptr_init and the stack_init (or stl.startup_and_init_all).
-    // @Assumes: matched by a prior stl.call (stack non-empty).
+    // @Assumes: a prior stl.call pushed the return address (the stack is not empty).
     def return < hex.pointers.sp {
         hex.ptr_jump hex.pointers.sp
     }
@@ -92,8 +93,7 @@ ns stl {
 ns stl {
     // Complexity: @-1
     //   Jumps to label, and saves the return address in the given "ret_reg" variable.
-    // ret_reg is an op `;0`, and must hold jump 0 between calls: fcall xors the return address into it, and the op
-    //   fcall returns to xors it back out. So a function can't call itself through the same ret_reg (no recursion).
+    // @Assumes: ret_reg is an op `;0` between calls (so no recursion through the same ret_reg).
     def fcall label, ret_reg @ ret {
         wflip ret_reg+w, ret, label
         pad 2
@@ -103,8 +103,7 @@ ns stl {
 
     // Complexity: 1
     //   Return into the address written in the "ret_reg" variable.
-    // It runs the ret_reg op itself, so ret_reg's flip word must be harmless (0, as in `ret_reg: ;0`).
-    // @Assumes: ret_reg contains a valid return address from a prior stl.fcall.
+    // @Assumes: ret_reg holds a return address from a prior stl.fcall, and its flip word is 0.
     def fret ret_reg {
         ;ret_reg
     }

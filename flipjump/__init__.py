@@ -6,6 +6,7 @@ commonly-used classes and constants.
 """
 
 from flipjump.flipjump_cli import assemble_run_according_to_cmd_line_args
+from flipjump.assembler.inner_classes.table_pool import TablePool, PoolHotSite, PoolOptions, PoolReason
 from flipjump.flipjump_quickstart import (
     assemble,
     run,
@@ -37,6 +38,10 @@ __all__ = [
     'assemble_and_run',
     'assemble_and_debug',
     'assemble_and_run_test_output',
+    'TablePool',
+    'PoolOptions',
+    'PoolHotSite',
+    'PoolReason',
     'FJMVersion',
     'FJ_MAGIC',
     'IO_MODE_STANDARD',
@@ -48,5 +53,10 @@ __all__ = [
     'TerminationStatistics',
     'is_native_engine_active',
     'FlipJumpException',
+    'IODeviceException',
+    'IODevice',
+    'StandardIO',
+    'FixedIO',
+    'BrokenIO',
     'get_stl_paths',
 ]

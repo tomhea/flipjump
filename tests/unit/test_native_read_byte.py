@@ -21,15 +21,17 @@ from typing import Any, List, Optional, Tuple
 
 import pytest
 
-from flipjump.interpreter import fjm_run
+from flipjump.fjm import fjm_reader
 from flipjump.interpreter.io_devices.FixedIO import FixedIO
 from flipjump.interpreter.io_devices.IODevice import IODevice
 from flipjump.utils.classes import TerminationCause
+from flipjump.utils.exceptions import FlipJumpRuntimeException, IOReadOnEOF
 from tests.unit.unit_utils import (
     CAT_PROGRAM,
     RecordingIO,
     overrides,
     assemble_to_path,
+    load_native_core,
     native_engine_required,
     run_recorded,
 )
@@ -170,6 +172,38 @@ def test_control_a_wrong_read_byte_is_caught(tmp_path: Path, monkeypatch: pytest
     assert wrong.get_output(allow_incomplete_output=True) != reference.get_output(allow_incomplete_output=True)
 
 
+class DeviceError(Exception):
+    """a device's own error (not the end-of-input exception)"""
+
+
+@native_engine_required
+@pytest.mark.parametrize(
+    'answer, error',
+    [
+        (DeviceError('broken'), DeviceError),
+        ('a', TypeError),
+        (1 << 100, OverflowError),
+        (-1, ValueError),
+        (256, ValueError),
+    ],
+)
+def test_a_read_byte_that_fails_or_is_not_a_byte_ends_the_run_with_that_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, answer: Any, error: type
+) -> None:
+    class FailingIO(RecordingIO):
+        def read_byte(self) -> int:
+            if isinstance(answer, Exception):
+                raise answer
+            return answer  # type: ignore[no-any-return]
+
+    fjm_path = assemble_to_path(CAT_PROGRAM.read_text(), tmp_path, use_stl=True)
+    with pytest.raises(FlipJumpRuntimeException) as failure:  # fjm_run.run wraps an error that is not flipjump's
+        run_recorded(fjm_path, FailingIO(b'ab'), native=True, monkeypatch=monkeypatch)
+    assert type(failure.value.__cause__) is error
+    if error is ValueError:
+        assert str(failure.value.__cause__) == f'read_byte() must return 0..255, got {answer}'
+
+
 def test_only_a_device_with_its_own_read_byte_is_read_by_byte() -> None:
     """the keyboard (PcIO) answers bit by bit -- it queues 12-bit events, so a byte fetched at once would poll it for
     the next event early; the byte streams hand over bytes"""
@@ -190,14 +224,8 @@ def test_only_a_device_with_its_own_read_byte_is_read_by_byte() -> None:
 def test_reset_drops_the_buffered_input_bits(tmp_path: Path) -> None:
     """a run that takes 1 bit of a fetched byte leaves 7 buffered; after reset() (a fresh stream) the next run fetches
     a byte again; without reset the next run takes its bit from the buffer"""
-    from flipjump.fjm import fjm_reader
-    from flipjump.utils.exceptions import IOReadOnEOF
-    from flipjump.utils.progress import ProgressBar
-
     fjm_path = assemble_to_path(ONE_BIT_PROGRAM, tmp_path, use_stl=True)
-    header = fjm_reader.read_fjm_header(fjm_path)
-    with ProgressBar('', show_progress=False) as progress:
-        core = fjm_run._load_native(fjm_path, header, None, False, progress)
+    core = load_native_core(fjm_path)
     core.freeze()
     calls = []
     for do_reset in (True, False, True):
@@ -213,14 +241,9 @@ def test_reset_drops_the_buffered_input_bits(tmp_path: Path) -> None:
 def test_reinit_drops_the_buffered_input_bits(tmp_path: Path) -> None:
     """a run that takes 1 bit of a fetched byte leaves 7 buffered; Memory.__init__ on the live object (then the same
     program loaded again) starts a fresh stream, so the next run fetches a byte again"""
-    from flipjump.fjm import fjm_reader
-    from flipjump.utils.exceptions import IOReadOnEOF
-    from flipjump.utils.progress import ProgressBar
-
     fjm_path = assemble_to_path(ONE_BIT_PROGRAM, tmp_path, use_stl=True)
     header = fjm_reader.read_fjm_header(fjm_path)
-    with ProgressBar('', show_progress=False) as progress:
-        core = fjm_run._load_native(fjm_path, header, None, False, progress)
+    core = load_native_core(fjm_path)
     calls = []
     for do_reinit in (False, True):
         if do_reinit:
@@ -229,7 +252,7 @@ def test_reinit_drops_the_buffered_input_bits(tmp_path: Path) -> None:
                 core.add_segment(start, length)
             _raw_header, data = fjm_reader.read_fjm_raw(fjm_path)
             for start, _length, data_start, data_length in header.segments:
-                core.set_words_bytes(start, data, data_start, data_length, header.relative_jumps)
+                core.set_words_bytes(start, data, data_start, data_length, header.version.relative_jumps)
         io = RecordingIO(b'\x05\x05')
         core.run(io.read_bit, io.write_bit, IOReadOnEOF, write_byte=io.write_byte, read_byte=io.read_byte)
         calls.append([e[0] for e in io.events if e[0] in ('read', 'rbyte')])

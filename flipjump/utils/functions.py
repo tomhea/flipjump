@@ -1,7 +1,7 @@
 """
 shared utility functions.
 locating the standard-library files, building the (name, path) file-tuples the assembler
-consumes, writing the -D defines file, and saving/loading the compressed debugging-info
+consumes, checking a -D define's name and value, and saving/loading the compressed debugging-info
 (label dictionaries) used by the debugger.
 """
 
@@ -14,7 +14,7 @@ import os
 import re
 import sys
 from pathlib import Path
-from typing import Iterator, List, Dict, Mapping, Tuple, Union, Optional
+from typing import Iterator, List, Dict, Tuple, Union, Optional
 
 from flipjump.utils.constants import DEBUG_JSON_ENCODING, DEBUG_JSON_LZMA_FORMAT, DEBUG_JSON_LZMA_FILTERS, STL_PATH
 
@@ -109,28 +109,6 @@ def bad_define_message(name: str, value: Union[int, str]) -> Optional[str]:
     if not str(value).strip() or '\n' in str(value):
         return f'the define {name} needs a one-line value, got {value!r}'
     return None
-
-
-def write_defines_file(defines: Mapping[str, Union[int, str]], path: Path) -> None:
-    """
-    Write the defines into a .fj file of constants. The assembler parses it first (before the stl), and its constants
-    override the program's declarations, so a value may use `w` and earlier defines, but not stl constants.
-    A dotted name is wrapped in its namespaces: `hex.pointers.PTRSIZE = 12` becomes
-    `ns hex { ns pointers { PTRSIZE = 12 } }`.
-    @param defines: the constants' full names, and their values (a number, or an fj expression)
-    @param path: the file to write
-    @raises ValueError: a define is invalid (see bad_define_message)
-    """
-    lines = []
-    for name, value in defines.items():
-        bad = bad_define_message(name, value)
-        if bad is not None:
-            raise ValueError(bad)
-        *namespaces, base_name = name.split('.')
-        opening = "".join(f"ns {namespace} {{\n" for namespace in namespaces)
-        closing = "\n}" * len(namespaces)
-        lines.append(f"{opening}{base_name} = {value}{closing}\n")
-    path.write_text(''.join(lines), encoding='utf-8')
 
 
 def get_temp_directory_suffix(files: Union[List[Path], List[str]]) -> str:

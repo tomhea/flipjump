@@ -11,7 +11,7 @@ the title and the icon reach the window, and the set_max_fps cap holds a fast pr
 
 import time
 from pathlib import Path
-from typing import Callable, Iterator, List, Tuple
+from typing import Any, Callable, Iterator, List, Tuple
 
 import pytest
 
@@ -108,6 +108,25 @@ def test_a_reinit_shows_black_at_once_even_at_the_same_size() -> None:
     assert painted() == [(255, 255, 255)] * 4
     init_2x2_screen(device)
     assert painted() == [(0, 0, 0)] * 4
+
+
+def test_a_present_and_a_reinit_each_flip_the_display_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """painted() reads the surface in memory, which holds the frame even if it is never shown: count the flips"""
+    flips = []
+    real_flip = pygame.display.flip
+
+    def recording_flip() -> None:
+        flips.append(True)
+        real_flip()
+
+    monkeypatch.setattr(pygame.display, 'flip', recording_flip)
+    device = InteractiveScreen()
+    init_2x2_screen(device)
+    assert len(flips) == 1  # the black screen
+    present_raw_2x2(device)
+    assert len(flips) == 2
+    init_2x2_screen(device)
+    assert len(flips) == 3
 
 
 def test_a_reinit_resizes_the_window() -> None:
@@ -207,6 +226,30 @@ def test_an_rgb_icon_is_opaque() -> None:
     assert window._icon.get_colorkey() is None and window._icon.get_at((0, 0))[:3] == (0, 0, 0)
 
 
+def test_the_icon_is_set_on_the_os_window(monkeypatch: pytest.MonkeyPatch) -> None:
+    icons = []
+    real_window_class = pygame.window.Window
+
+    class IconRecordingWindow:
+        def __init__(self, real_window: object) -> None:
+            self._real_window = real_window
+
+        @classmethod
+        def from_display_module(cls) -> 'IconRecordingWindow':
+            return cls(real_window_class.from_display_module())
+
+        def set_icon(self, surface: Any) -> None:
+            width, height = surface.get_size()
+            icons.append((width, height, [surface.get_at((x, y))[:3] for y in range(height) for x in range(width)]))
+            self._real_window.set_icon(surface)  # type: ignore[attr-defined]
+
+    monkeypatch.setattr(pygame.window, 'Window', IconRecordingWindow)
+    window = PygameWindow()
+    window.ensure_open(2, 2)
+    window.set_icon(2, 1, [(0, 0, 0), (255, 0, 0)])
+    assert icons == [(2, 1, [(0, 0, 0), (255, 0, 0)])]
+
+
 def test_the_icon_survives_a_resize(monkeypatch: pytest.MonkeyPatch) -> None:
     device = InteractiveScreen()
     ss.feed(device, ss.init_screen(2, 2, 1) + ss.set_window_icon(1, 1, [1], 1))
@@ -239,7 +282,7 @@ def test_control_a_bad_title_stops_the_window_device() -> None:
 
 def test_live_key_events_reach_a_keyboard_device() -> None:
     window = PygameWindow()
-    window.ensure_open_for_input()
+    window.ensure_open(320, 240)  # SDL sends keys only to an open window
     keyboard = keyboard_on(window)
 
     post_key(pygame.K_a)
@@ -324,7 +367,7 @@ def test_the_key_table_is_the_readmes(key: int, code: int) -> None:
 @pytest.mark.parametrize('key, code', [(pygame.K_UP, 0xDA), (pygame.K_RCTRL, 0x84), (pygame.K_DELETE, 0xD4)])
 def test_special_keys_use_the_byte_keycodes(key: int, code: int) -> None:
     window = PygameWindow()
-    window.ensure_open_for_input()
+    window.ensure_open(320, 240)  # SDL sends keys only to an open window
     keyboard = keyboard_on(window)
     post_key(key)
     assert read_status_hex(keyboard) == 0x9
@@ -333,7 +376,7 @@ def test_special_keys_use_the_byte_keycodes(key: int, code: int) -> None:
 
 def test_f11_toggles_fullscreen_and_is_not_delivered(monkeypatch: pytest.MonkeyPatch) -> None:
     window = PygameWindow()
-    window.ensure_open_for_input()
+    window.ensure_open(320, 240)  # SDL sends keys only to an open window
     keyboard = keyboard_on(window)
     toggle_calls = []
     monkeypatch.setattr(pygame.display, 'toggle_fullscreen', lambda: toggle_calls.append(True))
@@ -347,7 +390,7 @@ def test_f11_toggles_fullscreen_and_is_not_delivered(monkeypatch: pytest.MonkeyP
 @pytest.mark.parametrize('key', [pygame.K_KP_EQUALS, pygame.K_MENU, pygame.K_SYSREQ, 0xE9, ord('A')])
 def test_unmapped_keys_are_ignored(key: int) -> None:
     window = PygameWindow()
-    window.ensure_open_for_input()
+    window.ensure_open(320, 240)  # SDL sends keys only to an open window
     keyboard = keyboard_on(window)
     post_key(key)
     assert read_status_hex(keyboard) == 0x0
@@ -408,12 +451,51 @@ def test_pc_headless_uses_inmemory_screen_and_scripted_keys(tmp_path: Path) -> N
     assert isinstance(pc._keyboard.event_source, ScriptedKeyEventSource)
 
 
+def test_closing_an_interactive_pc_closes_its_window() -> None:
+    pc = PcIO.interactive()
+    ss.feed(pc, ss.init_screen(2, 2, 8))
+    assert pygame.display.get_init()
+    pc.close()
+    assert not pygame.display.get_init()
+
+
+def test_closing_a_headless_pc_does_not_raise(tmp_path: Path) -> None:
+    events = tmp_path / 'events.txt'
+    events.write_text('')
+    PcIO.headless(events, tmp_path / 'frames').close()
+
+
 def test_io_mode_pc_builds_an_interactive_pc() -> None:
     from flipjump.interpreter.io_devices.cli_devices import make_io_device
 
     pc = make_io_device('pc')
     assert isinstance(pc, PcIO)
     assert pc._keyboard.event_source._window is pc._screen.window  # type: ignore[attr-defined]
+
+
+def test_an_interactive_screen_closes_its_window() -> None:
+    device = InteractiveScreen()
+    init_2x2_screen(device)
+    device.close()
+    assert device.window.closed and not pygame.display.get_init()
+
+
+def test_a_pc_device_closes_its_screen_and_its_keyboard(tmp_path: Path) -> None:
+    from flipjump.interpreter.io_devices.KeyboardIO import ScriptedKeyEventSource
+    from flipjump.interpreter.io_devices.ScreenIO import InMemoryScreen
+
+    closed: List[str] = []
+
+    class Screen(InMemoryScreen):
+        def close(self) -> None:
+            closed.append('screen')
+
+    class Keyboard(KeyboardIO):
+        def close(self) -> None:
+            closed.append('keyboard')
+
+    PcIO(Screen(), Keyboard(ScriptedKeyEventSource.from_text(''))).close()
+    assert closed == ['screen', 'keyboard']
 
 
 def test_closing_the_window_terminates_a_real_run(tmp_path: Path, engine: str) -> None:

@@ -58,7 +58,8 @@ ns bit {
     // Complexity: @
     //   dst ^= src
     //   src = 0
-    // dst,src are bits. dst and src must differ (xor_zero x, x leaves x).
+    // dst,src are bits.
+    // @Assumes: dst != src.
     def xor_zero dst, src {
         .double_exact_xor dst+dbit, src+dbit, src
     }
@@ -66,7 +67,8 @@ ns bit {
     // Complexity: n@
     //   dst[:n] ^= src[:n]
     //   src[:n] = 0
-    // dst,src are bit[:n]. dst and src must not overlap (xor_zero n, x, x leaves x).
+    // dst,src are bit[:n].
+    // @Assumes: dst and src do not overlap.
     def xor_zero n, dst, src {
         rep(n, i) .xor_zero dst+dw*i, src+dw*i
     }

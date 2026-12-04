@@ -3,7 +3,9 @@ the relocation proof: a table pool's program does what the program without the p
 
 It does not trust the pool. It expands the program twice, without and with the pool, with no label folded into a
 number, and maps every op of the plain program to the pooled one: a moved op by the label before it in the pool
-(labels keep their names), every other op in order. Then it checks what a wrong move or a wrong pin breaks:
+(labels keep their names), every other op in order. A table too wide for a block slot (TablePool) stays inline
+and may have a copy in the pool too: its plain ops pair with both. Then it checks what a wrong move or a wrong pin
+breaks:
     - every moved op is an op of a declared table (preprocessor.relocatable_call), and a declared table moves
       whole: all its ops by one distance, or none;
     - every operand that is an address - one label plus a constant - is the plain operand mapped, so an offset
@@ -14,7 +16,7 @@ number, and maps every op of the plain program to the pooled one: a moved op by 
       An address computed on from one label (`(L | 0) + 15*dw`) is compared whole, as the plain address mapped;
       what the other sums compute beyond that (`(L >> 6) & 15` as a value) is listed as unchecked
       (RelocationProof.unchecked);
-    - (BlockPool) the pins the assembler keeps (pins.unpin) can hold, judged from the plain program and the
+    - (TablePool) the pins the assembler keeps (pins.unpin) can hold, judged from the plain program and the
       assembled words with none of the assembler's rules or helpers: every pinned word has an op that rests at its
       value xor its base; every wflip of it flips an address it is armed with xor the base, wflip chains included;
       and every other flip of it - a number, a value computed from labels, an `a;b` flip - stays inside its window
@@ -32,14 +34,14 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Set, Tuple, Union
 
 from flipjump.assembler.assembler import resolve_into
-from flipjump.assembler.pins import resolve_pinned, unpin
+from flipjump.assembler.inner_classes.pins import resolve_pinned, unpin
 from flipjump.assembler.inner_classes.expr import Expr
 from flipjump.assembler.inner_classes.ops import FlipJump, Macro, MacroName, NewSegment, Padding, ReserveBits, WordFlip
 from flipjump.assembler.inner_classes.op_stream import OpStream, linear_parts, linear_sum
 from flipjump.assembler.inner_classes.ops import INITIAL_ARGS, INITIAL_LABELS_PREFIX, INITIAL_MACRO_NAME
 from flipjump.assembler import preprocessor
 from flipjump.assembler.preprocessor import OpsQueue, PreprocessorData, is_relocatable
-from flipjump.assembler.inner_classes.table_pool import BlockPool
+from flipjump.assembler.inner_classes.table_pool import TablePool
 from flipjump.fjm.fjm_consts import FJMVersion
 from flipjump.fjm.fjm_writer import Writer
 from flipjump.utils.constants import DEFAULT_MAX_MACRO_RECURSION_DEPTH
@@ -52,7 +54,7 @@ def resolve_macros(
     memory_width: int,
     macros: Dict[MacroName, Macro],
     *,
-    table_pool: Optional[BlockPool] = None,
+    table_pool: Optional[TablePool] = None,
     relocatable_extents: Optional[List[Tuple[int, int]]] = None,
     pads: Optional[Dict[int, int]] = None,
 ) -> Tuple[OpsQueue, Dict[str, int]]:
@@ -184,7 +186,7 @@ class _Image:
 
 
 def prove_relocation(
-    memory_width: int, macros: Dict[MacroName, Macro], table_pool: BlockPool, *, max_reported: int = 20
+    memory_width: int, macros: Dict[MacroName, Macro], table_pool: TablePool, *, max_reported: int = 20
 ) -> RelocationProof:
     """
     expand `macros` without a pool and with `table_pool` (a fresh one, as for any assembly), and compare the two
@@ -245,25 +247,31 @@ def prove_relocation(
             if op is not None and address < pool_start:
                 yield address, op
 
-    # the other ops pair up in order; a declared table moves whole
+    # the other ops pair up in order (a copied table's too); a declared table moves whole
+    copied = _copied_extents(extents, plain_pads, table_pool, op_bits)
     shifts = _Shifts()
     inline = pooled_inline()
     extent_deltas: Dict[int, int] = {}
+    copy_deltas: Dict[int, int] = {}
     moved_seen = 0
     for plain_address, op in _ops(plain_stream, memory_width):
         if op is None:
             continue
+        extent = extent_of(plain_address)
         if plain_address in moved:
             moved_seen += 1
             delta = moved[plain_address][0] - plain_address
-        else:
+        if extent in copied or plain_address not in moved:
             pooled = next(inline, None)
             if pooled is None:
                 mismatch(f'the plain op at {where(plain_address)} has no op in the pooled program')
                 break
-            delta = pooled[0] - plain_address
+            inline_delta = pooled[0] - plain_address
+            if plain_address not in moved:
+                delta = inline_delta
+            if extent in copied and copy_deltas.setdefault(extent, inline_delta) != inline_delta:
+                mismatch(f'the inline copy of the declared table at {where(extents[extent][0])} is in pieces')
         shifts.add(plain_address, delta, op_bits)
-        extent = extent_of(plain_address)
         if extent >= 0 and extent_deltas.setdefault(extent, delta) != delta:
             mismatch(f'the declared table at {where(extents[extent][0])} moved in pieces')
     if moved_seen != len(moved):
@@ -294,7 +302,8 @@ def prove_relocation(
         table_pool.pinned_words(), pooled_labels, memory_width, table_pool.unpinned_cells(pooled_labels)[0]
     )
     # (spelled out, not asked of the pool: the proof judges the pool, so it takes none of its answers)
-    raw = table_pool.reads_words_raw and table_pool.pin_all_but is None
+    options = table_pool.options
+    raw = not options.pin_words or (table_pool.census.reads_words_raw and options.pin_all_but is None)
     if pinned:
         unpin(pooled_stream, pooled_labels, pinned, table_pool)
 
@@ -318,19 +327,12 @@ def prove_relocation(
     inline = pooled_inline()
     pairs: List[Tuple[_Op, int, _Op]] = []  # (plain op, pooled address, pooled op) of the pin check
     jumped: Set[int] = set()  # the pinned words an op jumps through (see _check_pins)
-    for plain_address, op in _ops(plain_stream, memory_width):
-        if op is None:
-            continue
-        if plain_address in moved:
-            pooled_address, pooled_op = moved[plain_address]
-        else:
-            next_inline = next(inline, None)
-            if next_inline is None:
-                break
-            pooled_address, pooled_op = next_inline
+
+    def check(plain_address: int, op: _Op, pooled_address: int, pooled_op: _Op) -> None:
+        """compare the plain op at `plain_address` with its pooled op"""
         if type(pooled_op) is not type(op):
             mismatch(f'the plain op at {where(plain_address)} is {op}, the pooled one {pooled_op}')
-            continue
+            return
         if pinned and _touches_a_pin(pooled_address, pooled_op, pooled_labels, pinned, memory_width):
             pairs.append((op, pooled_address, pooled_op))
         if pinned:  # an op that jumps to a pinned word's op, and is no arm of it: it jumps through the word
@@ -340,7 +342,7 @@ def prove_relocation(
                 and _is_one_address(op.flip_value)
                 and pooled_op.word_address.exact_eval(pooled_labels) == target  # type: ignore[union-attr]
             )
-            follows_an_arm = isinstance(op, FlipJump) and table_pool.pin_all_but is not None
+            follows_an_arm = isinstance(op, FlipJump) and table_pool.options.pin_all_but is not None
             if target in pinned and not is_arm and not follows_an_arm:
                 jumped.add(target)
         for index, (plain_operand, pooled_operand) in enumerate(zip(_operands(op), _operands(pooled_op))):
@@ -378,6 +380,18 @@ def prove_relocation(
                 else:
                     unchecked.append(f'{where(plain_address)} ({op}): {plain_operand}')
 
+    for plain_address, op in _ops(plain_stream, memory_width):
+        if op is None:
+            continue
+        pooled_ops = [moved[plain_address]] if plain_address in moved else []
+        if extent_of(plain_address) in copied or plain_address not in moved:
+            next_inline = next(inline, None)
+            if next_inline is None:
+                break
+            pooled_ops.append(next_inline)
+        for pooled_address, pooled_op in pooled_ops:
+            check(plain_address, op, pooled_address, pooled_op)
+
     if pinned:
         _check_pins(
             memory_width,
@@ -395,6 +409,22 @@ def prove_relocation(
             table_pool.wflips_at(),
         )
     return RelocationProof(mismatches, unchecked)
+
+
+def _copied_extents(
+    extents: List[Tuple[int, int]], plain_pads: Dict[int, int], table_pool: TablePool, op_bits: int
+) -> Set[int]:
+    """the declared tables (by their index in `extents`) that a pool keeps inline as they are, being wider than a
+    block slot, and may copy to the pool too. None in a pool that pins no word: it moves every table."""
+    options = table_pool.options
+    if not options.pin_words or (table_pool.census.reads_words_raw and options.pin_all_but is None):
+        return set()
+    copied = set()
+    for index, (start, end) in enumerate(extents):
+        width = max((end - start) // op_bits, (1 << plain_pads.get(start, 0)) // op_bits)
+        if width > options.max_slot_ops:
+            copied.add(index)
+    return copied
 
 
 def _check_pins(

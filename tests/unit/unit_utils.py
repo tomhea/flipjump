@@ -13,24 +13,25 @@ from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tupl
 
 import pytest
 
-from flipjump import assemble
+from flipjump import assemble, flipjump_quickstart
 from flipjump.assembler.inner_classes.expr import Expr
 from flipjump.assembler.inner_classes.offset_guard import OffsetGuard
 from flipjump.assembler.inner_classes.table_pool import (
-    BlockPool,
+    TablePool,
     DeferredTables,
-    KEPT_NO_JUMP_WORD,
-    KEPT_RUNTIME_WORD,
-    KEPT_TOO_WIDE,
+    PoolReason,
     heat_key,
 )
 from flipjump.fjm.fjm_consts import FJMVersion, HEADER_BASE_SIZE
-from flipjump.fjm.fjm_reader import GarbageHandling, Reader
+from flipjump.fjm.fjm_reader import FjmHeader, GarbageHandling, Reader, read_fjm_header
+from flipjump.fjm.fjm_writer import Writer
 from flipjump.interpreter import fjm_run
-from flipjump.interpreter.fjm_run import TerminationStatistics
+from flipjump.interpreter.fjm_run import DEFAULT_FLAT_MAX_WORDS, FlatWindow, TerminationStatistics
 from flipjump.interpreter.io_devices.FixedIO import FixedIO
 from flipjump.interpreter.io_devices.IODevice import IODevice
+from flipjump.interpreter.io_devices.StandardIO import StandardIO
 from flipjump.utils.constants import DEFAULT_MAX_MACRO_RECURSION_DEPTH
+from flipjump.utils.progress import ProgressBar
 
 try:
     _fjcore: Any = importlib.import_module('flipjump.interpreter._fjcore')  # the C extension: no type stubs
@@ -118,6 +119,12 @@ def compile_and_get_reader(
     """assemble the inline source and return a Reader of the produced .fjm."""
     fjm_path = assemble_to_path(source, tmp_path, memory_width=memory_width, use_stl=use_stl, fjm_version=fjm_version)
     return Reader(fjm_path, garbage_handling=garbage_handling)
+
+
+def add_segment_with_data(writer: Writer, segment_start: int, data: Sequence[int]) -> None:
+    """add the data, and a segment (at the word address segment_start) that holds exactly it, to the writer"""
+    data_start = writer.add_data(data)
+    writer.add_segment(segment_start, len(data), data_start, len(data))
 
 
 def run_source(
@@ -208,13 +215,13 @@ def every_table_moves(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(OffsetGuard, 'why_stay_inline', lambda self, anchor: None)
 
 
-def kept_by_the_guard(pool: BlockPool) -> Dict[str, int]:
+def kept_by_the_guard(pool: TablePool) -> Dict[PoolReason, int]:
     """the tables a pool kept inline because moving them would change an operand, counted by why"""
-    other = (KEPT_NO_JUMP_WORD, KEPT_RUNTIME_WORD, KEPT_TOO_WIDE)
+    other = (PoolReason.ONE_OP, PoolReason.NO_JUMP_WORD, PoolReason.RUNTIME_WORD, PoolReason.TOO_WIDE)
     return {why: count for why, count in pool.kept_inline.items() if why not in other}
 
 
-def pool_stats(pool: BlockPool) -> Dict[str, Any]:
+def pool_stats(pool: TablePool) -> Dict[str, Any]:
     """what a pool did, counted from what it keeps: its table_sites, blocks, census and kept_inline"""
     raw = pool.pins_no_word()  # its tables went to cheap addresses, in no block
     placed = [site for site in pool.table_sites if site.address]
@@ -232,7 +239,7 @@ def pool_stats(pool: BlockPool) -> Dict[str, Any]:
         'allocated': in_blocks,  # tables placed in a block
         'deferred': len(placed),  # tables moved
         'overflowed': len(placed) - in_blocks,  # tables placed in the overflow region
-        'ungrouped': pool.kept_inline.get(KEPT_NO_JUMP_WORD, 0),
+        'ungrouped': pool.kept_inline.get(PoolReason.NO_JUMP_WORD, 0),
         'declined': sum(1 for site in pool.table_sites if not site.address and site.group in blocked),
         'groups': len(blocked),
         'broken_groups': sum(block.broken for block in pool.blocks.values()),
@@ -248,13 +255,13 @@ def pool_stats(pool: BlockPool) -> Dict[str, Any]:
 
 
 def labels_off_their_ops(
-    monkeypatch: pytest.MonkeyPatch, delta_ops: int, which: Callable[[BlockPool, DeferredTables, Sequence[int]], int]
+    monkeypatch: pytest.MonkeyPatch, delta_ops: int, which: Callable[[TablePool, DeferredTables, Sequence[int]], int]
 ) -> None:
     """the control: a pool whose ops and labels disagree - the labels of one moved table (`which` picks its index from
-    the pool's placement: BlockPool.place_deferred) lie `delta_ops` ops off its ops (DeferredTables.labels_of)"""
-    place, labels_of = vars(BlockPool)['place_deferred'], vars(DeferredTables)['labels_of']  # the originals
+    the pool's placement: TablePool.place_deferred) lie `delta_ops` ops off its ops (DeferredTables.labels_of)"""
+    place, labels_of = vars(TablePool)['place_deferred'], vars(DeferredTables)['labels_of']  # the originals
 
-    def placing(self: BlockPool, tables: DeferredTables, labels: Any, end: int) -> Sequence[int]:
+    def placing(self: TablePool, tables: DeferredTables, labels: Any, end: int) -> Sequence[int]:
         addresses: Sequence[int] = place(self, tables, labels, end)
         tables.shifted = which(self, tables, addresses)  # type: ignore[attr-defined]
         return addresses
@@ -263,14 +270,14 @@ def labels_off_their_ops(
         for label, offset in labels_of(self, index):
             yield label, offset + (delta_ops if index == getattr(self, 'shifted', -1) else 0)
 
-    monkeypatch.setattr(BlockPool, 'place_deferred', placing)
+    monkeypatch.setattr(TablePool, 'place_deferred', placing)
     monkeypatch.setattr(DeferredTables, 'labels_of', shifted)
 
 
 def build_and_run(
     source: str,
     tmp_path: Path,
-    pool: Optional[BlockPool],
+    pool: Optional[TablePool],
     name: str = 'p',
     fixed_input: bytes = b'',
     memory_width: int = 32,
@@ -306,18 +313,37 @@ def patch_run_header(fjm_path: Path, *, run_flags: int = 0, io_mode: int = 0) ->
     fjm_path.write_bytes(bytes(raw))
 
 
+def load_native_core(fjm_path: Path, flat_max_words: int = DEFAULT_FLAT_MAX_WORDS) -> Any:
+    """the native engine's memory with the .fjm loaded into it, as a run loads it"""
+    with ProgressBar('', show_progress=False) as progress:
+        window = FlatWindow(flat_max_words, False, 'flat_max_words')
+        return fjm_run._load_native(fjm_path, read_fjm_header(fjm_path), window, progress)
+
+
+def spy_io_modes(monkeypatch: pytest.MonkeyPatch) -> List[str]:
+    """record the io mode a run builds its device for (and give it a standard device, no window)"""
+    modes: List[str] = []
+
+    def make(mode: str) -> Any:
+        modes.append(mode)
+        return StandardIO(False)
+
+    monkeypatch.setattr(flipjump_quickstart, 'make_io_device', make)
+    return modes
+
+
 def spy_engine_runs(monkeypatch: pytest.MonkeyPatch) -> List[Tuple[Optional[int], bool, Optional[str]]]:
     """
-    record every fjm_run.run call from now on.
-    @return: the list it appends (flat_max_words passed, flat_required passed, the storage mode it ran in) to.
+    record every load into the native engine from now on.
+    @return: the list it appends (the flat window's words, whether it is required, the storage mode chosen) to.
     """
     seen: List[Tuple[Optional[int], bool, Optional[str]]] = []
-    real_run = fjm_run.run
+    real_load = fjm_run._load_native
 
-    def spy(*args: Any, **kwargs: Any) -> TerminationStatistics:
-        statistics = real_run(*args, **kwargs)
-        seen.append((kwargs.get('flat_max_words'), kwargs.get('flat_required', False), statistics.storage_mode))
-        return statistics
+    def spy(fjm_path: Path, header: FjmHeader, window: FlatWindow, progress: ProgressBar) -> Any:
+        core = real_load(fjm_path, header, window, progress)
+        seen.append((window.words, window.required, core.storage_mode))
+        return core
 
-    monkeypatch.setattr(fjm_run, 'run', spy)
+    monkeypatch.setattr(fjm_run, '_load_native', spy)
     return seen

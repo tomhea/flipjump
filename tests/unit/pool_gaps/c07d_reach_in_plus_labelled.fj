@@ -1,15 +1,16 @@
-// C7d: C7c with the plain `T + dw` reach-in (the proof compares it).
-// that differs is the outside reach-in `(T + dw) | 0`.
+// C7d: C7c with the plain `T + 2*dw` reach-in (the proof compares it).
+// that differs is the outside reach-in `(T + 2*dw) | 0`.
 ns my {
   ns __relocatable__ {
     def table start, a {
       start:
         ;a
+        ;a
     }
   }
 }
 stl.startup
-    ;T + dw
+    ;T + 2*dw
     wflip x+w, T, x
     pad 16
     my.__relocatable__.table T, outA

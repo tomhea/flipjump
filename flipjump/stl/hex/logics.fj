@@ -64,7 +64,8 @@ ns hex {
     //   dst ^= src
     //   src = 0
     //
-    // both dst,src are hexes. dst and src must differ (xor_zero x, x leaves x).
+    // both dst,src are hexes.
+    // @Assumes: dst != src.
     def xor_zero dst, src {
         .double_xor dst, src, src
     }
@@ -73,7 +74,7 @@ ns hex {
     // Space Complexity: n(@+28)
     //   dst[:n] ^= src[:n]
     //   src[:n] = 0
-    // dst and src must not overlap (xor_zero n, x, x leaves x).
+    // @Assumes: dst and src do not overlap.
     def xor_zero n, dst, src {
         rep (n, i) .xor_zero dst+i*dw, src+i*dw
     }
@@ -516,34 +517,9 @@ ns hex {
     def sparse_exact_xor PAD, d3, d2, d1, d0, src @ switch, end {
         wflip src+w, switch, src
         pad PAD
-        .sparse_exact_xor.__relocatable__.table switch, end, d3, d2, d1, d0
+        .exact_xor.__relocatable__.table switch, end, d3, d2, d1, d0  // (the table of exact_xor)
       end:
         wflip src+w, switch
-    }
-    ns sparse_exact_xor {
-        ns __relocatable__ {
-            // sparse_exact_xor's 16-entry table: entry i flips the set bits of i into {d3,d2,d1,d0}, then jumps to end.
-            // It is a macro of its own so that a table pool can move it (see stl/README.md, "Movable tables").
-            def table switch, end, d3, d2, d1, d0 {
-              switch:
-                  ;end          //  0
-                d0;end          //  1
-                d1;end          //  2
-                d1;switch+1*dw  //  3
-                d2;end          //  4
-                d2;switch+1*dw  //  5
-                d2;switch+2*dw  //  6
-                d2;switch+3*dw  //  7
-                d3;end          //  8
-                d3;switch+1*dw  //  9
-                d3;switch+2*dw  // 10
-                d3;switch+3*dw  // 11
-                d3;switch+4*dw  // 12
-                d3;switch+5*dw  // 13
-                d3;switch+6*dw  // 14
-                d3;switch+7*dw  // 15
-            }
-        }
     }
 
     //  Time Complexity: @

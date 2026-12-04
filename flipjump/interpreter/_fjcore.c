@@ -122,7 +122,7 @@ typedef struct {
     uint64_t page_cache_valid_end[16];
 
     SegmentRange* segments; /* sorted once storage is decided, not merged */
-    int segments_disjoint;  /* sorted and non-overlapping: flat_seg_contains may binary-search */
+    int segments_disjoint;  /* sorted and non-overlapping: segments_contain may binary-search */
     Py_ssize_t segment_count;
     Py_ssize_t segment_capacity;
     int segments_sorted;
@@ -193,21 +193,42 @@ static int segment_compare(const void* a, const void* b)
     return 0;
 }
 
+/* sort the segments by start, and learn whether they are disjoint (add_segment appends without merging) */
 static void mem_ensure_segments_sorted(MemoryObject* m)
 {
-    if (!m->segments_sorted) {
-        qsort(m->segments, (size_t)m->segment_count, sizeof(SegmentRange), segment_compare);
-        m->segments_sorted = 1;
+    Py_ssize_t k;
+    if (m->segments_sorted) {
+        return;
+    }
+    qsort(m->segments, (size_t)m->segment_count, sizeof(SegmentRange), segment_compare);
+    m->segments_sorted = 1;
+    m->segments_disjoint = 1;
+    for (k = 1; k < m->segment_count; k++) {
+        if (m->segments[k].start < m->segments[k - 1].end) {
+            m->segments_disjoint = 0;
+            break;
+        }
     }
 }
 
-/* is the word-address inside any segment? (binary search) */
-static int word_is_valid(MemoryObject* m, uint64_t word_address)
+/* is `word_address` inside any declared segment? a binary search once mem_ensure_segments_sorted proved the
+   ranges sorted and disjoint; linear otherwise */
+static inline int segments_contain(const MemoryObject* m, uint64_t word_address)
 {
-    Py_ssize_t lo = 0, hi = m->segment_count - 1;
-    mem_ensure_segments_sorted(m);
+    Py_ssize_t lo, hi;
+    if (!m->segments_sorted || !m->segments_disjoint) {
+        Py_ssize_t seg;
+        for (seg = 0; seg < m->segment_count; seg++) {
+            if (word_address >= m->segments[seg].start && word_address < m->segments[seg].end) {
+                return 1;
+            }
+        }
+        return 0;
+    }
+    lo = 0;
+    hi = m->segment_count - 1;
     while (lo <= hi) {
-        Py_ssize_t mid = (lo + hi) / 2;
+        Py_ssize_t mid = lo + (hi - lo) / 2;
         if (word_address < m->segments[mid].start) {
             hi = mid - 1;
         } else if (word_address >= m->segments[mid].end) {
@@ -217,6 +238,13 @@ static int word_is_valid(MemoryObject* m, uint64_t word_address)
         }
     }
     return 0;
+}
+
+/* is the word-address inside any segment? */
+static int word_is_valid(MemoryObject* m, uint64_t word_address)
+{
+    mem_ensure_segments_sorted(m);
+    return segments_contain(m, word_address);
 }
 
 /* compute the page's fast-path valid range: the first segment-intersection with the page */
@@ -327,35 +355,6 @@ static inline int flat_is_garbage(const MemoryObject* m, uint64_t value)
     return (m->w <= 32) ? (value == FLAT_GARBAGE_MAGIC32) : (value == FLAT_GARBAGE_MAGIC);
 }
 
-/* is `word_address` inside any declared segment? a binary search once mem_decide_storage proved the
-   ranges sorted and disjoint; linear otherwise */
-static inline int flat_seg_contains(const MemoryObject* m, uint64_t word_address)
-{
-    Py_ssize_t lo, hi;
-    if (!m->segments_sorted || !m->segments_disjoint) {
-        Py_ssize_t seg;
-        for (seg = 0; seg < m->segment_count; seg++) {
-            if (word_address >= m->segments[seg].start && word_address < m->segments[seg].end) {
-                return 1;
-            }
-        }
-        return 0;
-    }
-    lo = 0;
-    hi = m->segment_count - 1;
-    while (lo <= hi) {
-        Py_ssize_t mid = lo + (hi - lo) / 2;
-        if (word_address < m->segments[mid].start) {
-            hi = mid - 1;
-        } else if (word_address >= m->segments[mid].end) {
-            lo = mid + 1;
-        } else {
-            return 1;
-        }
-    }
-    return 0;
-}
-
 /* the flat cells, for the cold paths (the hot loop folds the cell width at compile time) */
 static FJ_ALWAYS_INLINE uint64_t flat_load(const MemoryObject* m, uint64_t i)
 {
@@ -377,7 +376,7 @@ static FJ_ALWAYS_INLINE void flat_store(MemoryObject* m, uint64_t i, uint64_t v)
    in-segment word that legitimately holds the magic value (kept, returns 0). */
 static inline int flat_garbage_check(MemoryObject* m, uint64_t word_address, uint64_t* value)
 {
-    if (flat_seg_contains(m, word_address)) {
+    if (segments_contain(m, word_address)) {
         return 0; /* the word really holds the magic constant - real data */
     }
     if (!flat_garbage(m, word_address)) {
@@ -543,19 +542,8 @@ static int mem_decide_storage(MemoryObject* m)
     if (!m->garbage_stop) {
         return 0; /* continue-mode: paged (the flat sentinel scheme needs garbage-stop) */
     }
-    /* sort once, before any op runs, so flat_seg_contains may binary-search */
+    /* sort once, before any op runs, so segments_contain may binary-search */
     mem_ensure_segments_sorted(m);
-    {
-        /* ...which also needs the ranges disjoint: add_segment appends without merging */
-        Py_ssize_t k;
-        m->segments_disjoint = 1;
-        for (k = 1; k < m->segment_count; k++) {
-            if (m->segments[k].start < m->segments[k - 1].end) {
-                m->segments_disjoint = 0;
-                break;
-            }
-        }
-    }
     {
         const char* no_flat = getenv("FLIPJUMP_NO_FLAT");
         if (no_flat && no_flat[0] == '1') {
@@ -721,7 +709,7 @@ static int Memory_init(PyObject* op, PyObject* args, PyObject* kwds)
     self->segment_count = 0;
     self->segment_capacity = 0;
     self->segments_sorted = 1;
-    self->segments_disjoint = 0;      /* proven in mem_decide_storage, never assumed */
+    self->segments_disjoint = 0;      /* proven in mem_ensure_segments_sorted, never assumed */
     self->flat = NULL;
     self->cell_bytes = 8;
     self->flat_count = 0;
@@ -794,7 +782,7 @@ static PyObject* Memory_set_word(MemoryObject* self, PyObject* args)
     if (!PyArg_ParseTuple(args, "KK", &word_address, &value)) {
         return NULL;
     }
-    if (self->flat && word_address < self->flat_count && flat_seg_contains(self, word_address)) {
+    if (self->flat && word_address < self->flat_count && segments_contain(self, word_address)) {
         flat_store(self, word_address, value & self->word_mask);
         Py_RETURN_NONE;
     }
@@ -816,7 +804,7 @@ static PyObject* Memory_get_word(MemoryObject* self, PyObject* args)
     if (!PyArg_ParseTuple(args, "K", &word_address)) {
         return NULL;
     }
-    if (self->flat && word_address < self->flat_count && flat_seg_contains(self, word_address)) {
+    if (self->flat && word_address < self->flat_count && segments_contain(self, word_address)) {
         return PyLong_FromUnsignedLongLong(flat_load(self, word_address));
     }
     /* out-of-segment (or paged mode): page-backed - see set_word */

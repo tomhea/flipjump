@@ -110,6 +110,7 @@ In summary, they check:
 | [test_parser.py](unit/test_parser.py)           | the lexer: number formats (dec/hex/bin), char/string literals & escapes, and comment handling                   |
 | [test_preprocessor.py](unit/test_preprocessor.py) | macro parameter-binding, rep-count evaluation, and the used/declared-label collectors                         |
 | [test_assembler.py](unit/test_assembler.py)     | each language rule compiles into a valid .fjm, and the error/edge cases raise the right exception               |
+| [test_assert.py](unit/test_assert.py)           | `assert condition, "message"`: takes no space, stops the assembly with its message and the place          |
 | [test_fjm.py](unit/test_fjm.py)                 | the .fjm Writer/Reader: round-trips (all versions × widths), relative-jumps, garbage-handling, and corrupt files |
 | [test_io_devices.py](unit/test_io_devices.py)   | the IO devices: `FixedIO` bit-ordering/EOF/incomplete-output, and `BrokenIO`                                     |
 | [test_interpreter.py](unit/test_interpreter.py) | the run-loop: each termination cause, the input/EOF path, and the last-ops debugging deque                       |
@@ -134,7 +135,7 @@ In summary, they check:
 | [test_run_defaults.py](unit/test_run_defaults.py) | the python API's run defaults: the compiled io mode and flat window, the assemble_and_* helpers |
 | [test_progress.py](unit/test_progress.py) | the progress bars: their output on and off a terminal, and their hooks |
 | [test_op_stream.py](unit/test_op_stream.py) | the assembler's compact op stream and positions: the same values, binary and errors |
-| [test_table_pool.py](unit/test_table_pool.py) | the table placement: BlockPool, the declared tables, the pin resolver, the memory's top |
+| [test_table_pool.py](unit/test_table_pool.py) | the table placement: TablePool, the declared tables, the pin resolver, the memory's top |
 | [test_pool_gaps.py](unit/test_pool_gaps.py) | the table pool on crafted programs (unit/pool_gaps): runs the same, or is refused; each check's control |
 | [test_memory_widths.py](unit/test_memory_widths.py) | every memory width (8 to 32768): the .fjm, both engines, the pool and its pins, addresses past 2^63 and 2^64, segments past word 2^64, and an addition end to end at w=1024 |
 | [test_pool_fuzz.py](unit/test_pool_fuzz.py) | the table pool's differential fuzzer (unit/pool_fuzzer.py) and its two controls |

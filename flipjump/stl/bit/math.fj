@@ -89,7 +89,7 @@ ns bit {
     // Complexity: n(8@+16)
     //   dst[:n] -= src[:n]
     // dst,src are bit[:n]
-    // @Assumes: dst and src do not overlap (sub n, x, x gives 2x).
+    // @Assumes: dst and src do not overlap.
     def sub n, dst, src @ carry {
         .not n, src
         .one carry

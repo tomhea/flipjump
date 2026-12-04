@@ -6,6 +6,7 @@ compact op stream) is run at w=64 and w=1024 too, and at the edges: addresses th
 """
 
 from pathlib import Path
+import csv
 import io
 import struct
 import sys
@@ -14,7 +15,7 @@ from typing import Any, List, Optional
 import pytest
 
 from flipjump import assemble, run
-from flipjump.assembler.inner_classes.table_pool import BlockPool
+from flipjump.assembler.inner_classes.table_pool import TablePool
 from flipjump.fjm.fjm_consts import (
     FJMVersion,
     SUPPORTED_MEMORY_WIDTHS,
@@ -127,7 +128,7 @@ def _address_id(value: object) -> str:
 
 def _output(fjm_path: Path) -> bytes:
     io_device = FixedIO(b'')
-    fjm_run.run(fjm_path, io_device=io_device, print_time=False)
+    fjm_run.run(fjm_path, io_device=io_device, show_progress=False)
     return io_device.get_output()
 
 
@@ -135,7 +136,7 @@ def _assemble(tmp_path: Path, source: str, memory_width: int, use_stl: bool = Tr
     fj_path, fjm_path = tmp_path / 'p.fj', tmp_path / 'p.fjm'
     fj_path.write_text(source)
     options: Any = kwargs
-    assemble([fj_path], fjm_path, memory_width=memory_width, print_time=False, use_stl=use_stl, **options)
+    assemble([fj_path], fjm_path, memory_width=memory_width, show_progress=False, use_stl=use_stl, **options)
     return fjm_path
 
 
@@ -153,7 +154,7 @@ def test_the_smallest_program_assembles_and_runs_at_every_width(tmp_path: Path, 
     # jump over the io word (the second op), to an op that jumps to itself
     fjm_path = _assemble(tmp_path, '    ;start\n    ;0\nstart:\n    ;start\n', memory_width, use_stl=False)
     assert read_fjm_header(fjm_path).memory_width == memory_width
-    statistics = fjm_run.run(fjm_path, io_device=FixedIO(b''), print_time=False)
+    statistics = fjm_run.run(fjm_path, io_device=FixedIO(b''), show_progress=False)
     assert statistics.termination_cause == TerminationCause.Looping and statistics.op_counter == 2
 
 
@@ -176,7 +177,7 @@ def test_every_fjm_version_holds_every_width(tmp_path: Path, memory_width: int, 
 def test_the_native_engine_runs_the_widths_up_to_64_and_the_python_loops_the_rest(tmp_path: Path) -> None:
     for memory_width in WIDE:
         fjm_path = _assemble(tmp_path, XOR_PROGRAM, memory_width)
-        statistics = run(fjm_path, io_device=FixedIO(b''), print_time=False, print_termination=False)
+        statistics = run(fjm_path, io_device=FixedIO(b''), show_progress=False, print_termination=False)
         native = fjm_run.is_native_engine_active() and memory_width <= fjm_run.NATIVE_MAX_MEMORY_WIDTH
         assert (statistics.storage_mode is not None) == native
 
@@ -185,7 +186,7 @@ def test_a_python_loop_run_ignores_a_request_for_flat_memory(tmp_path: Path) -> 
     """flat memory is the native engine's: a wider program runs on the python loops, whatever was asked"""
     fjm_path = _assemble(tmp_path, XOR_PROGRAM, 128)
     io_device = FixedIO(b'')
-    fjm_run.run(fjm_path, io_device=io_device, print_time=False, flat_required=True)
+    fjm_run.run(fjm_path, io_device=io_device, show_progress=False, flat_required=True)
     assert io_device.get_output() == b'5f'
 
 
@@ -195,7 +196,7 @@ def test_a_python_loop_run_ignores_a_request_for_flat_memory(tmp_path: Path) -> 
 @pytest.mark.parametrize('memory_width', WIDTHS)
 def test_a_pool_moves_the_tables_and_pins_their_words_at_every_width(tmp_path: Path, memory_width: int) -> None:
     reference, plain_ops, _ = build_and_run(XOR_PROGRAM, tmp_path, None, name='plain', memory_width=memory_width)
-    pool = BlockPool(memory_width)
+    pool = TablePool(memory_width)
     output, ops, _ = build_and_run(XOR_PROGRAM, tmp_path, pool, memory_width=memory_width)
     assert output == reference == b'5f'
     assert pool.moved == 6 and len(pool.pinned) == 2 and pool.unpins == {}
@@ -205,7 +206,7 @@ def test_a_pool_moves_the_tables_and_pins_their_words_at_every_width(tmp_path: P
 @pytest.mark.parametrize('memory_width', WIDE)
 def test_the_whole_hex_library_runs_the_same_with_a_pool(tmp_path: Path, memory_width: int) -> None:
     reference, plain_ops, _ = build_and_run(MATH_PROGRAM, tmp_path, None, name='plain', memory_width=memory_width)
-    pool = BlockPool(memory_width)
+    pool = TablePool(memory_width)
     output, ops, _ = build_and_run(MATH_PROGRAM, tmp_path, pool, memory_width=memory_width)
     stats = pool_stats(pool)
     assert output == reference == b'>0x3846'  # (0xF5 + 0x31) * 0x31
@@ -215,10 +216,10 @@ def test_the_whole_hex_library_runs_the_same_with_a_pool(tmp_path: Path, memory_
 @pytest.mark.parametrize('memory_width', WIDE)
 def test_a_pointer_program_pins_all_but_the_cells_it_names(tmp_path: Path, memory_width: int) -> None:
     reference, _, _ = build_and_run(POINTER_PROGRAM, tmp_path, None, name='plain', memory_width=memory_width)
-    unpinned = BlockPool(memory_width)  # the cells are not named: nothing is pinned, the tables still move
+    unpinned = TablePool(memory_width)  # the cells are not named: nothing is pinned, the tables still move
     assert build_and_run(POINTER_PROGRAM, tmp_path, unpinned, name='raw', memory_width=memory_width)[0] == reference
     assert unpinned.reads_words_raw and unpinned.moved and not unpinned.pinned
-    pool = BlockPool(memory_width, pin_all_but=[('d', 1)])
+    pool = TablePool(memory_width, pin_all_but=[('d', 1)])
     output, _, _ = build_and_run(POINTER_PROGRAM, tmp_path, pool, memory_width=memory_width)
     assert output == reference == b'B' and pool.pinned and pool.unpins == {}
 
@@ -228,7 +229,7 @@ def test_the_relocation_proof_holds_at_every_width(tmp_path: Path, memory_width:
     fj_path = tmp_path / 'math.fj'
     fj_path.write_text(MATH_PROGRAM)
     macros = parse_macro_tree(get_file_tuples([str(fj_path)], no_stl=False), memory_width, True)
-    pool = BlockPool(memory_width)
+    pool = TablePool(memory_width)
     proof = prove_relocation(memory_width, macros, pool)
     assert proof.mismatches == [] and pool.moved
 
@@ -340,7 +341,7 @@ HIGH_POOLS = [
 @pytest.mark.parametrize('memory_width, pool_base', HIGH_POOLS, ids=_address_id)
 def test_a_pool_at_a_high_address(tmp_path: Path, memory_width: int, pool_base: int) -> None:
     reference, plain_ops, _ = build_and_run(XOR_PROGRAM, tmp_path, None, name='plain', memory_width=memory_width)
-    pool = BlockPool(memory_width, pool_base)
+    pool = TablePool(memory_width, pool_base)
     output, ops, fjm_path = build_and_run(XOR_PROGRAM, tmp_path, pool, memory_width=memory_width)
     assert output == reference == b'5f' and ops < plain_ops
     assert pool.moved == 6 and len(pool.pinned) == 2 and min(pool.pinned.values()) == pool_base
@@ -351,7 +352,7 @@ def test_a_pool_at_a_high_address(tmp_path: Path, memory_width: int, pool_base: 
 
 @pytest.mark.parametrize('memory_width', WIDE)
 def test_a_pool_right_below_the_top_of_the_memory(tmp_path: Path, memory_width: int) -> None:
-    pool = BlockPool(memory_width, (1 << memory_width) - (1 << 20))
+    pool = TablePool(memory_width, (1 << memory_width) - (1 << 20))
     assert build_and_run(XOR_PROGRAM, tmp_path, pool, memory_width=memory_width)[0] == b'5f' and pool.moved == 6
 
 
@@ -462,6 +463,7 @@ ns my {
     def table start {
       start:
         ;start
+        ;start
     }
   }
 }
@@ -479,8 +481,8 @@ L:
 """
 
 
-def _assemble_with_a_pool(tmp_path: Path, line: str) -> BlockPool:
-    pool = BlockPool(32768)
+def _assemble_with_a_pool(tmp_path: Path, line: str) -> TablePool:
+    pool = TablePool(32768)
     _assemble(tmp_path, LONG_NUMBER_WITH_A_POOL.replace('{LINE}', line), 32768, use_stl=False, table_pool=pool)
     return pool
 
@@ -501,3 +503,31 @@ def test_a_pool_refusal_about_a_long_number_says_why(tmp_path: Path, line: str, 
     with pytest.raises(FlipJumpException, match=why) as error:
         _assemble_with_a_pool(tmp_path, line)
     assert 'Unknown exception' not in str(error.value)
+
+
+# --- the hexlib program tests at w=32 (the program tables run them at w=64; doom runs at w=32) ---
+
+
+def _hexlib_programs_at_w64() -> List[Any]:
+    """the hexlib program tests built at w=64, as (compile row, run row). Not ptr_index_n: its numbers are 64-bit
+    (ptr_index_n_w32 is its w=32 twin)."""
+    rows = {}
+    for kind in ('compile', 'run'):
+        with open(Path(__file__).parent.parent / 'tests_tables' / f'test_{kind}_hexlib.csv') as table:
+            rows[kind] = {line[0].strip(): [field.strip() for field in line] for line in csv.reader(table) if line}
+    return [
+        pytest.param(row, rows['run'][name], id=name)
+        for name, row in rows['compile'].items()
+        if row[3] == '64' and name != 'hexlib-ptr_index_n'
+    ]
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize('compile_row, run_row', _hexlib_programs_at_w64())
+def test_the_hexlib_programs_run_at_w32(tmp_path: Path, compile_row: List[str], run_row: List[str]) -> None:
+    from tests.test_fj import CompileTestArgs, RunTestArgs, test_compile, test_run  # (not collected here)
+
+    name, fj_paths, _fjm_path, _width, *flags = compile_row
+    fjm_path = str(tmp_path / 'p.fjm')
+    test_compile(CompileTestArgs(False, name, fj_paths, fjm_path, '32', *flags))
+    test_run(RunTestArgs(False, 0, name, fjm_path, *run_row[2:]))

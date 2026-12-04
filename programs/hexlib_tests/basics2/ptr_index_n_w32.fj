@@ -1,0 +1,203 @@
+// Tests hex.ptr_index n at w=32 (the narrow and the wide ways meet at sw <= w/8: n = 2 and 3), n = 1, 2, 3, 4, 7, 8:
+//   indexes 0, 1, the maximum and a random one, on bases near 0, random, and near the top of the address range.
+//   Then hex.ptr_index w/4 against hex.ptr_index on random full-width ("negative") indexes. Then dst == index.
+// The same tests as ptr_index_n.fj (w=64). Expected values are python's: dst = (ptr + index * 2w) modulo 2^w, on
+//   random bases and indexes from random.Random(20261024). Each check prints '=' when the result is right.
+stl.startup
+
+GARBAGE = 0x5a3c96e15a3c96e15a3c96e15a3c96e1
+
+test_ptr_index_n 1, 0x0, 0x0, 0x0
+test_ptr_index_n 1, 0x0, 0x1, 0x40
+test_ptr_index_n 1, 0x0, 0xf, 0x3c0
+test_ptr_index_n 1, 0x0, 0x2, 0x80
+test_ptr_index_n 1, 0x96b7e0b4, 0x0, 0x96b7e0b4
+test_ptr_index_n 1, 0x96b7e0b4, 0x1, 0x96b7e0f4
+test_ptr_index_n 1, 0x96b7e0b4, 0xf, 0x96b7e474
+test_ptr_index_n 1, 0x96b7e0b4, 0x9, 0x96b7e2f4
+test_ptr_index_n 1, 0xfffffcae, 0x0, 0xfffffcae
+test_ptr_index_n 1, 0xfffffcae, 0x1, 0xfffffcee
+test_ptr_index_n 1, 0xfffffcae, 0xf, 0x6e
+test_ptr_index_n 1, 0xfffffcae, 0x0, 0xfffffcae
+test_ptr_index_n 1, 0xffffffc0, 0x0, 0xffffffc0
+test_ptr_index_n 1, 0xffffffc0, 0x1, 0x0
+test_ptr_index_n 1, 0xffffffc0, 0xf, 0x380
+test_ptr_index_n 1, 0xffffffc0, 0x6, 0x140
+test_ptr_index_n 2, 0x0, 0x0, 0x0
+test_ptr_index_n 2, 0x0, 0x1, 0x40
+test_ptr_index_n 2, 0x0, 0xff, 0x3fc0
+test_ptr_index_n 2, 0x0, 0x1f, 0x7c0
+test_ptr_index_n 2, 0x86af85e6, 0x0, 0x86af85e6
+test_ptr_index_n 2, 0x86af85e6, 0x1, 0x86af8626
+test_ptr_index_n 2, 0x86af85e6, 0xff, 0x86afc5a6
+test_ptr_index_n 2, 0x86af85e6, 0x2c, 0x86af90e6
+test_ptr_index_n 2, 0xfffff1a4, 0x0, 0xfffff1a4
+test_ptr_index_n 2, 0xfffff1a4, 0x1, 0xfffff1e4
+test_ptr_index_n 2, 0xfffff1a4, 0xff, 0x3164
+test_ptr_index_n 2, 0xfffff1a4, 0xad, 0x1ce4
+test_ptr_index_n 2, 0xffffffc0, 0x0, 0xffffffc0
+test_ptr_index_n 2, 0xffffffc0, 0x1, 0x0
+test_ptr_index_n 2, 0xffffffc0, 0xff, 0x3f80
+test_ptr_index_n 2, 0xffffffc0, 0xb1, 0x2c00
+test_ptr_index_n 3, 0x0, 0x0, 0x0
+test_ptr_index_n 3, 0x0, 0x1, 0x40
+test_ptr_index_n 3, 0x0, 0xfff, 0x3ffc0
+test_ptr_index_n 3, 0x0, 0x51d, 0x14740
+test_ptr_index_n 3, 0x6600edb9, 0x0, 0x6600edb9
+test_ptr_index_n 3, 0x6600edb9, 0x1, 0x6600edf9
+test_ptr_index_n 3, 0x6600edb9, 0xfff, 0x6604ed79
+test_ptr_index_n 3, 0x6600edb9, 0x593, 0x66025279
+test_ptr_index_n 3, 0xfffff775, 0x0, 0xfffff775
+test_ptr_index_n 3, 0xfffff775, 0x1, 0xfffff7b5
+test_ptr_index_n 3, 0xfffff775, 0xfff, 0x3f735
+test_ptr_index_n 3, 0xfffff775, 0xf21, 0x3bfb5
+test_ptr_index_n 3, 0xffffffc0, 0x0, 0xffffffc0
+test_ptr_index_n 3, 0xffffffc0, 0x1, 0x0
+test_ptr_index_n 3, 0xffffffc0, 0xfff, 0x3ff80
+test_ptr_index_n 3, 0xffffffc0, 0xde9, 0x37a00
+test_ptr_index_n 4, 0x0, 0x0, 0x0
+test_ptr_index_n 4, 0x0, 0x1, 0x40
+test_ptr_index_n 4, 0x0, 0xffff, 0x3fffc0
+test_ptr_index_n 4, 0x0, 0x88cb, 0x2232c0
+test_ptr_index_n 4, 0xe5ac455d, 0x0, 0xe5ac455d
+test_ptr_index_n 4, 0xe5ac455d, 0x1, 0xe5ac459d
+test_ptr_index_n 4, 0xe5ac455d, 0xffff, 0xe5ec451d
+test_ptr_index_n 4, 0xe5ac455d, 0x8216, 0xe5cccadd
+test_ptr_index_n 4, 0xfffff7b7, 0x0, 0xfffff7b7
+test_ptr_index_n 4, 0xfffff7b7, 0x1, 0xfffff7f7
+test_ptr_index_n 4, 0xfffff7b7, 0xffff, 0x3ff777
+test_ptr_index_n 4, 0xfffff7b7, 0xbcfd, 0x2f36f7
+test_ptr_index_n 4, 0xffffffc0, 0x0, 0xffffffc0
+test_ptr_index_n 4, 0xffffffc0, 0x1, 0x0
+test_ptr_index_n 4, 0xffffffc0, 0xffff, 0x3fff80
+test_ptr_index_n 4, 0xffffffc0, 0xabae, 0x2aeb40
+test_ptr_index_n 7, 0x0, 0x0, 0x0
+test_ptr_index_n 7, 0x0, 0x1, 0x40
+test_ptr_index_n 7, 0x0, 0xfffffff, 0xffffffc0
+test_ptr_index_n 7, 0x0, 0x1626447, 0x589911c0
+test_ptr_index_n 7, 0x4915c0d7, 0x0, 0x4915c0d7
+test_ptr_index_n 7, 0x4915c0d7, 0x1, 0x4915c117
+test_ptr_index_n 7, 0x4915c0d7, 0xfffffff, 0x4915c097
+test_ptr_index_n 7, 0x4915c0d7, 0xd6bd975, 0xa40c1e17
+test_ptr_index_n 7, 0xfffffe47, 0x0, 0xfffffe47
+test_ptr_index_n 7, 0xfffffe47, 0x1, 0xfffffe87
+test_ptr_index_n 7, 0xfffffe47, 0xfffffff, 0xfffffe07
+test_ptr_index_n 7, 0xfffffe47, 0x1efd309, 0x7bf4c087
+test_ptr_index_n 7, 0xffffffc0, 0x0, 0xffffffc0
+test_ptr_index_n 7, 0xffffffc0, 0x1, 0x0
+test_ptr_index_n 7, 0xffffffc0, 0xfffffff, 0xffffff80
+test_ptr_index_n 7, 0xffffffc0, 0x4809ddf, 0x20277780
+test_ptr_index_n 8, 0x0, 0x0, 0x0
+test_ptr_index_n 8, 0x0, 0x1, 0x40
+test_ptr_index_n 8, 0x0, 0xffffffff, 0xffffffc0
+test_ptr_index_n 8, 0x0, 0x298722c4, 0x61c8b100
+test_ptr_index_n 8, 0xdc901dd2, 0x0, 0xdc901dd2
+test_ptr_index_n 8, 0xdc901dd2, 0x1, 0xdc901e12
+test_ptr_index_n 8, 0xdc901dd2, 0xffffffff, 0xdc901d92
+test_ptr_index_n 8, 0xdc901dd2, 0xee741971, 0x79967a12
+test_ptr_index_n 8, 0xfffffa89, 0x0, 0xfffffa89
+test_ptr_index_n 8, 0xfffffa89, 0x1, 0xfffffac9
+test_ptr_index_n 8, 0xfffffa89, 0xffffffff, 0xfffffa49
+test_ptr_index_n 8, 0xfffffa89, 0x5e35a478, 0x8d691889
+test_ptr_index_n 8, 0xffffffc0, 0x0, 0xffffffc0
+test_ptr_index_n 8, 0xffffffc0, 0x1, 0x0
+test_ptr_index_n 8, 0xffffffc0, 0xffffffff, 0xffffff80
+test_ptr_index_n 8, 0xffffffc0, 0x8e181dfb, 0x86077e80
+// ptr_index w/4 == ptr_index (random full-width indexes, negatives included)
+test_ptr_index_full 0x2f92ef59, 0xfb2f71f2, 0xfb6f6bd9
+test_ptr_index_full 0x5a56c56b, 0x512eb15d, 0xa6031cab
+test_ptr_index_full 0xb32e44ef, 0x7529ca10, 0xfda0c8ef
+test_ptr_index_full 0xb27fd92a, 0xe6c54e6, 0x4d9512aa
+test_ptr_index_full 0xfc129559, 0xdfdd32ff, 0xf35f5519
+test_ptr_index_full 0xb8f58117, 0xe38e8cd8, 0x9c98b717
+test_ptr_index_full 0x3e9d7b4d, 0x95e894d, 0x963fce8d
+test_ptr_index_full 0xf9bef39d, 0x6732cc71, 0xc6720fdd
+test_ptr_index_full 0x34fb124, 0x31cca851, 0x7679c564
+test_ptr_index_full 0xe9400d7, 0x14b44594, 0x3ba565d7
+test_ptr_index_full 0x865e439f, 0x7f93a7d1, 0x6b4837df
+test_ptr_index_full 0xb9dd9c, 0x7dd773b3, 0x7696ca5c
+test_ptr_index_full 0x68eaa700, 0xa15204a4, 0xbd6bd000
+test_ptr_index_full 0x13b03aa5, 0xc604b942, 0x94de8b25
+test_ptr_index_full 0x49c3d1ea, 0x8f8b5368, 0x2c98abea
+test_ptr_index_full 0xdbabdaab, 0x1de57f87, 0x550bbc6b
+test_ptr_index_full 0xdf7edc3c, 0x88fc8aaa, 0x1ea186bc
+test_ptr_index_full 0xc896c749, 0xc51d4a4, 0xdd0bf049
+test_ptr_index_full 0x85d34f4f, 0xa9660396, 0xdf5434cf
+test_ptr_index_full 0x2cb18656, 0x7ea8986b, 0xd6d7a116
+test_ptr_index_full 0x2b8e42c6, 0xff1329b3, 0xf058af86
+test_ptr_index_full 0xe20b301, 0xffffffff, 0xe20b2c1
+test_ptr_index_full 0x77aa9244, 0xfffffffe, 0x77aa91c4
+test_ptr_index_full 0xb943f663, 0x80000000, 0xb943f663
+// dst == index (its hexes above index[:n] are garbage), at every n
+test_ptr_index_self 1, 0x85dfacde, 0x5, 0x85dfae1e
+test_ptr_index_self 1, 0x9e9bbdae, 0x8, 0x9e9bbfae
+test_ptr_index_self 2, 0xb088a20f, 0xd0, 0xb088d60f
+test_ptr_index_self 2, 0x8ff08ca4, 0x37, 0x8ff09a64
+test_ptr_index_self 3, 0xa30bc156, 0x77f, 0xa30da116
+test_ptr_index_self 3, 0x4c86756e, 0x5ef, 0x4c87f12e
+test_ptr_index_self 4, 0xa9b4b940, 0x7a33, 0xa9d34600
+test_ptr_index_self 4, 0xdc562c0, 0x4a95, 0xdd80800
+test_ptr_index_self 7, 0xaf2de104, 0xe621af6, 0x47b49e84
+test_ptr_index_self 7, 0xa44c0df3, 0xd3503e5, 0xf18d0733
+test_ptr_index_self 8, 0xfffbb382, 0x42f53913, 0xbd49f842
+test_ptr_index_self 8, 0xcd71854e, 0x8fccc9be, 0xc0a3f4ce
+
+stl.loop
+
+
+hex.init
+
+
+def test_ptr_index_n n, base, idx, expected @ ptr, index, guard, dst, end {
+    hex.ptr_index n, dst, ptr, index
+    check w/4, dst, expected
+    ;end
+  ptr: hex.vec w/4, base
+  index: hex.vec n, idx
+  guard: hex.hex 0xd
+  dst: hex.vec w/4, GARBAGE
+  end:
+}
+
+// v[:n] is the index, v[n:] garbage; v = ptr + index*2w. At n == w/4, also through ptr_index dst, ptr, index.
+def test_ptr_index_self n, base, idx, expected @ ptr, v, v2, end {
+    hex.ptr_index n, v, ptr, v
+    check w/4, v, expected
+    rep(n == w/4, i) hex.ptr_index v2, ptr, v2
+    rep(n == w/4, i) check w/4, v2, expected
+    ;end
+  ptr: hex.vec w/4, base
+  v: hex.vec w/4, (GARBAGE << (4*n)) | idx
+  v2: hex.vec w/4, idx
+  end:
+}
+
+// one line for ptr_index w/4, one for ptr_index.
+def test_ptr_index_full base, idx, expected @ ptr, index, dst, end {
+    hex.ptr_index w/4, dst, ptr, index
+    check w/4, dst, expected
+    hex.ptr_index dst, ptr, index
+    check w/4, dst, expected
+    ;end
+  ptr: hex.vec w/4, base
+  index: hex.vec w/4, idx
+  dst: hex.vec w/4, GARBAGE
+  end:
+}
+
+// prints '=' if x[:n] == expected (mod 16^n), else '<' / '>'. Then a new line.
+def check n, x, expected @ lt, eq, gt, expected_x, end {
+    hex.cmp n, x, expected_x, lt, eq, gt
+  lt:
+    stl.output '<'
+    ;end
+  eq:
+    stl.output '='
+    ;end
+  gt:
+    stl.output '>'
+    ;end
+  expected_x: hex.vec n, expected
+  end:
+    stl.output '\n'
+}
