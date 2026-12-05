@@ -51,20 +51,20 @@ ns hex {
     // @requires hex.add.init & hex.mul.init & hex.cmp.init (or hex.init)
     // res,a,b are hex[:n]; res must not alias a or b.
     // @Assumes: n >= 1.
-    def mul n, res, a, b @ a_less_1bits, b_less_1bits, loop, after_add, dst, src, end {
+    def mul n, res, a, b @ a_smaller, b_smaller, loop, after_add, dst, src, end {
         .zero n, dst
         .zero n, src
         .zero n, res
 
-        // if a is the smaller (unsigned) - jump to a_less_1bits (a is the loop operand). else jump to b_less_1bits
-        .cmp n, a, b, a_less_1bits, a_less_1bits, b_less_1bits
+        // if a is the smaller (unsigned) - jump to a_smaller (a is the loop operand). else jump to b_smaller
+        .cmp n, a, b, a_smaller, a_smaller, b_smaller
 
-        a_less_1bits:
+        a_smaller:
         .xor n, dst, b
         .xor n, src, a
         ;loop
 
-        b_less_1bits:
+        b_smaller:
         .xor n, dst, a
         .xor n, src, b
 
