@@ -69,7 +69,7 @@ ns hex {
     ns pointers {
         //  Time Complexity: w(0.5@) + sw(7@+23)             (if sw <= w/8; else w(@+3.5) + sw(3@+9))
         // Space Complexity: w(0.875@+9.25) + sw(5.5@+137)  (if sw <= w/8; else w(@+16.5) + sw(3@+84))
-        //   dst[:w/4] = ptr + index*2w    (index is an unsigned hex[:n]; index*2w fits sw hexes)
+        //   dst[:w/4] = ptr + index*2w    (index is an unsigned hex[:n]; sw = n + ceil(#w / 4), at most w/4)
         // @requires hex.add.init (or hex.init)
         def ptr_index n, sw, dst, ptr, index {
             rep(sw <= w/8, i) .ptr_index_narrow n, sw, dst, ptr, index
@@ -78,7 +78,7 @@ ns hex {
 
         //  Time Complexity: w(0.5@) + sw(7@+23)
         // Space Complexity: w(0.875@+9.25) + sw(5.5@+137)
-        //   dst[:w/4] = ptr + index*2w    (index*2w fits sw hexes)
+        //   dst[:w/4] = ptr + index*2w    (sw = n + ceil(#w / 4), at most w/4)
         // The same as hex.pointers.ptr_index_wide, and faster for sw <= w/8.
         // @requires hex.add.init (or hex.init)
         def ptr_index_narrow n, sw, dst, ptr, index @ scaled, end {
@@ -94,7 +94,7 @@ ns hex {
 
         //  Time Complexity: w(@+3.5) + sw(3@+9)
         // Space Complexity: w(@+16.5) + sw(3@+84)
-        //   dst[:w/4] = ptr + index*2w    (index*2w fits sw hexes)
+        //   dst[:w/4] = ptr + index*2w    (sw = n + ceil(#w / 4), at most w/4)
         // The same as hex.pointers.ptr_index_narrow, and faster for sw > w/8.
         // @requires hex.add.init (or hex.init)
         def ptr_index_wide n, sw, dst, ptr, index {
