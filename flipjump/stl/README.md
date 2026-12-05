@@ -46,17 +46,17 @@ Defines the `hex` data-structure (for hexadecimal variables).
 Offers macros for manipulating hexadecimal variables and vectors (i.e. numbers):
 
 - [memory.fj](hex/memory.fj) - hex/vec, zero, xor_by, set, mov, swap
-- [cond_jumps.fj](hex/cond_jumps.fj) - if, switch (16-way), cmp, scmp (signed), min/max
-- [logics.fj](hex/logics.fj) - xor, xor_zero, double_xor, or, and, not; the exact_xor family (double_/triple_/quadrupled_exact_xor); the sparse_* forms
+- [cond_jumps.fj](hex/cond_jumps.fj) - if, switch (16-way), cmp, min/max
+- [logics.fj](hex/logics.fj) - xor, or, and, not
 - [input.fj](hex/input.fj) - input bits into hex, poll the keyboard, input ascii as hex, input decimal (signed & unsigned)
 - [output.fj](hex/output.fj) - output hex as bits/bytes; print as hex-number (in ascii)
-- [shifts.fj](hex/shifts.fj) - shl_bit/shr_bit (by 1 bit), shl_hex/shr_hex (by hexes)
+- [shifts.fj](hex/shifts.fj) - shift left/right by 1 bit/hex
 - [math_basic.fj](hex/math_basic.fj) - inc/dec, neg, abs, count_bits, sign_extend
-- [math.fj](hex/math.fj) - add/sub, {add/sub}_shifted, {add/sub}_constant, {add/sub}_hex_shifted_constant
-- [mul.fj](hex/mul.fj) - add_mul, mul (works for signed & unsigned), mul10, mul_unrolled, mul_const, fixed_mul{_unrolled} (signed fixed-point)
-- [div.fj](hex/div.fj) - div, idiv (signed), fixed_div (signed fixed-point)
+- [math.fj](hex/math.fj) - add/sub, {add/sub}_shifted, {add/sub}_constant
+- [mul.fj](hex/mul.fj) - add_mul, mul (works for signed & unsigned), mul10
+- [div.fj](hex/div.fj) - div, idiv (signed)
 - [strings.fj](hex/strings.fj) - the byte-buffer block helpers: input_ptr_line, print_ptr_text/line, fill_bytes, copy_bytes
-- [tables_init.fj](hex/tables_init.fj) - hex.init: initializes the "results-tables" of the hex macros (the or, and, add, sub, cmp and mul inits)
+- [tables_init.fj](hex/tables_init.fj) - initializes the "results-tables" for the next hex macros: or,and, add,sub, cmp, mul
 - [pointers/](hex/pointers) - hex-vec pointers subdirectory: [flip](hex/pointers/xor_to_pointer.fj), [jump](hex/pointers/basic_pointers.fj), [xor_to](hex/pointers/xor_to_pointer.fj), [xor_from](hex/pointers/xor_from_pointer.fj); [stack](hex/pointers/stack.fj)/[pointers](hex/pointers/basic_pointers.fj) init. [pointer arithmetics](hex/pointers/pointer_arithmetics.fj), [stack arithmetics + push/pop](hex/pointers/stack.fj).
 
 
