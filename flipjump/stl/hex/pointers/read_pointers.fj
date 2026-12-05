@@ -175,8 +175,8 @@ ns hex {
       end:
     }
 
-    //  Time Complexity: idx_n(8@+23) + w(0.75@+5)
-    // Space Complexity: idx_n(6.5@+149) + w(1.125@+29.25)
+    //  Time Complexity: w(0.75@+5) + idx_n(8@+23)
+    // Space Complexity: w(1.125@+29.25) + idx_n(6.5@+149)
     //   dst[:2] = table[idx]    (the idx-th entry of a constant array of bytes)
     //
     // table is a constant address; entry k is the byte data-op at table + k*dw (;byte*dw).
@@ -208,7 +208,7 @@ ns hex {
 
     ns pointers {
         //  Time Complexity: sw(7@+23)     (if size is a power of 2)
-        // Space Complexity: sw(5.5@+137) + w(0.625@+7.25)
+        // Space Complexity: w(0.625@+7.25) + sw(5.5@+137)
         //   dst[:w/4] = table + idx*size*2w    (the address of the idx-th size-ops entry of the array at table)
         //
         // table is a constant address; size is a constant (> 0); idx is an unsigned hex[:idx_n] (idx_n <= w/4).
@@ -218,7 +218,7 @@ ns hex {
             .entry_address dst, table, size*dw, idx_n, idx, (idx_n+((#(size*dw))+3)/4 < w/4) ? idx_n+((#(size*dw))+3)/4 : w/4
         }
         //  Time Complexity: sw(7@+23)     (if c is a power of 2)
-        // Space Complexity: sw(5.5@+137) + w(0.625@+7.25)
+        // Space Complexity: w(0.625@+7.25) + sw(5.5@+137)
         //   dst[:w/4] = table + idx*c      (c = size*2w)
         // table, c are constants (c > 0); idx is an unsigned hex[:idx_n]; sw = the hexes idx*c needs (<= w/4).
         // @requires hex.add.init, and hex.mul.init if c is not a power of 2 (or hex.init)
