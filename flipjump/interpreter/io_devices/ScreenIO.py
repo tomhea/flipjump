@@ -421,8 +421,6 @@ class InMemoryScreen(IODevice):
         row_mask, column_mask, colour_mask = (1 << row_bits) - 1, (1 << column_bits) - 1, (1 << colour_bits) - 1
         end_command, reserved_column = column_mask, column_mask - 1
         end, keep, copy, reserved_row = row_mask, row_mask - 1, row_mask - 2, row_mask - 3
-        # one generator for the whole command, the columns too: each byte of the command passes through every
-        # generator it is in, and a generator per column made a frame of columns ~8% slower
         acc = nacc = 0  # the bit buffer, local and read inline (not a _scr_bits generator per field): the hot path
         x: Optional[int] = None
         cursor = 0
