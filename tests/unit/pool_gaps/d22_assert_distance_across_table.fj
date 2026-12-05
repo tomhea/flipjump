@@ -1,0 +1,11 @@
+// D22: an assert on the distance across a moved table's place. Without the pool the distance is 8 ops and the assert
+// holds; with the table moved out it is another number, so the pool refuses the condition, as it refuses the count of
+// a rep (D12).
+startup
+before:
+    dead x
+after:
+    assert (after - before) / dw == 8, "8 ops with the table"
+    outc 65
+    halt
+x:  ;0

@@ -621,6 +621,7 @@ D_SCAFFOLD_USERS = {
     'd19_offset_into_a_segment_gap',
     'd20_label_at_a_segment_end',
     'd21_code_ends_at_a_power_of_two',
+    'd22_assert_distance_across_table',
 }
 D_CASES: Dict[str, Tuple[int, bool, Optional[str]]] = {
     # operands across segments that are not emitted in rising address order
@@ -676,6 +677,13 @@ D_CASES: Dict[str, Tuple[int, bool, Optional[str]]] = {
     ),
     'd20_label_at_a_segment_end': (32, False, SAME),  # kept inline
     'd21_code_ends_at_a_power_of_two': (32, False, SAME),
+    # an assert's condition is a number the expansion evaluates too
+    'd22_assert_distance_across_table': (
+        32,
+        False,
+        r'the condition of the assert at file .* \(line 8\) \(in the top level\), takes the distance across the place '
+        r'of the table',
+    ),
 }
 D_UNPINS = {
     'd15_jump_through_unarmed_word': {JUMPED: 1},

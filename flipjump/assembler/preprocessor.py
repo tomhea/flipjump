@@ -690,10 +690,12 @@ def resolve_macro_aux(
 
         elif isinstance(op, Assert):
             tree, where = preprocessor_data.curr_tree, f'the assert at {op.code_position}'
+            condition = op.condition.eval_new(params_dict)
             try:
-                holds = op.condition.eval_new(params_dict).exact_eval(preprocessor_data.labels)
+                holds = condition.exact_eval(preprocessor_data.labels)
             except FlipJumpExprException as e:
                 macro_resolve_error(tree, f"Can't evaluate the condition of {where}.", orig_exception=e)
+            preprocessor_data.validate_evaluated(condition, holds, f'the condition of {where}')
             if not holds:  # (inside a macro the call trace says where; at the top level, the assert's own place)
                 macro_resolve_error(tree, op.message if tree else f'{op.message}  ({where})', kind='Assertion')
 
