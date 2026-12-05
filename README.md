@@ -10,7 +10,7 @@
 [![GitHub](https://img.shields.io/github/license/tomhea/flipjump)](LICENSE)
 
 FlipJump is the simplest programming language.  
-Yet, it can do **any modern computation**. See the [C -> FlipJump compiler](https://github.com/tomhea/c2fj).
+Yet, it can do **any modern computation**. See the [C -> FlipJump compiler](https://github.com/tomhea/c2fj), and the [DOOM port](https://github.com/tomhea/doom-flipjump).
 
 **Try for yourself — [Online IDE](https://fj.tomhe.app).** No install needed.
 
@@ -27,6 +27,9 @@ Additionally, it provides a [**Python Library**](https://pypi.org/project/flipju
 
 This prime numbers program was coded only with FlipJump ([source](programs/prime_sieve.fj)):
 ![Printing prime numbers using only FlipJump](resources/prime_sieve.gif)
+
+This DOOM port was coded in FlipJump. See [DOOM-FlipJump](https://github.com/tomhea/doom-flipjump):
+[![DOOM running on FlipJump](resources/doom.webp)](https://github.com/tomhea/doom-flipjump)
 
 ## Hello, World!
 
@@ -224,7 +227,7 @@ _You can also use the `flipjump.assemble_run_according_to_cmd_line_args(cmd_line
   - [fjm/](flipjump/fjm) - Tools for reading/writing .fjm (flipjump-memory) files.
   - [interpreter/fjm_run.py](flipjump/interpreter/fjm_run.py) - Interpreter + debugger for assembled fj files.
   - [interpreter/_fjcore.c](flipjump/interpreter/_fjcore.c) - The optional native engine: the run-loop in C (~100x faster than the pure-python loop).
-  - [native.py](flipjump/native.py) - The native engine's public names, for python code that drives it itself.
+  - [native.py](flipjump/native.py) - The native engine's public names.
   - [assembler/](flipjump/assembler) - Components for assembling FlipJump code.
     - [fj_parser.py](flipjump/assembler/fj_parser.py) - Pythonic lex/yacc parser.
     - [preprocessor.py](flipjump/assembler/preprocessor.py) - Unwinds all macros and reps (repetitions).
