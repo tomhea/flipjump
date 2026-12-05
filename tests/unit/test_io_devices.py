@@ -13,6 +13,7 @@ import os
 import subprocess  # nosec B404 - a test drives the fj CLI
 import sys
 import time
+from pathlib import Path
 from typing import Callable, Tuple
 
 import pytest
@@ -279,16 +280,43 @@ def test_standard_io_shows_an_output_byte_that_is_not_utf8_as_the_replacement_ch
     assert stdout.getvalue() == '\ufffda\ufffdb' and device.get_output() == b'\xe9a\xffb'
 
 
-@pytest.mark.parametrize('text', ['piped input', 'a ' + SAMPLE_TEXT])
-def test_fj_reads_a_piped_stdin(text: str) -> None:
-    """the whole path, in a real process: `fj cat.fj < input` echoes the input's first line."""
+def _fj_piped(program: Path, piped_input: bytes, utf8_mode: str) -> bytes:
+    """Return what `fj program < piped_input` writes to its piped stdout, in a real process. With `utf8_mode` '0',
+    python's own stdin and stdout are in the system's code page (the default on Windows before python 3.15)."""
     result = subprocess.run(  # nosec B603: our own interpreter, on our own program
-        [sys.executable, '-m', 'flipjump.flipjump_cli', '-s', str(CAT_PROGRAM)],
-        input=(text + '\nnot echoed').encode('utf-8'),
+        [sys.executable, '-m', 'flipjump.flipjump_cli', '-s', str(program)],
+        input=piped_input,
         capture_output=True,
         cwd=REPO_ROOT,
-        env={**os.environ, 'PYTHONUTF8': '1'},  # stdin and stdout are UTF-8 on every system
+        env={**os.environ, 'PYTHONUTF8': utf8_mode},
         timeout=120,
     )
     assert result.returncode == 0, result.stderr
-    assert result.stdout == text.encode('utf-8')
+    return result.stdout
+
+
+UTF8_MODES = ['0', '1']
+
+
+@pytest.mark.parametrize('utf8_mode', UTF8_MODES)
+@pytest.mark.parametrize('text', ['piped input', 'a ' + SAMPLE_TEXT])
+def test_fj_reads_a_piped_stdin(text: str, utf8_mode: str) -> None:
+    """the whole path: `fj cat.fj < input` echoes the input's first line."""
+    assert _fj_piped(CAT_PROGRAM, (text + '\nnot echoed').encode('utf-8'), utf8_mode) == text.encode('utf-8')
+
+
+@pytest.mark.parametrize('utf8_mode', UTF8_MODES)
+def test_fj_reads_a_piped_byte_that_is_not_utf8_as_itself(utf8_mode: str) -> None:
+    program = REPO_ROOT / 'programs' / 'catalog' / 'bits' / 'and_with_constant_0f.fj'  # prints its input byte & 0x0f
+    assert _fj_piped(program, b'\xab', utf8_mode) == b'\x0b'
+
+
+@pytest.mark.parametrize('utf8_mode', UTF8_MODES)
+@pytest.mark.parametrize('output, shown', [(b'A\xa9B', 'A�B'), (b'A\xd7', 'A�')], ids=['inside', 'at-end'])
+def test_fj_shows_a_piped_output_byte_that_is_not_utf8_as_the_replacement_character(
+    tmp_path: Path, output: bytes, shown: str, utf8_mode: str
+) -> None:
+    # (0xd7 starts a character of two bytes: the run ends before the second)
+    program = tmp_path / 'output.fj'
+    program.write_text('stl.startup\n' + ''.join(f'stl.output_char {byte}\n' for byte in output) + 'stl.loop\n')
+    assert _fj_piped(program, b'', utf8_mode) == shown.encode('utf-8')

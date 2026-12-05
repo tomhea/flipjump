@@ -6,12 +6,22 @@ a character is its UTF-8 bytes, both ways: an emoji is read as four bytes, and f
 """
 
 import codecs
+import io
 from sys import stdin, stdout
+from typing import Any
 
 from flipjump.interpreter.io_devices.ByteStreamIO import ByteStreamIO
 from flipjump.utils.exceptions import IOReadOnEOF
 
 ENCODING = 'utf-8'
+
+
+def _make_utf8(stream: Any, **how: str) -> None:
+    """Make the process's own stdin or stdout UTF-8, whatever the system's code page is."""
+    try:
+        stream.reconfigure(encoding=ENCODING, **how)
+    except (AttributeError, io.UnsupportedOperation):
+        pass  # a stream the caller put there, or one already read from: left as it is
 
 
 class StandardIO(ByteStreamIO):
@@ -28,6 +38,8 @@ class StandardIO(ByteStreamIO):
         self._shown = codecs.getincrementaldecoder(ENCODING)('replace')  # output bytes -> stdout's characters
 
         self._input = b''  # the bytes of the last character read from stdin, that the program did not read yet
+        _make_utf8(stdin, errors='surrogateescape')  # so a stdin byte that is not UTF-8 is read as itself
+        _make_utf8(stdout)
 
     @property
     def outputs_live(self) -> bool:
@@ -48,3 +60,8 @@ class StandardIO(ByteStreamIO):
             stdout.write(self._shown.decode(bytes((byte,))))
             stdout.flush()
         super()._output_byte(byte)
+
+    def end_of_run(self) -> None:
+        if self.output_verbose:
+            stdout.write(self._shown.decode(b'', final=True))  # the bytes of a character the program did not finish
+            stdout.flush()
