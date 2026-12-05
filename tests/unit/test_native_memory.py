@@ -14,7 +14,7 @@ failed flat-array allocation, and the storage_mode observability ('flat'/'paged'
 import importlib
 import signal
 import sys
-from typing import Any
+from typing import Any, List, Sequence, Tuple
 
 import pytest
 
@@ -567,36 +567,96 @@ def test_a_jump_word_in_a_gap_is_a_memory_error(monkeypatch: pytest.MonkeyPatch,
     assert (cause, op_count, error_address) == (_fjcore.TERM_MEMORY_ERROR, 1, 8 * width)
 
 
-def test_overlapping_segments_keep_the_magic_word_check_correct() -> None:
-    # the segment search bisects only once the ranges are proven disjoint; overlapping ones
-    # take the linear path, with the same answer
-    magic = 0xBB67AE85  # the 4-byte cells' gap fill
+def _word_is_in_the_memory(segments: Sequence[Tuple[int, int]], word: int) -> bool:
+    """does an op at address 0 that flips a bit of `word` run? The segments are added in the given order"""
     memory = _fjcore.Memory(32)
-    memory.add_segment(0, 16)
-    memory.add_segment(8, 16)
-    memory.set_words(0, [20 * 32, 0])
-    memory.set_word(20, magic)
-    _run_to_looping(memory)
-    assert memory.get_word(20) == magic ^ 1
+    for segment_start, length in segments:
+        memory.add_segment(segment_start, length)
+    memory.set_words(0, [word * 32, 0])
+    cause, _, error_address, _, _ = memory.run(_unexpected_io, _unexpected_io, IOReadOnEOF)
+    assert cause == _fjcore.TERM_LOOPING or (cause, error_address) == (_fjcore.TERM_MEMORY_ERROR, word * 32)
+    return bool(cause == _fjcore.TERM_LOOPING)
+
+
+@pytest.mark.parametrize(
+    'refused, overlapped',
+    [
+        ((16, 16), (8, 16)),  # its start is inside a declared segment
+        ((0, 16), (8, 16)),  # its end is
+        ((10, 2), (8, 16)),  # all of it is
+        ((8, 16), (8, 16)),  # the same range
+        ((23, 1), (8, 16)),  # the declared segment's last word
+        ((7, 2), (8, 16)),  # its first word
+        ((6, 40), (8, 16)),  # declared segments are inside it: the error names the first
+        ((36, 100), (30, 8)),  # the last segment
+        ((25, 6), (30, 8)),  # a range that starts in a gap
+    ],
+)
+@pytest.mark.parametrize('declared', [[(8, 16), (30, 8)], [(30, 8), (8, 16)]])
+def test_a_segment_that_overlaps_a_declared_one_is_refused(
+    declared: List[Tuple[int, int]], refused: Tuple[int, int], overlapped: Tuple[int, int]
+) -> None:
+    memory = _fjcore.Memory(32)
+    for segment in declared:
+        memory.add_segment(*segment)
+    with pytest.raises(ValueError) as error:
+        memory.add_segment(*refused)
+    refused_range, overlapped_range = f'[{refused[0]}, {sum(refused)})', f'[{overlapped[0]}, {sum(overlapped)})'
+    assert str(error.value) == f'the segment {refused_range} overlaps the segment {overlapped_range} (in words)'
+
+
+def test_a_refused_segment_is_not_added() -> None:
+    memory = _fjcore.Memory(32)
+    memory.add_segment(0, 4)
+    memory.add_segment(8, 4)
+    with pytest.raises(ValueError, match='overlaps'):
+        memory.add_segment(10, 10)
+    memory.set_words(0, [14 * 32, 0])  # word 14 is only in the refused range
+    cause, _, error_address, _, _ = memory.run(_unexpected_io, _unexpected_io, IOReadOnEOF)
+    assert (cause, error_address) == (_fjcore.TERM_MEMORY_ERROR, 14 * 32)
+    assert _word_is_in_the_memory([(0, 4), (8, 4), (12, 8)], 14)  # the control: the range past the declared one
+
+
+@pytest.mark.parametrize('order', [[0, 1, 2], [2, 1, 0], [1, 0, 2], [1, 2, 0]])
+def test_segments_that_only_touch_do_not_overlap(order: List[int]) -> None:
+    segments = [[(0, 8), (8, 8), (16, 8)][index] for index in order]
+    assert [_word_is_in_the_memory(segments, word) for word in (7, 8, 15, 16, 23, 24)] == [True] * 5 + [False]
+
+
+@pytest.mark.parametrize('empty_ones_first', [False, True])
+def test_an_empty_segment_is_not_kept_and_overlaps_nothing(empty_ones_first: bool) -> None:
+    # inside a segment, at both ends of one, and in a gap
+    segments, empty_ones = [(0, 10), (20, 10)], [(5, 0), (0, 0), (10, 0), (15, 0), (20, 0), (30, 0)]
+    added = empty_ones + segments if empty_ones_first else segments + empty_ones
+    in_the_memory = [_word_is_in_the_memory(added, word) for word in (7, 9, 10, 15, 19, 20, 29, 30)]
+    assert in_the_memory == [True, True, False, False, False, True, True, False]
+
+
+def test_a_memory_of_only_an_empty_segment_has_no_segments() -> None:
+    memory = _fjcore.Memory(32)
+    memory.add_segment(0, 0)
+    with pytest.raises(ValueError, match='the program has no memory segments'):
+        memory.run(_unexpected_io, _unexpected_io, IOReadOnEOF)
 
 
 @pytest.mark.parametrize('no_flat', ['0', '1'])
-def test_a_word_of_a_wide_segment_past_the_narrow_ones_inside_it_is_in_the_memory(
-    monkeypatch: pytest.MonkeyPatch, no_flat: str
+@pytest.mark.parametrize('order', ['ascending', 'descending', 'mixed'])
+def test_a_word_is_found_in_its_segment_whatever_order_the_segments_were_added_in(
+    monkeypatch: pytest.MonkeyPatch, no_flat: str, order: str
 ) -> None:
-    # word 50 is only in the wide segment [2, 100); a bisect of the five overlapping ranges ends at [30, 32) and
-    # misses it. Flat storage searches the segments for a word that holds the gap fill, paged storage for a word
-    # past the first segment of its page
+    # 20 segments, more than the 8 the engine's array starts with: words 0..3, then 10..12, 20..22, ..., 190..192.
+    # Flat storage holds the gaps' words apart; paged storage searches the segments for a word past the first
+    # segment of its page
     monkeypatch.setenv('FLIPJUMP_NO_FLAT', no_flat)
-    magic = 0xBB67AE85  # the 4-byte cells' gap fill
-    memory = _fjcore.Memory(32)
-    for start, length in ((0, 4), (2, 98), (10, 2), (20, 2), (30, 2)):
-        memory.add_segment(start, length)
-    memory.set_words(0, [50 * 32, 0])
-    memory.set_word(50, magic)
-    _run_to_looping(memory)
-    assert memory.storage_mode == ('paged' if no_flat == '1' else 'flat')
-    assert memory.get_word(50) == magic ^ 1
+    segments = [(0, 4)] + [(10 * index, 3) for index in range(1, 20)]
+    added = {
+        'ascending': segments,
+        'descending': segments[::-1],
+        'mixed': segments[1::2] + segments[0::2][::-1],
+    }[order]
+    for first_word, _ in segments[1:]:
+        around = (first_word - 1, first_word, first_word + 2, first_word + 3)
+        assert [_word_is_in_the_memory(added, word) for word in around] == [False, True, True, False], first_word
 
 
 @pytest.mark.parametrize('segments', [8, 16])
@@ -604,7 +664,7 @@ def test_segments_that_fill_their_array_are_searched_within_it(segments: int) ->
     # the engine's array of segments holds 8, then doubles: with 8 or 16 segments the last one ends the array, so a
     # read of one more is past it (the sanitizer build reports that read; a plain build can not show it)
     memory = _fjcore.Memory(32)
-    for index in reversed(range(segments)):  # (out of order: the engine sorts them)
+    for index in reversed(range(segments)):  # (out of order: the engine keeps them sorted)
         memory.add_segment(4 * index, 2)
     last = 4 * (segments - 1)
     memory.set_words(0, [last * 32, 0])

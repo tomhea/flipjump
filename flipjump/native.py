@@ -77,7 +77,7 @@ class Memory:
         io_device.attach_memory(NativeDeviceMemory(self._core, self.memory_width))
 
     def add_segment(self, start_word_address: int, length_words: int) -> None:
-        """declare a segment: the memory the program may use"""
+        """declare a segment: the memory the program may use. One that overlaps a declared segment is a ValueError"""
         self._core.add_segment(start_word_address, length_words)
 
     def set_word(self, word_address: int, value: int) -> None:

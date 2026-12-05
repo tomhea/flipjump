@@ -4,6 +4,7 @@ unit-tests for flipjump.native: the public names of the native engine.
 
 import importlib
 import importlib.util
+import re
 import sys
 from typing import Any
 
@@ -107,6 +108,16 @@ def test_the_memory_error_result_names_its_address() -> None:
 
     assert result.termination_cause == native.TERM_MEMORY_ERROR
     assert result.error_bit_address == 64 * 16
+
+
+@needs_the_engine
+def test_a_segment_that_overlaps_a_declared_one_is_a_value_error() -> None:
+    native = importlib.import_module('flipjump.native')
+    memory = native.Memory(64)
+    memory.add_segment(0, 8)
+    with pytest.raises(ValueError, match=re.escape('the segment [4, 12) overlaps the segment [0, 8) (in words)')):
+        memory.add_segment(4, 8)
+    memory.add_segment(8, 8)  # the control: the range that starts where the declared one ends
 
 
 @needs_the_engine
