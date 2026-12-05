@@ -185,7 +185,6 @@ ns stl {
 
     // Complexity: 8 * string_length
     // str is a constant. The macro outputs the bytes of it (from lsB to msB) until it becomes all zeros.
-    // string_length is that many bytes: ((#str)+7)/8.
     def output str {
         rep(((#str)+7)>>3, i) .output_char (str>>(8*i))&0xff
     }
