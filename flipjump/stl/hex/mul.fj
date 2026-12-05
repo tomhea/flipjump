@@ -352,8 +352,8 @@ ns hex {
         // Space Complexity: n(6@+136)
         //   dst[:n] = src[:n] * c, for a c that is 0 or a power of two
         def by_shifts n, dst, src, c {
-            rep(c == 0, _) ..zero n, dst
-            rep(c != 0, _) .shifted n, dst, src, (#c)-1
+            rep(c == 0 || (#c) > 4*n, _) ..zero n, dst
+            rep(c != 0 && (#c) <= 4*n, _) .shifted n, dst, src, (#c)-1
         }
 
         //  Time Complexity: n(6@+7)       (at most: bits = 4k+3)

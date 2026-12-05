@@ -676,6 +676,9 @@ test_mul_const 8, 0x12345678, 0x80800008, 0xcda2b3c0
 test_mul_const 4, 0x1234, 0x8421, 0x28b4
 test_mul_const_apart 8, 0x12345678, 0x40, 0x8d159e00
 test_mul_const_apart 8, 0x12345678, 0x3050, 0x80918580
+// a power of two of at least 16^(n+1): the product is 0, and the hexes around dst stay as they were
+test_mul_const_guarded 2, 0x35, 0x1000
+test_mul_const_guarded 4, 0x1234, 0x100000000
 
 stl.loop
 
@@ -781,6 +784,19 @@ def test_mul_const_apart n, a, c, expected @ x, y, end {
     ;end
   x: hex.vec n, a
   y: hex.vec n, 0x9e3c
+  end:
+}
+
+// dst[:n] = a * c, which is 0 (c is a multiple of 16^n), between n guard hexes on each side.
+def test_mul_const_guarded n, a, c @ below, x, above, end {
+    hex.mul_const n, x, x, c
+    check n, x, 0
+    check n, below, GARBAGE
+    check n, above, GARBAGE
+    ;end
+  below: hex.vec n, GARBAGE
+  x: hex.vec n, a
+  above: hex.vec n, GARBAGE
   end:
 }
 
