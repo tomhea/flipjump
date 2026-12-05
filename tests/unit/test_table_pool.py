@@ -169,9 +169,12 @@ stl.startup_and_init_all
 x: hex.hex
 {DATA}
 """
+# case: (code, data)
 EXPANSION_TIME_CASES = {
-    'rep': '    rep(ext_switch - ext_switch + 1, i) nothing',
-    'pad': '    ;pad_end\n    pad ext_switch - ext_switch + 4\n  pad_end:',
+    'rep': ('    rep(ext_switch - ext_switch + 1, i) nothing', ''),
+    'pad': ('    ;pad_end\n    pad ext_switch - ext_switch + 4\n  pad_end:', ''),
+    'segment': ('', 'segment ext_switch - ext_switch + 0x100000'),
+    'reserve': ('', 'reserve ext_switch - ext_switch + dw'),
 }
 # two words that name ext_switch, an unplaced table's label, when the pool is sized
 ALIAS_DEFERRED_PROGRAM = (
@@ -972,9 +975,11 @@ def test_words_with_no_address_before_the_pool_is_placed_share_no_block(tmp_path
 
 @pytest.mark.parametrize('case', list(EXPANSION_TIME_CASES))
 def test_a_table_label_evaluated_during_the_expansion_is_refused(tmp_path: Path, case: str) -> None:
-    source = EXPANSION_TIME_TEMPLATE.replace('{CODE}', EXPANSION_TIME_CASES[case]).replace('{DATA}', '')
+    code, data = EXPANSION_TIME_CASES[case]
+    source = EXPANSION_TIME_TEMPLATE.replace('{CODE}', code).replace('{DATA}', data)
     assert build_and_run(source, tmp_path, None, name='inline')[0] == b'5'
-    with pytest.raises(FlipJumpException, match="Can't evaluate"):
+    # the error says why: the label is of a table the pool moves
+    with pytest.raises(FlipJumpException, match=r'It names \S*ext_switch, a label of a table the pool moves'):
         build_and_run(source, tmp_path, TablePool(W, POOL_BASE), name='pooled')
 
 

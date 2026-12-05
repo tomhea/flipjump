@@ -304,6 +304,17 @@ class PreprocessorData:
         if self.mover is not None:
             self.mover.guard.pad_aligned(address, bits)
 
+    def moved_label_note(self, expr: Expr) -> str:
+        """Return what to add to the error of a number the expansion can't evaluate, if `expr` names a label of a
+        table the pool moves: such a label has an address only once every table is placed."""
+        moved = sorted(expr.all_unknown_labels() & self.mover.label_positions.keys()) if self.mover else []
+        if not moved:
+            return ''
+        return (
+            f' It names {moved[0]}, a label of a table the pool moves: that label has an address only once every '
+            f'table is placed. Assemble without a table pool.'
+        )
+
     def validate_evaluated(self, expr: Expr, value: int, what: str) -> None:
         """Check a number the expansion evaluated from labels: `what` says what it is and where. A table pool must not
         change it (OffsetGuard.validate_number)."""
@@ -317,7 +328,8 @@ def get_rep_times(op: RepCall, preprocessor_data: PreprocessorData) -> int:
     except FlipJumpExprException as e:
         macro_resolve_error(
             preprocessor_data.curr_tree,
-            f"Can't evaluate how many times to repeat in " f"'rep {op.macro_name}'. In {op.code_position}.",
+            f"Can't evaluate how many times to repeat in 'rep {op.macro_name}'. In {op.code_position}."
+            + preprocessor_data.moved_label_note(op.repeat_times),
             orig_exception=e,
         )
 
@@ -328,7 +340,8 @@ def get_pad_ops_alignment(op: Pad, preprocessor_data: PreprocessorData) -> int:
     except FlipJumpExprException as e:
         macro_resolve_error(
             preprocessor_data.curr_tree,
-            f"Can't evaluate how much to pad in " f"'pad {op.ops_alignment}'. In {op.code_position}.",
+            f"Can't evaluate how much to pad in 'pad {op.ops_alignment}'. In {op.code_position}."
+            + preprocessor_data.moved_label_note(op.ops_alignment),
             orig_exception=e,
         )
     if ops_alignment <= 0:
@@ -352,7 +365,10 @@ def get_next_segment_start(op: Segment, preprocessor_data: PreprocessorData) -> 
             )
         return next_segment_start
     except FlipJumpExprException as e:
-        macro_resolve_error(preprocessor_data.curr_tree, f'segment failed. In {op.code_position}.', orig_exception=e)
+        note = preprocessor_data.moved_label_note(op.start_address)
+        macro_resolve_error(
+            preprocessor_data.curr_tree, f'segment failed. In {op.code_position}.{note}', orig_exception=e
+        )
 
 
 def get_reserved_bits_size(op: Reserve, preprocessor_data: PreprocessorData) -> int:
@@ -367,7 +383,10 @@ def get_reserved_bits_size(op: Reserve, preprocessor_data: PreprocessorData) -> 
             )
         return reserved_bits_size
     except FlipJumpExprException as e:
-        macro_resolve_error(preprocessor_data.curr_tree, f'reserve failed. In {op.code_position}.', orig_exception=e)
+        note = preprocessor_data.moved_label_note(op.reserved_bit_size)
+        macro_resolve_error(
+            preprocessor_data.curr_tree, f'reserve failed. In {op.code_position}.{note}', orig_exception=e
+        )
 
 
 def get_params_dictionary(current_macro: Macro, args: Iterable[Expr], labels_prefix: str) -> Dict[str, Expr]:
