@@ -109,7 +109,7 @@ def test_the_largest_screens_are_accepted() -> None:
 @pytest.mark.parametrize('screen_format', [0, 17, 20, 23, 25, 32, 255])
 def test_format(screen_format: int) -> None:
     assert rejected(ss.init_screen(4, 3, screen_format)) == (
-        f'ScreenIO: init_screen (0x01) at output byte 0, frame 0: format = {screen_format}: must be 1-16 or 24'
+        'ScreenIO: init_screen (0x01) at output byte 0, frame 0: format must be 1-16 or 24'
     )
 
 
