@@ -7,22 +7,41 @@ assemble and/or run flows according to the chosen --asm / --run options.
 import argparse
 import lzma
 import os
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Tuple, List, Callable, Optional
+from typing import Any, Dict, Tuple, List, Callable, Optional
 
 from flipjump import flipjump_quickstart
 from flipjump.assembler import assembler
-from flipjump.fjm.fjm_consts import FJMVersion, SUPPORTED_VERSIONS_NAMES
+from flipjump.assembler.inner_classes.table_pool import (
+    DEFAULT_MAX_SLOT_OPS,
+    DEFAULT_SPREAD_MIN_TABLES,
+    TablePool,
+    UnpinnedCell,
+)
+from flipjump.fjm.fjm_consts import (
+    DEFAULT_MEMORY_WIDTH,
+    FJMVersion,
+    SUPPORTED_VERSIONS_NAMES,
+    IO_MODE_NAMES,
+    IO_MODE_NUMBERS,
+    IO_MODE_STANDARD,
+    RUN_FLAG_FLAT_MEMORY,
+    SUPPORTED_MEMORY_WIDTHS_TEXT,
+    is_supported_memory_width,
+)
+from flipjump.interpreter.fjm_run import NATIVE_MAX_MEMORY_WIDTH
 from flipjump.fjm.fjm_writer import Writer
-from flipjump.interpreter.io_devices.cli_devices import IO_MODES, make_io_device, split_io_mode
+from flipjump.interpreter.io_devices.cli_devices import IO_MODES, split_io_mode
 from flipjump.utils.constants import (
     LAST_OPS_DEBUGGING_LIST_DEFAULT_LENGTH,
     DEFAULT_MAX_MACRO_RECURSION_DEPTH,
     FLIPJUMP_VERSION,
+    MACRO_SEPARATOR_STRING,
 )
-from flipjump.utils.exceptions import IODeviceException
-from flipjump.utils.functions import get_file_tuples, get_temp_directory_suffix
+from flipjump.utils.exceptions import FlipJumpFlatMemoryException, FlipJumpReadFjmException, IOModeException
+from flipjump.utils.functions import bad_define_message, get_file_tuples, get_temp_directory_suffix, readable_int
 
 ErrorFunc = Callable[[str], None]
 
@@ -79,7 +98,7 @@ def get_files_paths(
 
 def run(in_fjm_path: Path, debug_file: Optional[Path], args: argparse.Namespace, error_func: ErrorFunc) -> None:
     """
-    prepare and verify arguments and io_device, and run the .fjm program.
+    verify the arguments, and run the .fjm program.
     @param in_fjm_path: the input .fjm-file path
     @param debug_file: the debug-file path
     @param args: the parsed arguments
@@ -90,31 +109,119 @@ def run(in_fjm_path: Path, debug_file: Optional[Path], args: argparse.Namespace,
         verify_file_exists(error_func, debug_file)
 
     try:
-        io_device = make_io_device(args.io)
-    except IODeviceException as io_device_error:
-        error_func(str(io_device_error))
+        flipjump_quickstart.debug(
+            in_fjm_path,
+            debug_file,
+            breakpoints_addresses=set(),
+            breakpoints=set(args.breakpoint),
+            breakpoints_contains=set(args.breakpoint_contains),
+            show_trace=args.trace,
+            show_progress=not args.silent,
+            print_termination=not args.silent,
+            last_ops_debugging_list_length=args.debug_ops_list,
+            profile=args.profile,
+            flat_memory=args.flat_memory,
+            flat_max_words=args.flat_max_words,
+            io_mode=args.io,  # None: the io mode compiled into the program (--io-mode when it was assembled)
+        )
+    except (FlipJumpReadFjmException, IOModeException) as bad_input:
+        error_func(str(bad_input).removeprefix('Error: '))
         raise  # error_func exits; re-raise in case a custom error_func returns
+    except FlipJumpFlatMemoryException as flat_error:
+        sys.exit(flat_memory_failure_message(flat_error))
 
-    flipjump_quickstart.debug(
-        in_fjm_path,
-        debug_file,
-        breakpoints_addresses=set(),
-        breakpoints=set(args.breakpoint),
-        breakpoints_contains=set(args.breakpoint_contains),
-        io_device=io_device,
-        show_trace=args.trace,
-        print_time=not args.silent,
-        print_termination=not args.silent,
-        last_ops_debugging_list_length=args.debug_ops_list,
-        profile=args.profile,
-        flat_max_words=args.flat_max_words,
+
+def flat_memory_failure_message(flat_error: FlipJumpFlatMemoryException) -> str:
+    """what failed, what asked for it, and the flag that runs the program anyway"""
+    cause = {
+        'flat_memory': '--flat-memory was given',
+        'fjm': 'this program asks for flat memory (compiled into the .fjm with --flat-memory)',
+    }.get(flat_error.source or '', 'flat memory was asked for')
+    return (
+        f"flipjump: {cause}: the whole program in one array of {readable_int(flat_error.window_words)} words, "
+        f"and allocating it failed ({flat_error}).\n"
+        "Running it with --no-flat-memory might fix that, at a cost of speed."
+    )
+
+
+def parse_unpinned_cells(texts: List[str], error_func: ErrorFunc) -> List[UnpinnedCell]:
+    """Parse --pin-all-but's values (it may be given several times): `a,b:4` -> ['a', ('b', 4)] (see TablePool's
+    pin_all_but). An empty value is no cell: `""` alone pins every word."""
+    cells: List[UnpinnedCell] = []
+    for item in (item for text in texts if text.strip() for item in text.split(',')):
+        cell = _parse_unpinned_cell(item.strip())
+        if cell is None:
+            error_func(f'--pin-all-but expects LABEL or LABEL:OPS (OPS a positive number), got {item.strip()!r}')
+        else:
+            cells.append(cell)
+    return cells
+
+
+def _parse_unpinned_cell(item: str) -> Optional[UnpinnedCell]:
+    """Parse one cell of --pin-all-but: `LABEL` or `LABEL:OPS`. Return None if it is neither."""
+    label, colon, ops = item.rpartition(':')
+    if colon and label and ops.isascii() and ops.isdecimal() and int(ops) > 0:
+        return label, int(ops)
+    # A macro's own label holds colons too (`f1:l3:go---d`): what follows its last colon holds the `---`.
+    if item and (not colon or MACRO_SEPARATOR_STRING in ops):
+        return item
+    return None
+
+
+# --pool-options' names: TablePool's keywords, written with hyphens
+POOL_OPTIONS = (
+    'pool-base',
+    'pool-end',
+    'max-slot-ops',
+    'spread-factor',
+    'spread-min-tables',
+    'pin-incomplete-groups',
+    'pin-words',
+)
+# the ones that are switches: 0 (off) or 1 (on)
+POOL_SWITCHES = ('pin-incomplete-groups', 'pin-words')
+
+
+def parse_pool_options(texts: List[str], error_func: ErrorFunc) -> Dict[str, Any]:
+    """Parse --pool-options' values (it may be given several times): `max-slot-ops=64,spread-factor=2` ->
+    {'max_slot_ops': 64, 'spread_factor': 2}. A name given twice is an error."""
+    options: Dict[str, Any] = {}
+    for item in (item for text in texts for item in text.split(',')):
+        name, _, number = item.strip().partition('=')
+        try:
+            if name not in POOL_OPTIONS:
+                raise ValueError
+            value = int(number, 0)
+        except ValueError:
+            names = ', '.join(POOL_OPTIONS)
+            error_func(f'--pool-options expects NAME=NUMBER,... (NAME: {names}), got {item.strip()!r}')
+            continue
+        if name.replace('-', '_') in options:
+            error_func(f'--pool-options gives {name} twice.')
+        if name in POOL_SWITCHES and value not in (0, 1):
+            error_func(f'--pool-options {name} is a switch: 0 (off) or 1 (on), not {value}.')
+        options[name.replace('-', '_')] = bool(value) if name in POOL_SWITCHES else value
+    return options
+
+
+def make_table_pool(args: argparse.Namespace, error_func: ErrorFunc) -> Optional[TablePool]:
+    """Return the TablePool that --pool-tables and its flags ask for, or None without --pool-tables."""
+    given = [dest for dest in ('pool_options', 'pin_all_but') if getattr(args, dest) is not None]
+    if not args.pool_tables:
+        if given:
+            error_func(f"--{given[0].replace('_', '-')} needs --pool-tables.")
+        return None
+    return TablePool(
+        args.width,
+        pin_all_but=None if args.pin_all_but is None else parse_unpinned_cells(args.pin_all_but, error_func),
+        **({} if args.pool_options is None else parse_pool_options(args.pool_options, error_func)),
     )
 
 
 def get_version(version: Optional[int], is_outfile_specified: bool, error_func: ErrorFunc) -> FJMVersion:
     """
     @param version: the fjm version. if None the default version will be taken.
-    @param is_outfile_specified: if True, the default is the compressed-version.
+    @param is_outfile_specified: if True, the default is the compressed-segments version (4).
      else, the default is the normal version.
     @param error_func: the parser's error function (used to report an invalid version).
     @return: the chosen version, or default if not specified.
@@ -126,11 +233,16 @@ def get_version(version: Optional[int], is_outfile_specified: bool, error_func: 
         return FJMVersion(version)
 
     if is_outfile_specified:
-        return FJMVersion.CompressedVersion
+        return FJMVersion.CompressedSegmentsVersion
     return FJMVersion.NormalVersion
 
 
-def assemble(out_fjm_file: Path, debug_file: Optional[Path], args: argparse.Namespace, error_func: ErrorFunc) -> None:
+def assemble(
+    out_fjm_file: Path,
+    debug_file: Optional[Path],
+    args: argparse.Namespace,
+    error_func: ErrorFunc,
+) -> None:
     """
     prepare and verify arguments, and assemble the .fj files.
     @param out_fjm_file: the to-be-compiled .fjm-file path
@@ -140,24 +252,47 @@ def assemble(out_fjm_file: Path, debug_file: Optional[Path], args: argparse.Name
     """
     file_tuples = get_file_tuples(args.files, no_stl=args.no_stl)
     verify_fj_files(error_func, file_tuples)
+    defines = parse_defines(args.define, error_func)
 
+    version = get_version(args.fjm_version, args.outfile is not None, error_func)
+    if version == FJMVersion.BaseVersion and (args.flat_memory or IO_MODE_NUMBERS[args.io_mode] != IO_MODE_STANDARD):
+        error_func('fjm version 0 has no header room for --flat-memory / --io-mode; use version 1 or above.')
     fjm_writer = Writer(
         out_fjm_file,
         args.width,
-        get_version(args.version, args.outfile is not None, error_func),
-        flags=args.flags,
+        version,
+        run_flags=RUN_FLAG_FLAT_MEMORY if args.flat_memory else 0,
+        io_mode=args.io_mode,
         lzma_preset=args.lzma_preset,
     )
+    table_pool = make_table_pool(args, error_func)
     assembler.assemble(
         file_tuples,
-        args.width,
-        fjm_writer,
+        fjm_writer=fjm_writer,
         warning_as_errors=args.werror,
         debugging_file_path=debug_file,
         show_statistics=args.stats,
-        print_time=not args.silent,
+        show_progress=not args.silent,
         max_recursion_depth=args.max_recursion_depth,
+        defines=defines,
+        table_pool=table_pool,
     )
+    if table_pool is not None and not args.silent:
+        print_table_pool_summary(table_pool)
+
+
+def print_table_pool_summary(table_pool: TablePool) -> None:
+    """Print what the pool did: the tables it moved and the words it pinned, then what it left as it was, by why."""
+    report = table_pool.report
+    if report.moved:
+        first = min(site.address for site in report.table_sites if site.address)
+        moved = f'{report.moved} tables moved, to [{hex(first)}, {hex(table_pool.layout.end)})'
+    else:
+        moved = 'no table moved'
+    print(f'  table pool:      {moved}; {len(report.pinned)} words pinned')
+    for what, reasons in (('tables kept in place', report.kept_inline), ('words not pinned', report.unpins)):
+        for why, count in reasons.items():
+            print(f'    {what}: {count} - {why}')
 
 
 def get_fjm_file_path(args: argparse.Namespace, error_func: ErrorFunc, temp_dir_name: str) -> Path:
@@ -247,10 +382,12 @@ def add_run_only_arguments(parser: argparse.ArgumentParser) -> None:
         metavar='N',
         type=_check_int_positive,
         default=None,
-        help="the native engine's flat-storage window, in words (2^23 by default). memory below "
+        help="the native engine's flat-storage window, in words (by default: the program's span when it "
+        "is at most 2^24 words, else 2^23). memory below "
         "the window runs in the fast flat array; segments reaching above it keep the slower paged "
-        "mode for that part (hybrid). raising it costs startup time and memory (8 bytes per word of "
-        "window), never per-op speed. the FLIPJUMP_FLAT_MAX_WORDS environment variable sets the same limit",
+        "mode for that part (hybrid). raising it costs startup time and memory (4 or 8 bytes per word "
+        "of window, w<=32 / w=64), never per-op speed. the FLIPJUMP_FLAT_MAX_WORDS environment variable "
+        "sets the same limit. not with --flat-memory",
     )
 
     def _io_mode(value: str) -> str:
@@ -264,12 +401,13 @@ def add_run_only_arguments(parser: argparse.ArgumentParser) -> None:
     run_arguments.add_argument(
         '--io',
         metavar='MODE',
-        default='standard',
+        default=None,
         type=_io_mode,
-        help="the IO device. `standard` (the default) - input/output over the terminal. "
-        "`pc` - an interactive window: live keyboard input + a scaled 256-color screen "
-        "(F11 toggles fullscreen, closing it stops the run; needs pygame - "
-        "`pip install flipjump[io]`)",
+        help="the IO device. `standard` - input/output over the terminal. "
+        "`pc` - an interactive window: live keyboard input + a scaled screen "
+        "(F11 toggles fullscreen, closing it stops the run; needs pygame-ce - "
+        "`pip install flipjump[io]`). "
+        "by default, the io mode compiled into the .fjm (--io-mode; `standard` unless set)",
     )
 
     run_arguments.add_argument(
@@ -277,11 +415,52 @@ def add_run_only_arguments(parser: argparse.ArgumentParser) -> None:
     )
     run_arguments.add_argument(
         '-B',
-        '--breakpoint_contains',
+        '--breakpoint-contains',
         metavar='NAME',
         default=[],
         nargs="+",
         help="pause when reaching any label containing this",
+    )
+
+
+def add_table_pool_arguments(group: argparse._ArgumentGroup) -> None:
+    """
+    add --pool-tables and the flags of its pool (see make_table_pool) to the assemble arguments.
+    @param group: the assemble arguments' group
+    """
+    group.add_argument(
+        '--pool-tables',
+        action='store_true',
+        help="move the stl's lookup tables (the `__relocatable__` macros) to blocks right above the program, where "
+        "they are cheap to arm: fewer ops per table dispatch, the same program",
+    )
+
+    group.add_argument(
+        '--pool-options',
+        action='append',
+        metavar='NAME=NUMBER,...',
+        help="with --pool-tables: the pool's layout. pool-base, pool-end: the bit addresses it lies between (default: "
+        "from the first power of two above the program to the top of memory). max-slot-ops: the widest table a "
+        f"block slot holds, in ops (default {DEFAULT_MAX_SLOT_OPS}); wider tables go to the overflow region if room is "
+        "left. spread-factor, spread-min-tables: a group of at least "
+        "spread-min-tables tables gets spread-factor times the slots it needs, so its tables take the cheapest ones "
+        f"(defaults 1, {DEFAULT_SPREAD_MIN_TABLES}). Two are switches, 0 or 1. pin-incomplete-groups=1: pin a "
+        "group's dispatch word even when some of its tables stayed in place. pin-words=0: pin no dispatch word at "
+        "all (the tables still move). May be given more than once",
+    )
+
+    group.add_argument(
+        '--pin-all-but',
+        action='append',
+        metavar='LABEL[:OPS],...',
+        help="with --pool-tables: pin every dispatch word (fewer ops) except the words of these cells. A cell is "
+        "LABEL (from LABEL up to the next label) or LABEL:OPS (OPS fj ops from LABEL). List every cell the program "
+        "reads or writes through a pointer, and every cell whose dispatch word is jumped through while no table is "
+        "armed in it. If you miss one, the program runs wrong. An empty list (\"\") pins every word. "
+        "Without this flag the pool pins only the words it can tell are safe to pin: none in a program that uses "
+        "the stl's pointer macros, and in any other program every word but those an `a;b` op jumps through. "
+        "The pool does not see pointer code that is not the stl's: such a program names its cells here, or pins "
+        "nothing with --pool-options pin-words=0. May be given more than once",
     )
 
 
@@ -290,6 +469,12 @@ def add_assemble_only_arguments(parser: argparse.ArgumentParser) -> None:
     add the arguments that are usable in assemble time.
     @param parser: the parser
     """
+
+    def _memory_width(value: str) -> int:
+        if not value.isdecimal() or not is_supported_memory_width(int(value)):
+            raise argparse.ArgumentTypeError(f"{value} is not a memory-width ({SUPPORTED_MEMORY_WIDTHS_TEXT})")
+        return int(value)
+
     asm_arguments = parser.add_argument_group('assemble arguments', 'Ignored when using the --run option')
 
     asm_arguments.add_argument('-o', '--outfile', metavar='PATH', help="output assembled file")
@@ -297,44 +482,67 @@ def add_assemble_only_arguments(parser: argparse.ArgumentParser) -> None:
     asm_arguments.add_argument(
         '-w',
         '--width',
-        type=int,
-        default=64,
-        choices=[8, 16, 32, 64],
+        type=_memory_width,
+        default=DEFAULT_MEMORY_WIDTH,
         metavar='WIDTH',
-        help="specify memory-width. 64 by default",
+        help=f"specify memory-width: {SUPPORTED_MEMORY_WIDTHS_TEXT}. {DEFAULT_MEMORY_WIDTH} by default; the native "
+        f"engine runs the widths up to {NATIVE_MAX_MEMORY_WIDTH}, and wider programs run on the much slower python "
+        f"engine",
     )
 
-    supported_versions = ', '.join(f"{version}: {name}" for version, name in SUPPORTED_VERSIONS_NAMES.items())
+    supported_versions = ', '.join(f"{version.value}: {name}" for version, name in SUPPORTED_VERSIONS_NAMES.items())
     asm_arguments.add_argument(
         '-v',
-        '--version',
+        '--fjm-version',
         metavar='VERSION',
         type=int,
         default=None,  # default enforced in get_version()
-        help=f"fjm version (default of {FJMVersion.CompressedVersion}-compressed "
-        f"if --outfile specified; version {FJMVersion.NormalVersion} otherwise). "
+        help=f"fjm version (default of {FJMVersion.CompressedSegmentsVersion.value} if --outfile specified; "
+        f"version {FJMVersion.NormalVersion.value} otherwise). "
         f"supported versions: {supported_versions}.",
     )
-    asm_arguments.add_argument('-f', '--flags', help="the default .fjm unpacking & running flags", type=int, default=0)
 
     asm_arguments.add_argument(
-        '--lzma_preset',
+        '--io-mode',
+        metavar='MODE',
+        choices=list(IO_MODE_NUMBERS),
+        default=IO_MODE_NAMES[IO_MODE_STANDARD],
+        help=f"compile the default io device into the .fjm: {' or '.join(IO_MODE_NUMBERS)} "
+        f"({IO_MODE_NAMES[IO_MODE_STANDARD]} by default). `fj --run --io MODE` overrides it",
+    )
+
+    asm_arguments.add_argument(
+        '--lzma-preset',
         type=int,
         default=lzma.PRESET_DEFAULT,
         choices=list(range(10)),
         help=f"The preset used for the LZMA2 algorithm compression ("
         f"{lzma.PRESET_DEFAULT} by default; "
-        f"used when version={FJMVersion.CompressedVersion}).",
+        f"used by versions {FJMVersion.CompressedVersion.value} and {FJMVersion.CompressedSegmentsVersion.value}).",
     )
+
+    add_table_pool_arguments(asm_arguments)
 
     asm_arguments.add_argument('--werror', help="treat all assemble warnings as errors", action='store_true')
     asm_arguments.add_argument(
-        '--max_recursion_depth',
+        '--max-recursion-depth',
         type=int,
         default=DEFAULT_MAX_MACRO_RECURSION_DEPTH,
         help='The compiler supports macros that recursively uses other macros, ' 'up to the this specified depth',
     )
-    asm_arguments.add_argument('--no_stl', help="don't assemble/link the standard library files", action='store_true')
+    asm_arguments.add_argument('--no-stl', help="don't assemble/link the standard library files", action='store_true')
+
+    asm_arguments.add_argument(
+        '-D',
+        '--define',
+        action='append',
+        default=[],
+        metavar='NAME=VALUE',
+        help="override a constant the assembled program declares (repeatable). "
+        "the overridden declaration is ignored as if it were never written. "
+        "NAME is the full name, so a namespaced constant is addressed as a.b.c. "
+        "overriding a constant that nothing declares is an error, not a new definition",
+    )
     asm_arguments.add_argument('--stats', help="show macro code-size statistics", action='store_true')
 
 
@@ -343,10 +551,17 @@ def add_universal_arguments(parser: argparse.ArgumentParser) -> None:
     add the arguments that are usable in both --asm and --run options.
     @param parser: the parser
     """
+    parser.add_argument(
+        '--flat-memory',
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="run in the native engine's fast flat memory (up to 8 bytes per word of the program's span; the run "
+        "stops if it cannot be allocated). assembling: sets the .fjm's default. running: overrides the .fjm's",
+    )
     parser.add_argument('files', help="the .fj files to assemble (if run-only, the .fjm file to run)", nargs='+')
     parser.add_argument(
         '-V',
-        '--flipjump_version',
+        '--flipjump-version',
         action='version',
         version=f'flipjump {FLIPJUMP_VERSION}',
         help="show the installed flipjump version and exit",
@@ -397,12 +612,14 @@ def get_argument_parser() -> argparse.ArgumentParser:
         usage='fj [--asm | --run] [arguments] files [files ...]\n'
         'example usage:\n'
         '  fj  a.fj b.fj                                      // assemble and run\n'
-        '  fj  a.fj b.fj  -o out.fjm                          // assemble save and run\n'
+        '  fj  a.fj b.fj  -o out.fjm                          // assemble, save and run\n'
+        '  fj  a.fj b.fj  --pool-tables                       // assemble with the table pool (fewer ops), and run\n'
         '  fj  code.fj  -d  -B swap_start exit_label          // assemble and debug\n\n'
         '  fj --asm  -o o.fjm a.fj  -d dir/debug.fjd          // assemble and save debug info\n'
-        '  fj --asm  -o out.fjm  a.fj b.fj  --no_stl  -w 32   '
+        '  fj --asm  -o out.fjm  a.fj b.fj  --no-stl  -w 32   '
         '// assemble without the standard library, 32 bit memory\n\n'
         '  fj --run  prog.fjm                                 // just run\n'
+        '  fj --run  game.fjm  --io pc                        // run in the keyboard and screen window\n'
         '  fj --run  o.fjm  -d dir/debug.fjd  -B label        // run and debug\n ',
         epilog="note: the run-time printed on the 'Finished by ...' line is compute-only - "
         "time spent in IO (input/output) is excluded.",
@@ -418,8 +635,30 @@ def parse_arguments(*, cmd_line_args: Optional[List[str]] = None) -> Tuple[argpa
     parser = get_argument_parser()
     add_arguments(parser)
     parsed_args = parser.parse_args(args=cmd_line_args)
+    if parsed_args.flat_memory and parsed_args.flat_max_words is not None:
+        parser.error('argument --flat-max-words: not allowed with argument --flat-memory')
 
     return parsed_args, parser.error
+
+
+def parse_defines(define_args: List[str], error_func: ErrorFunc) -> Dict[str, str]:
+    """
+    Parse the -D NAME=VALUE arguments into assembler.assemble's defines, {NAME: VALUE}. A NAME given twice takes the
+    later VALUE.
+    @param define_args: the -D arguments, in order
+    @param error_func: parser's error function
+    @return: the defines
+    """
+    defines: Dict[str, str] = {}
+    for define in define_args:
+        if '=' not in define:
+            error_func(f"-D expects NAME=VALUE, got {define!r}")
+        name, _, value = (part.strip() for part in define.partition('='))
+        bad = bad_define_message(name, value)
+        if bad is not None:
+            error_func(f"-D expects NAME=VALUE: {bad}")
+        defines[name] = value
+    return defines
 
 
 def execute_assemble_run(args: argparse.Namespace, error_func: ErrorFunc) -> None:

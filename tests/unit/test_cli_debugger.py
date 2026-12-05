@@ -69,7 +69,7 @@ class TestDebuggerEndToEnd:
         assert breakpoint_handler.breakpoints, 'breakpoint was not resolved from the debug file'
         feed_answers(monkeypatch, answers)
         statistics = fjm_run.run(
-            fjm_path, io_device=FixedIO(b''), print_time=False, breakpoint_handler=breakpoint_handler
+            fjm_path, io_device=FixedIO(b''), show_progress=False, breakpoint_handler=breakpoint_handler
         )
         return statistics, breakpoint_handler
 
@@ -102,6 +102,19 @@ class TestDebuggerEndToEnd:
         # 'skip 0x2' arms next_break at op_counter + 2; the program loops to termination after
         statistics, _ = self.run_with_breakpoint(tmp_path, monkeypatch, ['skip 0x2', 'ca'])
         assert statistics.termination_cause == TerminationCause.Looping
+
+    @pytest.mark.parametrize('count, refused', [('1', False), ('0', True), ('-1', True)])
+    def test_skip_needs_a_positive_count(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        count: str,
+        refused: bool,
+    ) -> None:
+        statistics, _ = self.run_with_breakpoint(tmp_path, monkeypatch, [f'skip {count}', 'ca'])
+        assert statistics.termination_cause == TerminationCause.Looping
+        assert (f'skip needs a positive count, got {count}.' in capsys.readouterr().out) == refused
 
     def test_unknown_command_reprompts(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]

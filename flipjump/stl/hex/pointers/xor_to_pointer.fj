@@ -1,9 +1,10 @@
 ns hex {
-    //  Time Complexity: w(0.5@+2)  + @
-    // Space Complexity: w(0.5@+14) + @
+    //  Time Complexity: w(0.5@+4)  + @
+    // Space Complexity: w(0.5@+22) + @
     //   like:  *ptr;
     //   Flip the address the pointer points to.
     // ptr is a hex[:w/4] that holds an address.
+    // @requires stl.ptr_init (or stl.startup_and_init_all).
     def ptr_flip ptr @ cleanup < hex.pointers.to_flip {
         wflip hex.pointers.to_flip+w, cleanup
 
@@ -16,12 +17,12 @@ ns hex {
     }
 
 
-    //  Time Complexity: w(0.5@+2)  + @+6
-    // Space Complexity: w(0.5@+14) + @+6
-    // The stl.comp_flip_if executes in ~##w, which should be much less than @/2 operations.
+    //  Time Complexity: w(0.5@+4)  + @+6
+    // Space Complexity: w(0.5@+22) + @+6
     //   like:  (*ptr)+dbit;
     //   Flip the address dbit-ahead of what the pointer points to.
     // ptr is a hex[:w/4] that holds an address, which we assume is dw-aligned.
+    // @requires stl.ptr_init (or stl.startup_and_init_all).
     def ptr_flip_dbit ptr < .pointers.to_flip {
         wflip .pointers.to_flip, dbit
         .ptr_flip ptr
@@ -29,58 +30,79 @@ ns hex {
     }
 
 
-    //  Time Complexity: w(0.5@+2)  + 5@+12
-    // Space Complexity: w(0.5@+14) + 5@+76
+    //  Time Complexity: w(0.5@+4)  + 5@+12
+    // Space Complexity: w(0.5@+22) + 5@+76
     //   like:  hex.xor *ptr, hex
     // ptr is a hex[:w/4] that holds an address, which we assume is an hex-variable, which is dw-aligned.
+    // @requires stl.ptr_init (or stl.startup_and_init_all).
     def xor_hex_to_ptr ptr, hex {
         .pointers.set_flip_pointer ptr
         .pointers.xor_hex_to_flip_ptr hex
     }
 
-    //  Time Complexity: w(0.5@+2)  + 10@+24
-    // Space Complexity: w(0.5@+14) + 10@+152
+    //  Time Complexity: w(0.5@+4)  + 10@+24
+    // Space Complexity: w(0.5@+22) + 10@+152
     //   like:  hex.xor *ptr, hex[:2]
     // ptr is a hex[:w/4] that holds an address, which we assume is an hex-variable, which is dw-aligned.
+    // @requires stl.ptr_init (or stl.startup_and_init_all).
     def xor_byte_to_ptr ptr, hex {
         .pointers.set_flip_pointer ptr
         .pointers.xor_byte_to_flip_ptr hex
     }
 
-    //  Time Complexity: n(w(0.5@+2)  + 14@+26)
-    // Space Complexity: n(w(0.9@+17) + 10@+131)
+    //  Time Complexity: w(0.5@+4) + n(7@+18)
+    // Space Complexity: n((w-#w)(@+18) + 5@+76)
     //   like:  hex.xor *ptr[:n], hex[:n]
     // ptr is a hex[:w/4] that holds an address, which we assume is an hex-variable, which is dw-aligned.
+    // @Assumes: n >= 1, and hex does not overlap ptr.
+    // @requires stl.ptr_init (or stl.startup_and_init_all).
     def xor_hex_to_ptr n, ptr, hex {
-        rep(n, i) .pointers.xor_hex_to_ptr_and_inc ptr, hex + i*dw
-        .ptr_sub ptr, n
+        assert n >= 1, "hex.xor_hex_to_ptr: n must be at least 1"
+        .pointers.set_flip_pointer ptr
+        .pointers.xor_hex_to_flip_ptr hex
+        rep(n-1, i) .pointers.advance_and_xor_to_flip_ptr 1, hex + (i+1)*dw
     }
 
-    //  Time Complexity: n(w(0.5@+2)  + 19@+38)
-    // Space Complexity: n(w(0.9@+17) + 15@+207)
+    //  Time Complexity: w(0.5@+4) + n(12@+30)
+    // Space Complexity: n((w-#w)(@+18) + 10@+152)
     //   like:  hex.xor *ptr[:n], hex[:2n]
     // ptr is a hex[:w/4] that holds an address, which we assume is an hex-variable, which is dw-aligned.
+    // @Assumes: n >= 1, and hex does not overlap ptr.
+    // @requires stl.ptr_init (or stl.startup_and_init_all).
     def xor_byte_to_ptr n, ptr, hex {
-        rep(n, i) .pointers.xor_byte_to_ptr_and_inc ptr, hex + i*2*dw
-        .ptr_sub ptr, n
+        assert n >= 1, "hex.xor_byte_to_ptr: n must be at least 1"
+        .pointers.set_flip_pointer ptr
+        .pointers.xor_byte_to_flip_ptr hex
+        rep(n-1, i) .pointers.advance_and_xor_to_flip_ptr 2, hex + (i+1)*2*dw
     }
 
     ns pointers {
-        //  Time Complexity: w(0.5@+2)  + 14@+26
-        // Space Complexity: w(0.9@+17) + 10@+131
+        //  Time Complexity: h(5@+12) + 2@+6
+        // Space Complexity: (w-#w)(@+18) + h(5@+76)
+        //   the armed fields += 2w;  then *armed ^= hex[:h]      (h is 1 or 2)
+        // @requires stl.ptr_init (or stl.startup_and_init_all).
+        def advance_and_xor_to_flip_ptr h, hex {
+            .advance
+            rep(h, i) .xor_hex_to_flip_ptr hex+i*dw, 4*i
+        }
+
+        //  Time Complexity: w(0.5@+4)  + 12@+41
+        // Space Complexity: w(0.88@+25) + 8@+131
         //   like:  hex.xor *ptr, hex
         //          ptr += dw
         // ptr is a hex[:w/4] that holds an address, which we assume is an hex-variable, which is dw-aligned.
+        // @requires hex.add.init (or hex.init) and stl.ptr_init (or stl.startup_and_init_all).
         def xor_hex_to_ptr_and_inc ptr, hex {
             ..xor_hex_to_ptr ptr, hex
             ..ptr_inc ptr
         }
 
-        //  Time Complexity: w(0.5@+2)  + 19@+38
-        // Space Complexity: w(0.9@+17) + 15@+207
+        //  Time Complexity: w(0.5@+4)  + 17@+53
+        // Space Complexity: w(0.88@+25) + 13@+207
         //   like:  hex.xor *ptr, hex[:2]
         //          ptr += dw
         // ptr is a hex[:w/4] that holds an address, which we assume is an hex-variable, which is dw-aligned.
+        // @requires hex.add.init (or hex.init) and stl.ptr_init (or stl.startup_and_init_all).
         def xor_byte_to_ptr_and_inc ptr, hex {
             ..xor_byte_to_ptr ptr, hex
             ..ptr_inc ptr
@@ -92,19 +114,29 @@ ns hex {
         //   xors (the parameter hex) to the hex pointed by the memory-word hex.pointers.to_flip.
         //   use after:  .pointers.set_flip_pointer ptr
         //   does:       .xor *ptr, hex    (as it uses the address in to_flip)
-        // It assumes that the value in the memory-word to_flip is a dw-aligned address to an hex-variable.
+        // @Assumes: to_flip holds the dw-aligned address of a hex.
         def xor_hex_to_flip_ptr hex {
             .xor_hex_to_flip_ptr hex, 0
         }
 
         //  Time Complexity: 10@+24
         // Space Complexity: 10@+152
-        //   xors (the byte hex[2:]) to the byte pointed by the memory-word hex.pointers.to_flip.
+        //   xors (the byte hex[:2]) to the byte pointed by the memory-word hex.pointers.to_flip.
         //   use after:  .pointers.set_flip_pointer ptr
         //   does:       .xor *ptr, hex[:2]    (as it uses the address in to_flip)
-        // It assumes that the value in the memory-word to_flip is a dw-aligned address to an hex-variable.
+        // @Assumes: to_flip holds the dw-aligned address of a hex.
         def xor_byte_to_flip_ptr hex {
             rep(2, i) .xor_hex_to_flip_ptr hex+i*dw, 4*i
+        }
+
+        //  Time Complexity: B(1.25@+3)      // B = PTR_WIDE
+        // Space Complexity: B(1.25@+19)
+        //   xors a whole cell (B/4 hexes) to the cell pointed by hex.pointers.to_flip.
+        //   use after:  .pointers.set_flip_and_jump_pointers ptr
+        //   does:       .xor *ptr, hex[:B/4]    (as it uses the address in to_flip)
+        // @Assumes: to_flip holds the dw-aligned address of a cell.
+        def xor_cell_to_flip_ptr hex {
+            rep(hex.pointers.PTR_WIDE/4, i) .xor_hex_to_flip_ptr hex+i*dw, 4*i
         }
 
         //  Time Complexity: 5@+12
@@ -112,8 +144,8 @@ ns hex {
         //   xors (the parameter hex, shifted left by bit_shift) to the hex/byte pointed by the memory-word hex.pointers.to_flip.
         //   use after:  .pointers.set_flip_pointer ptr
         //   does:       .xor *ptr, hex<<bit_shift    (as it uses the address in to_flip)
-        // It assumes that the value in the memory-word to_flip is a dw-aligned address to an hex-variable.
-        // bit_shift is a constant that's assumed to be divisible by 4.
+        // @Assumes: to_flip holds the dw-aligned address of a hex.
+        // bit_shift is a constant.
         // @Assumes: bit_shift is divisible by 4.
         def xor_hex_to_flip_ptr hex, bit_shift @ prepare_flip_bit0, prepare_flip_bit1, prepare_flip_bit2, prepare_flip_bit3, \
                 after_flip_bit0, after_flip_bit1, after_flip_bit2, after_flip_bit3,  cleanup  < hex.pointers.to_flip {
@@ -147,10 +179,11 @@ ns hex {
         }
     }
 
-    //  Time Complexity: w(1.5@+5)
-    // Space Complexity: w(1.5@+17)
+    //  Time Complexity: w(1.5@+7)
+    // Space Complexity: w(1.5@+25)
     //   like:  wflip *ptr, value
     // ptr is a hex[:w/4] that holds an address, which we assume is w-aligned.
+    // @requires stl.ptr_init (or stl.startup_and_init_all).
     def ptr_wflip ptr, value {
         .pointers.set_flip_pointer ptr
         rep(w, i) .pointers.advance_by_one_and_flip__ptr_wflip (#(i^((i+1)%w))), (value>>i)&1
@@ -158,6 +191,7 @@ ns hex {
     ns pointers {
         // Advances *to_flip by 1 (which takes n flips, from bit0 to bit1, bit2,...).
         // If do_flip (value) isn't 0 - then make a flip, like:  to_flip;advance.
+        // @requires stl.ptr_init (or stl.startup_and_init_all).
         def advance_by_one_and_flip__ptr_wflip n, do_flip @ cleanup, advance < hex.pointers.to_flip {
             stl.comp_if0 do_flip, advance
             wflip hex.pointers.to_flip+w, cleanup, hex.pointers.to_flip
@@ -170,10 +204,11 @@ ns hex {
         }
     }
 
-    //  Time Complexity: w(1.5@+5)
-    // Space Complexity: w(1.5@+17)
+    //  Time Complexity: w(1.5@+7)
+    // Space Complexity: w(1.5@+25)
     //   like:  wflip (*ptr)+w, value
     // ptr is a hex[:w/4] that holds an address, which we assume is dw-aligned.
+    // @requires stl.ptr_init (or stl.startup_and_init_all).
     def ptr_wflip_2nd_word ptr, value {
         ptr+dbit + ((#w-1)/4)*dw + (#w-1)%4;
         hex.ptr_wflip ptr, value

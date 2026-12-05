@@ -1,0 +1,69 @@
+// D24: a 40-op table is too wide for a slot, so it stays inline and the pool holds a copy of it, which its labels
+// name. `arm - 40*dw + w` is entry 0's jump word, reached through the label after the table: without the pool the
+// wflip retargets entry 0 and the program prints A; with the pool it would flip the inline ops, which nothing jumps
+// through any more, and the program would print G. An operand of another label that lands in the inline ops of a
+// copied table is refused.
+ns wide {
+  ns __relocatable__ {
+    def table start, good, bad {
+      start:
+        ;good
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+    }
+  }
+}
+startup
+    ;arm
+    pad 64
+    wide.__relocatable__.table wide_start, good, bad
+arm:
+    wflip y+w, wide_start
+    wflip arm - 40*dw + w, good ^ alt
+y:  ;0
+good:
+    outc 71
+    halt
+alt:
+    outc 65
+    halt
+bad:
+    outc 66
+    halt

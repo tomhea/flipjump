@@ -103,7 +103,8 @@ class RunStatistics:
         self.pause_timer = self.PauseTimer()
 
     def get_run_time(self) -> float:
-        return time() - self._start_time - float(self.pause_timer.paused_time)
+        # the native engine times its pauses with its own clock, which can count a little more than time() did
+        return max(0.0, time() - self._start_time - float(self.pause_timer.paused_time))
 
     def register_op_address(self, ip: int) -> None:
         if self.last_ops_addresses is not None:

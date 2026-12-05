@@ -2,14 +2,15 @@
 
 
 ns stl {
-    // NOTE: must be placed just after the startup, so that the read_ptr_byte_table will be in address 256.
-    // Complexity: 2.5w+263
+    // NOTE: must be placed just after the startup, so that the read_ptr_narrow_table will be in address 256.
+    // Complexity: 2.5w + 2^C + B/4 + 5    (default: 423)
+    // C = PTR_CELL_BITS, B = PTR_WIDE (a wide table adds 2^B+1).
     def ptr_init {
         hex.pointers.ptr_init
         bit.pointers.ptr_init
     }
 
-    // Space Complexity: n+w/4
+    // Space Complexity: n+w/4 + 330
     //   Initializes a stack of size n (maximal capacity of n hexes / return-addresses).
     // n is the size of the stack.
     def stack_init n {
@@ -24,14 +25,15 @@ ns stl {
 
 // @requires the stack_init.
 ns stl {
-    //  Time Complexity: ~2.5w@  (exact: w(2.25@+10)   + 24@+51)
-    // Space Complexity: <3w@    (exact: w(2.625@+49) + 20@+231)
+    //  Time Complexity: ~2.5w@  (exact: w(2@+11)   + 20@+78)
+    // Space Complexity: <3w@    (exact: w(2.375@+50) + 16@+247)
     //   Saves the return address to the stack and jumps to the given "address".
     //   When returned, it removes the return-address from the stack.
     //
     // note: the pop_ret_address is for the future return (counts as space, but not time, complexity).
-    // @requires the stack_init.
-    // @Assumes: stack has room (caller-side responsibility).
+    // @requires hex.add.init & hex.sub.init (or hex.init), stl.ptr_init and the stack_init
+    //   (or stl.startup_and_init_all).
+    // @Assumes: the stack has room.
     def call address @ return_label {
         hex.push_ret_address return_label
         ;address
@@ -41,14 +43,15 @@ ns stl {
         hex.pop_ret_address return_label
     }
 
-    //  Time Complexity: <3w@  (exact: w(2.25@+10)  + 37@+57)
-    // Space Complexity: <3w@  (exact: w(2.625@+49) + 43@+251)
+    //  Time Complexity: <3w@  (exact: w(2@+11)  + 30@+100)
+    // Space Complexity: <3w@  (exact: w(2.375@+50) + 36@+269)
     //   Saves the return address to the stack and jumps to the given "address".
     //   When returned, it removes the return-address from the stack, and pops "params_stack_length" cells from the stack.
     //
     // note: the pop_ret_address is for the future return (counts as space, but not time, complexity).
-    // @requires the stack_init.
-    // @Assumes: stack has room (caller-side responsibility).
+    // @requires hex.add.init & hex.sub.init (or hex.init), stl.ptr_init and the stack_init
+    //   (or stl.startup_and_init_all).
+    // @Assumes: the stack has room.
     def call address, params_stack_length @ return_label {
         hex.push_ret_address return_label
         ;address
@@ -60,13 +63,13 @@ ns stl {
     }
 
 
-    //  Time Complexity: w(2@+7)      + 9@+23
-    // Space Complexity: w(2.375@+34) + 5@+67
+    //  Time Complexity: w(2@+11)      + 7@+37
+    // Space Complexity: w(2.375@+50) + 3@+67
     //   Returns to the calling function (gets the return-address from the top of the stack).
     //
     // note: jumps to the last-call's pop_ret_address (which this macro counts as time, but not space, complexity).
-    // @requires the stack_init.
-    // @Assumes: matched by a prior stl.call (stack non-empty).
+    // @requires stl.ptr_init and the stack_init (or stl.startup_and_init_all).
+    // @Assumes: a prior stl.call pushed the return address (the stack is not empty).
     def return < hex.pointers.sp {
         hex.ptr_jump hex.pointers.sp
     }
@@ -90,6 +93,7 @@ ns stl {
 ns stl {
     // Complexity: @-1
     //   Jumps to label, and saves the return address in the given "ret_reg" variable.
+    // @Assumes: ret_reg is a ";0" op, and is not used between the fcall and the next fret.
     def fcall label, ret_reg @ ret {
         wflip ret_reg+w, ret, label
         pad 2
@@ -99,7 +103,7 @@ ns stl {
 
     // Complexity: 1
     //   Return into the address written in the "ret_reg" variable.
-    // @Assumes: ret_reg contains a valid return address from a prior stl.fcall.
+    // @Assumes: ret_reg holds a return address from a prior stl.fcall, and its flip word is 0.
     def fret ret_reg {
         ;ret_reg
     }

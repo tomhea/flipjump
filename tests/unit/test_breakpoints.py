@@ -12,6 +12,7 @@ import pytest
 
 from flipjump.fjm.fjm_consts import FJMVersion
 from flipjump.fjm.fjm_writer import Writer
+from tests.unit.unit_utils import add_segment_with_data
 from flipjump.fjm.fjm_reader import Reader
 from flipjump.interpreter.debugging import breakpoints
 from flipjump.interpreter.debugging.breakpoints import (
@@ -109,7 +110,7 @@ class TestDebugActions:
 def build_reader_with_data(tmp_path: Path, data: 'list[int]', memory_width: int = 16) -> Reader:
     fjm_path = tmp_path / 'mem.fjm'
     writer = Writer(fjm_path, memory_width, FJMVersion.NormalVersion)
-    writer.add_simple_segment_with_data(0, data)
+    add_segment_with_data(writer, 0, data)
     writer.write_to_file()
     return Reader(fjm_path)
 
@@ -339,7 +340,7 @@ class TestDebuggerEndToEnd:
             [program],
             breakpoints_contains={'code_start'},
             io_device=FixedIO(b''),
-            print_time=False,
+            show_progress=False,
             print_termination=False,
         )
         assert statistics.termination_cause == TerminationCause.KeyboardInterrupt
@@ -361,7 +362,7 @@ class TestDebuggerEndToEnd:
             [program],
             breakpoints_contains={'code_start'},
             io_device=FixedIO(b''),
-            print_time=False,
+            show_progress=False,
             print_termination=False,
         )
         assert statistics.termination_cause == TerminationCause.Looping

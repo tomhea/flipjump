@@ -10,7 +10,7 @@
 [![GitHub](https://img.shields.io/github/license/tomhea/flipjump)](LICENSE)
 
 FlipJump is the simplest programming language.  
-Yet, it can do **any modern computation**. See the [C -> FlipJump compiler](https://github.com/tomhea/c2fj).
+Yet, it can do **any modern computation**. See the [C -> FlipJump compiler](https://github.com/tomhea/c2fj), and the [DOOM port](https://github.com/tomhea/doom-flipjump).
 
 **Try for yourself — [Online IDE](https://fj.tomhe.app).** No install needed.
 
@@ -27,6 +27,9 @@ Additionally, it provides a [**Python Library**](https://pypi.org/project/flipju
 
 This prime numbers program was coded only with FlipJump ([source](programs/prime_sieve.fj)):
 ![Printing prime numbers using only FlipJump](resources/prime_sieve.gif)
+
+This DOOM port was coded in FlipJump. See [DOOM-FlipJump](https://github.com/tomhea/doom-flipjump):
+[![DOOM running on FlipJump](resources/doom.webp)](https://github.com/tomhea/doom-flipjump)
 
 ## Hello, World!
 
@@ -104,7 +107,7 @@ pip install flipjump
 And jump right into the neat [**FlipJump Docs**](https://fjdocs.tomhe.app) site!
 
 You can also install it with its extras:
-- `flipjump[io]`: the interactive IO devices (e.g. pygame for the `--io pc` keyboard+screen window).
+- `flipjump[io]`: the interactive IO devices (pygame-ce, for the `--io pc` keyboard+screen window).
 - `flipjump[stats]`: support for viewing macro usage in an interactive graph.
 - `flipjump[tests]`: all the testing libraries needed.
 ```shell
@@ -133,8 +136,9 @@ fj hello_world.fj
 ![Hello World in FlipJump](resources/hello.gif)
 
   - The --no-stl flag tells the assembler not to include the standard library. for example: `fj programs/print_tests/hello_no-stl.fj --no-stl`.
-  - The `-w [WIDTH]` flag allows compiling the .fj files to a WIDTH-bits memory width. WIDTH is 64 by default.
+  - The `-w [WIDTH]` flag allows compiling the .fj files to a WIDTH-bits memory width. WIDTH is 64 by default, and can be any power of two from 8 (8, 16, 32, 64, 128, ... 32768). The native engine runs the widths up to 64; a wider program runs on the much slower pure-Python engine.
   - You can use the `-o` flag to save the assembled file for later use too.
+  - The `--pool-tables` flag compiles the program into fewer ops, by moving the stl's lookup tables into cheaper addresses ([the table pool](flipjump/README.md#the-table-pool)).
   - You can find all the different flags with `fj -h`.
 
 You can also **[Test the project](tests/README.md#run-the-tests)** with the project's tests, and with your own tests.
@@ -154,7 +158,7 @@ fj --run hello_world.fjm
 
 The interpreter has three engines:
 - **The native engine** (~300M fj-ops/s) - a C-extension, prebuilt in the official wheels
-  (Linux glibc/musl, macOS, Windows; every CPython >= 3.10), so a plain `pip install flipjump`
+  (Linux glibc/musl, macOS, Windows; every CPython >= 3.11), so a plain `pip install flipjump`
   already has it. it is used automatically whenever present (`FLIPJUMP_NO_NATIVE=1` disables it).
 - **The fast loop** (~4M fj-ops/s) - pure Python, the fallback when the native engine isn't built.
 - **The featured loop** - used for `--trace`/breakpoints, or with `--profile` for the full
@@ -173,18 +177,22 @@ The interpreter's IO is pluggable: `--io MODE` picks one complete IO device.
 fj --run program.fjm --io pc
 ```
 
-- **`--io standard`** (the default) - input/output over the terminal.
-- **`--io pc`** - an interactive window: live keyboard input **and** a scaled 256-color screen,
+- **`--io standard`** - input/output over the terminal.
+- **`--io pc`** - an interactive window: live keyboard input **and** a scaled screen,
   in one window the device owns (F11 toggles fullscreen, closing it stops the run). Needs
-  pygame (`pip install flipjump[io]`); works on Windows, Linux and macOS.
+  pygame-ce (`pip install flipjump[io]`), not upstream pygame (as it's not maintained anymore); works on
+  Windows, Linux and macOS.
+
+A program can also carry its io device in the `.fjm` ([run defaults](flipjump/README.md#run-defaults-in-the-fjm)).
 
 Each mode is one complete `IODevice` that owns all of its channels (and window, if any).
 Adding a new device (e.g. a windowed text console, or one that also
 drives speakers/printer) is one entry in `IO_MODES` (`io_devices/cli_devices.py`) plus its
 device class. Devices can also read the program's memory through the `DeviceMemory` hook
-(`IODevice.attach_memory`) - e.g. the screen reads pixel data straight from memory. Headless /
+(`IODevice.attach_memory`); the screen and keyboard protocols are
+[io_devices/README.md](flipjump/interpreter/io_devices/README.md). Headless /
 scripted devices (a scripted keyboard + PNG frames, a plain `InMemoryScreen`, ...) are built
-programmatically and passed to `fjm_run.run(io_device=...)` - e.g. `PcIO.headless(events, dir)`.
+programmatically and passed to `flipjump.run(io_device=...)` - e.g. `flipjump.PcIO.headless(events, dir)`.
 </details>
 
 ### How to Debug?
@@ -219,6 +227,7 @@ _You can also use the `flipjump.assemble_run_according_to_cmd_line_args(cmd_line
   - [fjm/](flipjump/fjm) - Tools for reading/writing .fjm (flipjump-memory) files.
   - [interpreter/fjm_run.py](flipjump/interpreter/fjm_run.py) - Interpreter + debugger for assembled fj files.
   - [interpreter/_fjcore.c](flipjump/interpreter/_fjcore.c) - The optional native engine: the run-loop in C (~100x faster than the pure-python loop).
+  - [native.py](flipjump/native.py) - The native engine's public names.
   - [assembler/](flipjump/assembler) - Components for assembling FlipJump code.
     - [fj_parser.py](flipjump/assembler/fj_parser.py) - Pythonic lex/yacc parser.
     - [preprocessor.py](flipjump/assembler/preprocessor.py) - Unwinds all macros and reps (repetitions).
@@ -289,4 +298,3 @@ If you want to contribute to this project, read the [CONTRIBUTING.md](CONTRIBUTI
 
 Actually, just writing your own flipjump programs and sharing them with the world is a great contribution to the community :)  
 Take a look at what the [standard library](flipjump/stl/README.md) offers ([stl docs](https://fjdocs.tomhe.app/stl/index.html)), and see some [example programs](programs) to get you inspired!
-

@@ -1,0 +1,14 @@
+// D21: with its table moved, the program's code ends exactly at 0x1000, a power of two, where end_label is declared.
+// An operand is an offset back from end_label. The pool starts above the program, not at end_label.
+startup
+    dead x
+    ;end_label - 0x240
+x:  ;0
+    rep(48, i) pad1
+  fin:
+    outc 65
+    halt
+end_label:
+def pad1 {
+    ;0
+}

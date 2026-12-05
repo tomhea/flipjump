@@ -1,10 +1,10 @@
 ns hex {
-    //  Time Complexity: 5@+26
-    // Space Complexity: 4@+52
+    //  Time Complexity: 4@+34
+    // Space Complexity: 4@+50
     //   .mul.add_carry_dst : res   +=   x * .mul.dst + .mul.add_carry_dst
     //
     // .mul.add_carry_dst, res, x, .mul.dst, they are all hex.
-    // @requires hex.add.init (or hex.init)
+    // @requires hex.add.init & hex.mul.init (or hex.init)
     def add_mul res, x @ ret < .mul.dst, .add.dst, .mul.ret, .tables.res {
         .xor .mul.dst+4, x
         .xor .add.dst, res
@@ -15,24 +15,23 @@ ns hex {
         .xor_zero res, .tables.res
     }
 
-    //  Time Complexity: n(5@+26)
-    // Space Complexity: n(4@+52)
+    //  Time Complexity: n(3@+38)
+    // Space Complexity: n(3@+54)
     //   res[n] += a[n] * b[1]
     //
-    // @requires hex.add.init (or hex.init)
-    def add_mul n, res, a, b < .mul.dst {
-        .mul.clear_carry
-        .xor .mul.dst, b
-        rep(n, i) .add_mul res+i*dw, a+i*dw
-        .xor .mul.dst, b
-        .mul.clear_carry
+    // @Assumes: b is not one of res's hexes, and res does not overlap a (res == a is fine).
+    // @requires hex.add.init & hex.mul.init (or hex.init)
+    def add_mul n, res, a, b {
+        rep(n > 0, i) .mul.chain n, res, a, b
+        rep(n == 0, i) .mul.clear_carry
     }
 
-    //  Time Complexity: n(6@+27)
-    // Space Complexity: n(5@+80)
+    //  Time Complexity: n(4@+39)
+    // Space Complexity: n(4@+82)
     //   x[n] *= 10
     //
-    // @requires hex.add.init (or hex.init)
+    // @requires hex.add.init & hex.mul.init (or hex.init)
+    // @Assumes: n >= 1.
     def mul10 n, x @ four, end {
         .add_mul n, x, x, four
         .shl_bit n, x
@@ -42,30 +41,30 @@ ns hex {
       end:
     }
 
-    //  Time Complexity: n^2(3@+7) + n*b(5@+26)
-    //       for n==b/2: n^2(5.5@+20)
-    // Space Complexity: n(21@+479)
+    //  Time Complexity: n*L(3@+7) + n*b(3@+38) + n(7@+50)
+    //       at worst (L == b == n): n^2(6@+45)
+    // Space Complexity: n(20@+481)
     //
     //   res[:n] = a[:n] * b[:n]
     //
-    // b is the minimum of #on-bits in a,b (b<n/2 on average, e.g. b=7 for n=16).
-    // @requires hex.add.init (or hex.init)
-    def mul n, res, a, b @ a_less_1bits, b_less_1bits, loop, after_add, dst, src, a_1bits, b_1bits, end {
+    // L = the hexes of the smaller operand, up to its top non-zero hex; b = how many of them are non-zero.
+    // @requires hex.add.init & hex.mul.init & hex.cmp.init (or hex.init)
+    // res,a,b are hex[:n]; res must not alias a or b.
+    // @Assumes: n >= 1.
+    def mul n, res, a, b @ a_smaller, b_smaller, loop, after_add, dst, src, end {
         .zero n, dst
         .zero n, src
         .zero n, res
 
-        // if a has less 1(on) bits - jump to a_less_1bits. else jump to b_less_1bits
-        .count_bits n, a_1bits, a
-        .count_bits n, b_1bits, b
-        .cmp ((#(n*4))+3)/4, a, b, a_less_1bits, a_less_1bits, b_less_1bits
+        // if a is the smaller (unsigned) - jump to a_smaller (a is the loop operand). else jump to b_smaller
+        .cmp n, a, b, a_smaller, a_smaller, b_smaller
 
-        a_less_1bits:
+        a_smaller:
         .xor n, dst, b
         .xor n, src, a
         ;loop
 
-        b_less_1bits:
+        b_smaller:
         .xor n, dst, a
         .xor n, src, b
 
@@ -81,23 +80,90 @@ ns hex {
 
       dst: hex.vec n
       src: hex.vec n
-      a_1bits: hex.vec ((#(n*4))+3)/4
-      b_1bits: hex.vec ((#(n*4))+3)/4
       end:
     }
 
     ns mul {
-        // Complexity: 3@+1
-        def clear_carry @ return < .ret, .add_carry_dst {
-            ..add.clear_carry
-            wflip .ret+w, return
-            .add_carry_dst+dbit+9; .add_carry_dst
-            pad 16
+        //  Time Complexity: 3@+24
+        // Space Complexity: 3@+9
+        // @requires hex.add.init & hex.mul.init (or hex.init)
+        def clear_carry @ return < .ret {
+            .chained_clear_carry 0
           return:
             wflip .ret+w, return
         }
 
-        //  Time Complexity: @+24 (when jumping to dst, until finished)
+        //  Time Complexity: n(3@+38)
+        // Space Complexity: n(3@+54)
+        //   res[n] += a[n] * b[1]
+        //
+        // @Assumes: n >= 1.
+        // @Assumes: b is not one of res's hexes.
+        // @requires hex.add.init & hex.mul.init (or hex.init)
+        def chain n, res, a, b @ head, tail, return < .dst, .ret, ..tables.res {
+            // init: b goes into .dst's low hex, where it stays for the whole chain, and the carry is cleared.
+            ..xor .dst, b
+            .chained_clear_carry 0
+          head:
+            // main: res[i] += a[i] * b + carry for every hex. Each step returns to where the next one starts, which
+            // first xors the result into the previous hex.
+            .chained_add_mul res, a, head
+            rep(n-1, i) .chain_step res+i*dw, res+(i+1)*dw, a+(i+1)*dw
+          tail:
+            // finish: the last hex gets its result, and the carry out is cleared.
+            ..xor_zero res+(n-1)*dw, ..tables.res
+            .chained_clear_carry tail
+          return:
+            // clear .ret, and take b out of .dst.
+            wflip .ret+w, return
+            ..xor .dst, b
+        }
+
+        //  Time Complexity: 2@+30      (2.5@+26 when prev_return is 0)
+        // Space Complexity: 2@+15      (2.5@+11 when prev_return is 0)
+        //   clear_carry as one step of a chain: it also moves .ret from prev_return to this macro's end.
+        // @Assumes: .ret holds prev_return (0 if it's clear), and no other uses of .ret (add_mul, mul, clear_carry)
+        //   runs until the chain clears it.
+        // @requires hex.add.init & hex.mul.init (or hex.init)
+        def chained_clear_carry prev_return @ return < .ret, .add_carry_dst {
+            ..add.clear_carry
+            wflip .ret+w, prev_return ^ return
+            .add_carry_dst+dbit+9; .add_carry_dst
+            pad 16
+          return:
+        }
+
+        //  Time Complexity: 2@+34
+        // Space Complexity: 2@+26
+        //   The chained form of add_mul: jumps to the add_mul flow of x, and returns to this macro's end,
+        //   with the result in hex.tables.res (not yet xored into res).
+        // @Assumes: .ret holds prev_return.
+        //
+        // res, x are hex.
+        // @requires hex.add.init & hex.mul.init (or hex.init)
+        def chained_add_mul res, x, prev_return @ return < .dst, ..add.dst, .ret {
+            ..xor .dst+4, x
+            ..xor ..add.dst, res
+            wflip .ret+w, prev_return ^ return, .dst
+            pad 16
+          return:
+        }
+
+        //  Time Complexity: 3@+38
+        // Space Complexity: 3@+54
+        //   prev_res ^= hex.tables.res;  hex.tables.res = 0
+        //   then chained_add_mul res, x (chained to the previous step's end).
+        // @Assumes: the previous step's end is this macro's start.
+        //
+        // prev_res, res, x are hex.
+        // @requires hex.add.init & hex.mul.init (or hex.init)
+        def chain_step prev_res, res, x @ start < ..tables.res {
+          start:
+            ..xor_zero prev_res, ..tables.res
+            .chained_add_mul res, x, start
+        }
+
+        //  Time Complexity: 32 (when jumping to dst, until finished)
         // Space Complexity: 1620+@
         // This is where the add_mul "truth" tables are.
         // @output-param ret: The return address. Jumps to it after finishing the add_mul flow.
@@ -179,6 +245,151 @@ ns hex {
 
 
           end:
+        }
+    }
+}
+
+
+
+// ---------- Truncated, Constant and Fixed-Point Multiplication
+
+
+ns hex {
+    //  Time Complexity: n^2(1.5@+19) + n(10.5@+73)
+    // Space Complexity: n^2(1.5@+27) + n(10.5@+102)
+    //   res[:n] = a[:n] * b[:n]    (the same result as hex.mul)
+    //
+    // The rows of the multiplication are written out one after the other, with no loop: row j adds a[:n-j] * b[j]
+    //   into res[j:n] (only the hexes that land inside res), and is skipped when b[j] is 0.
+    // res,a,b are hex[:n]; res must not alias a or b.
+    // @requires hex.add.init & hex.mul.init (or hex.init)
+    def mul_unrolled n, res, a, b {
+        .zero n, res
+        rep(n, j) .mul_unrolled.row n, j, res, a, b+j*dw
+    }
+    ns mul_unrolled {
+        //  Time Complexity: (n-j)(3@+38)
+        // Space Complexity: (n-j)(3@+54)
+        //   res[j:n] += wa[:n-j] * wbj    (skipped when wbj is 0)
+        // res is hex[:n], wa is hex[:n-j], wbj is a hex.
+        // @requires hex.add.init & hex.mul.init (or hex.init)
+        def row n, j, res, wa, wbj @ skip {
+            ..if0 wbj, skip
+            ..add_mul n-j, res+j*dw, wa, wbj
+          skip:
+        }
+    }
+
+    //  Time Complexity: (n+f)*L(3@+7) + (n+f)*b(3@+38) + n(13@+50) + f(9@+58)
+    //       at worst (L == b == n+f): (n+f)^2(6@+45)
+    // Space Complexity: n(26@+556) + f(22@+516)
+    //   integer view:          dst[:n] = (a[:n] * b[:n]) >> 4f    (signed)
+    //   Q-format fixed-point:  dst[:n] = a[:n] * b[:n]            (signed, with f fraction-hexes)
+    //
+    // It multiplies the operands sign-extended to n+f hexes (hex.mul): the hexes [f, n+f) of the product are dst, and
+    //   they depend on no hex above them. L and b are hex.mul's, of the smaller of the two extended operands.
+    // a,b,dst are signed Q-format hex[:n] with f fraction-hexes (dst may alias a/b).
+    // The result is truncated to n hexes (it wraps modulo 2^4n).
+    // @Assumes: 0 < f <= n.
+    // @requires hex.add.init & hex.mul.init & hex.cmp.init (or hex.init)
+    def fixed_mul n, f, dst, a, b @ wide_a, wide_b, product, end {
+        .mov n, wide_a, a
+        .sign_extend n+f, n, wide_a
+        .mov n, wide_b, b
+        .sign_extend n+f, n, wide_b
+        .mul n+f, product, wide_a, wide_b
+        .mov n, dst, product+f*dw
+        ;end
+
+      wide_a: .vec n+f
+      wide_b: .vec n+f
+      product: .vec n+f
+      end:
+    }
+
+    //  Time Complexity: (n+f)^2(1.5@+19)
+    // Space Complexity: (n+f)^2(1.5@+27)
+    //   integer view:          dst[:n] = (a[:n] * b[:n]) >> 4f    (signed)
+    //   Q-format fixed-point:  dst[:n] = a[:n] * b[:n]            (signed, with f fraction-hexes)
+    // The same result as hex.fixed_mul.
+    //
+    // a,b,dst are signed Q-format hex[:n] with f fraction-hexes (dst may alias a/b).
+    // @Assumes: 0 < f <= n.
+    // @requires hex.add.init & hex.mul.init (or hex.init)
+    def fixed_mul_unrolled n, f, dst, a, b @ wide_a, product, sign_hex, negative, positive, end {
+        .mov n, wide_a, a
+        .sign_extend n+f, n, wide_a
+        .zero n+f, product
+        rep(n, j) .mul_unrolled.row n+f, j, product, wide_a, b+j*dw
+        .sign n, b, negative, positive
+      negative:
+        rep(f, k) .mul_unrolled.row n+f, n+k, product, wide_a, sign_hex
+      positive:
+        .mov n, dst, product+f*dw
+        ;end
+
+      wide_a: .vec n+f
+      product: .vec n+f
+      sign_hex: .hex 0xf
+      end:
+    }
+
+    //  Time Complexity: n*d(3@+38) + n(3@) + d(7@+56)        (if c a power of two: at most n(6@+7))
+    // Space Complexity: n*d(3@+54) + n(3@+38) + d(7@+50)     (if c a power of two: at most n(6@+136))
+    //   dst[:n] = src[:n] * c    (c is a constant, c >= 0)
+    //
+    // d = how many of c's hex digits are non-zero (below 16^n).
+    //   A c that is a power of two (or 0) is done by shifts alone.
+    // dst,src are hex[:n] (dst may alias src).
+    // @requires hex.add.init & hex.mul.init (or hex.init)
+    // @Assumes: n >= 1.
+    def mul_const n, dst, src, c {
+        rep((c & (c-1)) == 0, _) .mul_const.by_shifts n, dst, src, c
+        rep((c & (c-1)) != 0, _) .mul_const.by_rows n, dst, src, c, (((#c)+3)/4 < n) ? ((#c)+3)/4 : n
+    }
+    ns mul_const {
+        //  Time Complexity: n(6@+7)       (at most: a shift by 4k+3 bits)
+        // Space Complexity: n(6@+136)
+        //   dst[:n] = src[:n] * c, for a c that is 0 or a power of two
+        def by_shifts n, dst, src, c {
+            rep(c == 0 || (#c) > 4*n, _) ..zero n, dst
+            rep(c != 0 && (#c) <= 4*n, _) .shifted n, dst, src, (#c)-1
+        }
+
+        //  Time Complexity: n(6@+7)       (at most: bits = 4k+3)
+        // Space Complexity: n(6@+136)
+        //   dst[:n] = src[:n] << bits
+        // bits is a constant.
+        def shifted n, dst, src, bits {
+            ..mov n, dst, src
+            rep(bits >= 4, _) ..shl_hex n, bits/4, dst
+            rep(bits%4, _) ..shl_bit n, dst
+        }
+
+        //  Time Complexity: n*d(3@+38) + n(3@) + d(7@+56)
+        // Space Complexity: n*d(3@+54) + n(3@+38) + d(7@+50)
+        //   dst[:n] = src[:n] * c
+        // implemented by a row for each non-zero hex digit of c. d = how many of them, below 16^n)
+        // digits is how many of c's hex digits have a row inside dst (at most n).
+        // @requires hex.add.init & hex.mul.init (or hex.init)
+        def by_rows n, dst, src, c, digits @ copy, digit_hexes, end {
+            ..mov n, copy, src
+            ..zero n, dst
+            rep(digits, j) .row n, j, dst, copy, digit_hexes+j*dw, (c>>(4*j))&0xf
+            ;end
+
+          copy: ..vec n
+          digit_hexes: ..vec digits, c
+          end:
+        }
+
+        //  Time Complexity: (n-j)(3@+38) + 7@+56       (nothing if digit is 0)
+        // Space Complexity: (n-j)(3@+54) + 7@+50
+        //   dst[j:n] += copy[:n-j] * digit
+        // digit is a constant, and digit_hex is a hex that holds it.
+        // @requires hex.add.init & hex.mul.init (or hex.init)
+        def row n, j, dst, copy, digit_hex, digit {
+            rep(digit != 0, _) ..add_mul n-j, dst+j*dw, copy, digit_hex
         }
     }
 }

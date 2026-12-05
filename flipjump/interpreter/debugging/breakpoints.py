@@ -120,45 +120,44 @@ def show_memory_address(
      or the closest label to it.
     """
     w = mem.memory_width
-
     if address % w != 0 or address < 0 or address >= (1 << w):
-        show_message(
-            body_message=f"Failed while trying to read {user_query}:\n"
-            f" The requested memory address ({address}) must be aligned"
-            f" (must be divisible by {w}),\n"
-            f" Can't be negative, and must be smaller than {hex(1 << w)}.",
-            title_message='Bad memory address',
-        )
-        return
-
-    try:
+        title, body = 'Bad memory address', _bad_memory_address_message(user_query, address, w)
+    else:
         variable_prefix, address, label_name = handle_read_f_j(variable_prefix, address, label_name, w)
+        title, body = _memory_reading(variable_prefix, user_query, address, mem, label_name)
+    show_message(body_message=body, title_message=title)
 
+
+def _bad_memory_address_message(user_query: str, address: int, w: int) -> str:
+    return (
+        f"Failed while trying to read {user_query}:\n"
+        f" The requested memory address ({address}) must be aligned"
+        f" (must be divisible by {w}),\n"
+        f" Can't be negative, and must be smaller than {hex(1 << w)}."
+    )
+
+
+def _memory_reading(
+    variable_prefix: Optional[Tuple[str, int, int]], user_query: str, address: int, mem: fjm_reader.Reader, label: str
+) -> Tuple[str, str]:
+    """Return the (title, body) that show the word at `address`, or the variable there if `variable_prefix` (see
+    show_memory_address), or why it could not be read. `label` ends the body."""
+    try:
         if variable_prefix is None:
-            memory_word_value = mem.get_word(address)
-            show_message(
-                body_message=f'Reading {user_query}:\n'
-                f'memory[{hex(address)}] = {memory_word_value}  (or {hex(memory_word_value)}).'
-                f'{label_name}',
-                title_message='Read Memory',
-            )
-            return
-
+            word = mem.get_word(address)
+            return 'Read Memory', f'Reading {user_query}:\nmemory[{hex(address)}] = {word}  (or {hex(word)}).{label}'
         value, first_address, last_address = calculate_variable_value(variable_prefix, address, mem)
-        show_message(
-            body_message=f'Reading the variable {user_query}:\n'
-            f'memory[{hex(first_address)}, {hex(last_address)})'
-            f' = {value}  (or {hex(value)}).'
-            f'{label_name}',
-            title_message='Reading FlipJump Variable',
+        return (
+            'Reading FlipJump Variable',
+            f'Reading the variable {user_query}:\n'
+            f'memory[{hex(first_address)}, {hex(last_address)}) = {value}  (or {hex(value)}).{label}',
         )
-
     except FlipJumpException as fje:
-        show_message(
-            body_message=f"Failed while trying to read {user_query}:\n"
+        return (
+            'Read Memory Failure',
+            f"Failed while trying to read {user_query}:\n"
             f"Failed to read address {address}, with the error: {fje}.\n"
             f"Maybe this memory region isn't initialized in the currently running .fjm?",
-            title_message='Read Memory Failure',
         )
 
 
@@ -274,39 +273,48 @@ class BreakpointHandler:
             line = ask_for_command('(debug, "h" for help) > ')
             if line is None:  # EOF / Ctrl+D
                 return ('exit', 0)
-            if not line:  # empty line - just re-prompt
-                continue
+            action = self.debug_action(line, mem)
+            if action is not None:
+                return action
 
-            tokens = line.split()
-            command, argument = tokens[0].lower(), (tokens[1] if len(tokens) > 1 else None)
+    def debug_action(self, line: str, mem: fjm_reader.Reader) -> Optional[Tuple[str, int]]:
+        """
+        Act on one line of the debugger prompt: show help or memory inline, or pick the action that resumes the run.
+        @return: (command, argument) as query_user_for_debug_action's, or None to prompt again.
+        """
+        tokens = line.split()
+        if not tokens:  # an empty line - just re-prompt
+            return None
+        command, argument = tokens[0].lower(), (tokens[1] if len(tokens) > 1 else None)
 
-            if command in ('h', 'help', '?'):
-                show_message(DEBUGGER_HELP, 'Debugger commands')
-            elif command in ('r', 'read'):
-                if argument is None:
-                    show_message("usage: read <address/label/:variable:>  ('help' lists the formats).", 'Debugger')
-                else:
-                    self.handle_read_memory(' '.join(tokens[1:]), mem)
-            elif command in ('s', 'step') and argument is None:
-                return ('step', 0)
-            elif command in ('s', 'skip') and argument is not None:
-                try:
-                    count = int(argument, 0)  # accepts decimal and 0x-hex
-                except ValueError:
-                    show_message(f"skip needs a number (decimal or 0x-hex), got {argument!r}.", 'Debugger')
-                    continue
-                if count <= 0:
-                    show_message(f"skip needs a positive count, got {count}.", 'Debugger')
-                    continue
-                return ('skip', count)
-            elif command in ('c', 'cont', 'continue') and argument is None:
-                return ('continue', 0)
-            elif command in ('c*', 'ca') or line.lower() == 'continue all':
-                return ('continue_all', 0)
-            elif command in ('q', 'quit', 'exit'):
-                return ('exit', 0)
+        if command in ('h', 'help', '?'):
+            show_message(DEBUGGER_HELP, 'Debugger commands')
+        elif command in ('r', 'read'):
+            if argument is None:
+                show_message("usage: read <address/label/:variable:>  ('help' lists the formats).", 'Debugger')
             else:
-                show_message(f"unknown command {line!r}. type 'h' (or 'help') for the commands.", 'Debugger')
+                self.handle_read_memory(' '.join(tokens[1:]), mem)
+        elif command in ('s', 'step') and argument is None:
+            return ('step', 0)
+        elif command in ('s', 'skip') and argument is not None:
+            try:
+                count = int(argument, 0)  # accepts decimal and 0x-hex
+            except ValueError:
+                show_message(f"skip needs a number (decimal or 0x-hex), got {argument!r}.", 'Debugger')
+                return None
+            if count <= 0:
+                show_message(f"skip needs a positive count, got {count}.", 'Debugger')
+                return None
+            return ('skip', count)
+        elif command in ('c', 'cont', 'continue') and argument is None:
+            return ('continue', 0)
+        elif command in ('c*', 'ca') or line.lower() == 'continue all':
+            return ('continue_all', 0)
+        elif command in ('q', 'quit', 'exit'):
+            return ('exit', 0)
+        else:
+            show_message(f"unknown command {line!r}. type 'h' (or 'help') for the commands.", 'Debugger')
+        return None
 
     def apply_debug_action(self, action: Tuple[str, int], op_counter: int) -> None:
         """

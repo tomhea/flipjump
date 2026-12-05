@@ -1,4 +1,6 @@
 # Note: add all job names to the deploy-status.needs.
+# Every job sets up through .github/actions/setup: Python (3.15 unless told), pip install (.[tests] unless told), and
+# with `native: true` the native engine built in the checkout.
 
 name: Tests
 
@@ -7,63 +9,55 @@ on:
   pull_request:
     branches:
       - main
+      - '1.*'
 
 # least-privilege GITHUB_TOKEN: these jobs only check out and run tests/linters,
 # so read-only access to the repo contents is all they need.
 permissions:
   contents: read
 
+# A new push to a pull request (or a branch) cancels the run of its previous push: only the newest commit's result
+# counts, and the older run would hold the runners the newer one waits for.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   COLUMNS: 120
 
 jobs:
+  # The regular .fj tests on every supported python, on the three systems.
   test_py_os_variations:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
         os: [windows-latest, ubuntu-latest, macos-latest]
-        python-version: ['3.10', '3.11', '3.12', '3.13', '3.14']
-
+        python-version: ['3.11', '3.12', '3.13', '3.14', '3.15']
     steps:
-    - uses: actions/checkout@v5
-    - name: Set up Python ${{ matrix.python-version }}
-      uses: actions/setup-python@v5
-      with:
-        python-version: ${{ matrix.python-version }}
-    - name: Install dependencies
-      run: |
-        python -m pip install --upgrade pip
-        pip install tox tox-gh-actions
-    - name: Test with tox py${{ matrix.python-version }}-${{ matrix.os }}
-      run: tox -v
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+        with:
+          python-version: ${{ matrix.python-version }}
+          install: tox tox-gh-actions
+      - name: Test with tox py${{ matrix.python-version }}-${{ matrix.os }}
+        run: tox -v
 
   linters_checkers:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
-        with:
-          python-version: 3.14
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install .[tests]
+      - uses: ./.github/actions/setup
       - name: Mypy, Flake, Bandit, Black
         run: tox -e mypy,flake8,bandit,black
 
+  # Every .fj test, on the pure-python loops (the tox jobs above run the regular ones on the native engine).
   test_full:
     runs-on: ubuntu-latest
+    env:
+      FLIPJUMP_NO_NATIVE: 1
     steps:
       - uses: actions/checkout@v5
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
-        with:
-          python-version: 3.14
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install .[tests]
+      - uses: ./.github/actions/setup
       - name: Test pytest
         run: |
           pytest --compile -n auto --all --ignore=tests/unit  --junitxml=./compile-test-results.xml
@@ -74,51 +68,141 @@ jobs:
         with:
           path: ./*-test-results.xml
 
-  # The assembler/interpreter unit-tests (tests/unit). They are pure-python and fast,
-  # so they run as their own job in parallel with the .fj compile/run tests. The
-  # --unit-tests flag marks the run as unrelated to the .fj compile/run tests, which
-  # lets it be parallelized with -n auto.
+  # The assembler/interpreter unit-tests (tests/unit), on the three systems and on the oldest supported python
+  # (Linux). The --unit-tests flag marks the run as unrelated to the .fj compile/run tests, which lets it be
+  # parallelized with -n auto.
   unit_tests:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python-version: ['3.15']
+        include:
+          - os: ubuntu-latest
+            python-version: '3.11'
     steps:
       - uses: actions/checkout@v5
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: ./.github/actions/setup
         with:
-          python-version: 3.14
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install .[tests]
+          python-version: ${{ matrix.python-version }}
+          native: true
       - name: Test pytest
-        run: pytest tests/unit --unit-tests --junitxml=./unit-test-results.xml
+        run: pytest tests/unit --unit-tests -n auto --junitxml=./unit-test-results.xml
+      - name: Show tests results
+        if: always() && matrix.os == 'ubuntu-latest' && matrix.python-version == '3.15'
+        uses: pmeier/pytest-results-action@main
+        with:
+          path: ./unit-test-results.xml
+
+  # The slow unit-tests (--slow), on Linux, in two parts of about the same length (one proof alone takes minutes).
+  # The second part takes every slow test outside the first one's file, so a new slow test needs no listing here.
+  slow_unit_tests:
+    name: slow_unit_tests (${{ matrix.part }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: relocation proof
+            tests: tests/unit/test_relocation_proof.py
+          - part: the rest
+            tests: tests/unit --ignore=tests/unit/test_relocation_proof.py
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+        with:
+          native: true
+      - name: Test pytest
+        run: pytest ${{ matrix.tests }} --unit-tests --slow -m slow -n auto --junitxml=./slow-unit-test-results.xml
       - name: Show tests results
         if: always()
         uses: pmeier/pytest-results-action@main
         with:
-          path: ./unit-test-results.xml
+          path: ./slow-unit-test-results.xml
+
+  # The catalog: the example programs that only the --catalog tests compile and run, on the native engine.
+  catalog_tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+        with:
+          native: true
+      - name: Test pytest
+        run: |
+          pytest --compile -n auto --catalog --ignore=tests/unit --junitxml=./catalog-compile-test-results.xml
+          pytest --run -n auto --catalog --ignore=tests/unit --junitxml=./catalog-run-test-results.xml
+
+  # The unit-tests on a native engine built with AddressSanitizer (gcc). The engine stops with a report that names
+  # the C line when it reads or writes outside the memory it allocated, or after it freed it - faults that the
+  # other jobs' engine runs through with nothing to show. Leaks are not checked (Python keeps memory until the
+  # process ends), and a huge allocation returns NULL, as without the sanitizer, rather than stop the run.
+  # 4 workers: each one holds the sanitizer's own memory.
+  sanitizer_tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+      - name: Build the native engine in place, with AddressSanitizer
+        env:
+          CFLAGS: -fsanitize=address -fno-omit-frame-pointer -g
+          LDFLAGS: -fsanitize=address
+        run: |
+          pip install setuptools
+          python setup.py build_ext --inplace --force
+          nm -D flipjump/interpreter/_fjcore*.so | grep -q __asan_init
+      - name: Test pytest
+        env:
+          ASAN_OPTIONS: detect_leaks=0:allocator_may_return_null=1
+        run: |
+          export LD_PRELOAD=$(gcc -print-file-name=libasan.so)
+          python -c "import flipjump, sys; sys.exit(not flipjump.is_native_engine_active())"
+          pytest tests/unit --unit-tests -n 4 --capture=sys
+
+  # flipjump as a user gets it: installed by pip (with its native engine), and run from outside the checkout.
+  installed_package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+        with:
+          install: .
+      - name: Run it from outside the checkout
+        working-directory: ${{ runner.temp }}
+        run: |
+          python -c "import flipjump, sys; sys.exit('${{ github.workspace }}' in flipjump.__file__)"
+          python ${{ github.workspace }}/tests/wheel_smoke.py
+          fj ${{ github.workspace }}/programs/print_tests/hello_world.fj
 
   # The interactive screen-window tests (pygame). pygame is an optional dependency
   # (the `io` extra), so it isn't in the main test deps - the window tests
   # importorskip it everywhere else. This job installs it (on a python with prebuilt
   # pygame wheels, which bundle SDL) and runs those tests headless (the tests force
   # SDL's dummy video driver), so the window backend keeps CI coverage.
+  # It runs on the three systems, and there test_real_window.py also opens a real window (on Linux: under xvfb).
   screen_tests:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    env:
+      FLIPJUMP_REAL_WINDOW_TESTS: 1
     steps:
       - uses: actions/checkout@v5
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: ./.github/actions/setup
         with:
-          python-version: '3.12'
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install .[tests,io]
+          install: .[tests,io]
       - name: Test pytest
-        run: pytest tests/unit/test_screen_window.py --unit-tests --junitxml=./screen-test-results.xml
+        shell: bash
+        run: >
+          ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }}
+          pytest tests/unit/test_screen_window.py tests/unit/test_real_window.py tests/unit/test_pygame_ce.py
+          tests/unit/test_devices_e2e.py tests/unit/test_screen_golden.py
+          --unit-tests --junitxml=./screen-test-results.xml
       - name: Show tests results
-        if: always()
+        if: always() && matrix.os == 'ubuntu-latest'
         uses: pmeier/pytest-results-action@main
         with:
           path: ./screen-test-results.xml
@@ -126,7 +210,8 @@ jobs:
   # This allows us to have a branch protection rule this entire workflow
   deploy-status:
     runs-on: ubuntu-latest
-    needs: [ test_py_os_variations, linters_checkers, test_full, unit_tests, screen_tests ]
+    needs: [ test_py_os_variations, linters_checkers, test_full, unit_tests, slow_unit_tests, catalog_tests,
+             sanitizer_tests, installed_package, screen_tests ]
     if: always()
     steps:
       - name: Successful deploy

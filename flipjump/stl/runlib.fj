@@ -2,6 +2,23 @@
 dw   = 2 * w    // double word size
 dbit = w + #w   // the bit-distance from the variable's start, to the bit/hex value (w + dw-width)
 
+ns hex {
+    ns pointers {
+        // The bits a pointed-to cell holds. ptr_init lays a 2^PTR_CELL_BITS-entry decoder table at op 2^PTR_CELL_BITS.
+        // It must be a multiple of 4, at least 8, and keep dbit+PTR_CELL_BITS below dw.
+        // Set it per build with:  fj ... -D hex.pointers.PTR_CELL_BITS=16
+        PTR_CELL_BITS = 8
+
+        // The bits hex.read_cell / hex.write_cell move, through a second, wider decoder table at op 2^PTR_WIDE_BITS.
+        // 0 means no second table. The other pointer macros keep the narrow table (and its lower cost).
+        // The same rules as PTR_CELL_BITS, and larger than it.
+        PTR_WIDE_BITS = 0
+
+        // The width hex.read_cell / hex.write_cell move.
+        PTR_WIDE = .PTR_WIDE_BITS > 0 ? .PTR_WIDE_BITS : .PTR_CELL_BITS
+    }
+}
+
 
 // More info about the FlipJump input / output in: https://esolangs.org/wiki/FlipJump#Input_/_Output
 
@@ -25,7 +42,8 @@ ns stl {
         ;0             // 2w;3w : sets the io_handler to address 0 (good for a future wflip)
     }
 
-    // Complexity: 2.5w+265
+    // Complexity: 2.5w + 2^C + B/4 + 7    (default: 425)
+    // C = PTR_CELL_BITS, B = PTR_WIDE (a wide table adds 2^B+1).
     // startup Macro - Should be the first piece of code in your program.
     //                 Inits the IO variable, and the pointers globals.
     //                 Jumps to the next instruction.
@@ -34,24 +52,28 @@ ns stl {
       code_start:
     }
 
-    // Complexity: 2.5w+265
+    // Complexity: 2.5w + 2^C + B/4 + 7    (default: 425)
+    // C = PTR_CELL_BITS, B = PTR_WIDE (a wide table adds 2^B+1).
     // startup Macro - Should be the first piece of code in your program.
     //                 Inits the IO variable, and the pointers globals.
     //                 Jumps to the given code_start.
     def startup_and_init_pointers code_start {
         stl.startup code_start
-        // NOTE: must be placed just after the startup, so that the read_ptr_byte_table will be in address 256.
+        // NOTE: must be placed just after the startup, so that the read_ptr_narrow_table will be in address 256.
         stl.ptr_init
     }
 
-    // Complexity: ~7000  (7026 for w=64, 6894 for w=16)
+    // Complexity: 6901 + 2.75w + 2^C + B/4 + @    (default: 7360)
+    // C = PTR_CELL_BITS, B = PTR_WIDE (a wide table adds 2^B+1).
     // startup Macro - Should be the first piece of code in your program.
     //                 Initialize anything needed for the standard library.
+    // It does not fit w=16: with its alignment pads it takes ~8700 ops of memory, and a w=16 memory holds 2048.
     def startup_and_init_all {
         .startup_and_init_all 100
     }
 
-    // Complexity: 6725 + 2.75w+@ + n
+    // Complexity: 6801 + 2.75w + 2^C + B/4 + @ + n    (default: 7260 + n)
+    // C = PTR_CELL_BITS, B = PTR_WIDE (a wide table adds 2^B+1).
     // startup Macro - Should be the first piece of code in your program.
     //                 Initialize anything needed for the standard library.
     // stack_bit_size is the size of the global-stack (will hold this number of hexes / return-addresses).
@@ -60,7 +82,8 @@ ns stl {
       code_start:
     }
 
-    // Complexity: 6725 + 2.75w+@ + n
+    // Complexity: 6801 + 2.75w + 2^C + B/4 + @ + n    (default: 7260 + n)
+    // C = PTR_CELL_BITS, B = PTR_WIDE (a wide table adds 2^B+1).
     // startup Macro - Should be the first piece of code in your program.
     //                 Initialize anything needed for the standard library.
     // stack_bit_size is the size of the global-stack (will hold this number of hexes / return-addresses).
