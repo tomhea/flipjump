@@ -142,16 +142,23 @@ def set_max_fps fps {
 ```
 
 ## Movable tables
-A lookup table that a dispatch jumps into can be declared movable: write it as a macro inside an `ns __relocatable__` namespace, and call it right after a `pad`. With a table pool (`fj --pool-tables`), the assembler may move the table to an address that is cheaper to jump to; without one, nothing changes.
+A lookup table can be declared movable: write it as a macro inside an `ns __relocatable__` namespace, and call it right after a `pad`. With a table pool (`fj --pool-tables`), the assembler may move it to an address that is cheaper to jump to.
 
 A movable table:
 - takes its start label as its first argument;
 - holds only labels and `a;b` ops (no `wflip`, no `$`);
-- is dispatched through one jump word: the one the `wflip` right after the call turns back off.
+- is jumped into through one jump word, which the `wflip` right after the call sets back to what it was.
 
-The program runs the same either way: if moving a table would change any operand, it stays in place.
+For example, `hex.exact_xor` (in [hex/logics.fj](hex/logics.fj)):
+```c
+    wflip src+w, switch, src    // add the table's address to src's jump word, and jump through it
+    pad 16
+    .exact_xor.__relocatable__.table switch, end, d3, d2, d1, d0
+  end:
+    wflip src+w, switch         // take the table's address out of src's jump word
+```
 
-For example, `hex.exact_xor` (in [hex/logics.fj](hex/logics.fj)) points `src`'s jump word at its table, `pad 16`s, calls `hex.exact_xor.__relocatable__.table`, and turns the word back off at `end`.
+Note that this feature is safe: a table moves only if the program runs the same with it moved (see [The Table Pool](../README.md#the-table-pool)).
 
 # Contribute
 
