@@ -10,13 +10,13 @@ This folder is the table-driven counterpart to `bit/`. Where `bit/`-macros work 
 | `memory.fj`             | `hex`, `vec`, `zero`, `mov`, `xor_by`, `set`, `swap`.                                             |
 | `logics.fj`             | `xor`, `xor_zero`, `double_xor`, `or`, `and`, `not`, plus the `exact_xor` family (`exact_xor` / `double_exact_xor` / `triple_exact_xor` / `quadrupled_exact_xor`: 1/2/3/4 destination groups) and its `address_and_variable_*` forms; the `sparse_*` forms (`sparse_xor`, `sparse_exact_xor`, `sparse_zero`, `sparse_mov`: their tables aligned to PAD ops); `or.init`, `and.init`. |
 | `math.fj`               | `add`, `add_constant`, `add_shifted`, `add.add_hex_shifted_constant`, `add.add_constant_with_leading_zeros`, `add.init` (and `sub`, with the same `sub` forms). |
-| `math_basic.fj`         | `inc`, `dec`, `neg`, `abs`, `inc1`, `dec1`, `inc.step`, `dec.step`, `add_count_bits`, `count_bits`, `sign_extend`. |
-| `mul.fj`                | `mul`, `mul10`, `add_mul`, `mul_unrolled`, `mul_const`, `fixed_mul`, `fixed_mul_unrolled`, plus the per-multiplication carry / init machinery (`mul.chain`, `mul.clear_carry`, `mul.chained_clear_carry`, `mul.chained_add_mul`, `mul.chain_step`, `mul.init`, `mul_unrolled.row`, `ns mul_const`). |
+| `math_basic.fj`         | `inc`, `dec`, `neg`, `abs`, `inc1`, `dec1`, `add_count_bits`, `count_bits`, `sign_extend`. |
+| `mul.fj`                | `mul`, `mul10`, `add_mul`, `mul_unrolled`, `mul_const`, `fixed_mul`, `fixed_mul_unrolled`, `mul.init`. |
 | `div.fj`                | `div` (unsigned), `idiv` (signed, with configurable remainder convention), and `fixed_div`.       |
-| `shifts.fj`             | `shl_bit`, `shr_bit`, `shl_hex`, `shr_hex`, plus the inline-table `shl_bit_once` / `shr_bit_once` helpers. |
-| `cond_jumps.fj`         | `if`, `if0`, `if1`, `if_flags`, `switch` (16-way), `sign`, `cmp` (3-way), `scmp` (signed), `cmp_eq_next`, `min`/`max`, `cmp.init`. |
+| `shifts.fj`             | `shl_bit`, `shr_bit`, `shl_hex`, `shr_hex`.                                                       |
+| `cond_jumps.fj`         | `if`, `if0`, `if1`, `if_flags`, `switch` (16-way), `sign`, `cmp` (3-way), `scmp` (signed), `min`/`max`, `cmp.init`. |
 | `input.fj`              | `input_hex`, `input` (1 hex / n hexes), `poll_key` (the keyboard device), `input_as_hex`, `input_dec_uint`/`input_dec_int`, `input_dec_uint_until`/`input_dec_int_until`. |
-| `output.fj`             | `output`, `print`, `print_as_digit`, `print_uint`, `print_int`, `print_digit`, `print_dec_uint`, `print_dec_int`. |
+| `output.fj`             | `output`, `print`, `print_as_digit`, `print_uint`, `print_int`, `print_dec_uint`, `print_dec_int`. |
 | `strings.fj`            | `input_ptr_line`, `print_ptr_text`, `print_ptr_line` (packed-byte line/text I/O), plus `fill_bytes` / `copy_bytes` block helpers. |
 | `casting.fj` *(root)*   | `bit2hex` / `hex2bit` — bridging the two namespaces.                                              |
 | `pointers/`             | The hex pointer subsystem (see below).                                                            |
