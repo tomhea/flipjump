@@ -116,6 +116,11 @@ def test_valid_strings_pack_correctly(string_literal: str, expected_bytes: List[
     assert _strings(string_literal) == [_pack(expected_bytes)]
 
 
+def test_a_string_ends_at_its_first_bare_quote() -> None:
+    assert _strings('"ab" , "c"') == [_pack([ord('a'), ord('b')]), ord('c')]
+    assert _strings(r'"a\"b" , "c"') == [_pack([ord('a'), 0x22, ord('b')]), ord('c')]
+
+
 @pytest.mark.parametrize(
     'bad_string',
     [

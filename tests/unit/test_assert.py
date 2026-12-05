@@ -38,6 +38,8 @@ def _refusal(tmp_path: Path, *lines: str) -> str:
         ('1 > 2', False),
         ('w == 64', True),
         ('w == 32', False),
+        ('"ab" == 0x6261', True),
+        ('"ab" == 0x6262', False),
         ('(1 <= 24 && 24 <= 16) || 24 == 24', True),
         ('(1 <= 20 && 20 <= 16) || 20 == 24', False),
     ],

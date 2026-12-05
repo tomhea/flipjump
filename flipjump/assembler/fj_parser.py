@@ -168,7 +168,7 @@ escape_chars = ''.join(k for k in char_escape_dict)
 char = fr'[\x20-\x5B\x5D-\x7E]|\\[{re.escape(escape_chars)}]|\\[xX][0-9a-fA-F]{{2}}'
 
 number_re = fr"({bin_num})|({hex_num})|('({char})')|({dec_num})"
-string_re = fr'"({char})*"'
+string_re = fr'"((?!")({char}))*"'  # ends at its first bare "
 
 
 def get_char_value_and_length(s: str) -> Tuple[int, int]:
