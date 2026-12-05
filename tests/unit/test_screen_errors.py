@@ -94,8 +94,7 @@ def test_screen_height(height: int) -> None:
 @pytest.mark.parametrize('width, height', [(4_097, 8_192), (8_192, 4_097), (65_534, 65_531)])
 def test_screen_pixels(width: int, height: int) -> None:
     assert rejected(ss.init_screen(width, height, 8)) == (
-        f'ScreenIO: init_screen (0x01) at output byte 0, frame 0: '
-        f'w * h = {width * height:,} pixels: must be at most 33,554,432'
+        'ScreenIO: init_screen (0x01) at output byte 0, frame 0: w * h must be at most 33,554,432'
     )
 
 

@@ -316,7 +316,7 @@ class InMemoryScreen(IODevice):
         if not 1 <= height <= MAX_HEIGHT:
             raise self._scr_exception(f'h = {height:,}: must be 1..{MAX_HEIGHT:,}')
         if width * height > MAX_PIXELS:
-            raise self._scr_exception(f'w * h = {width * height:,} pixels: must be at most {MAX_PIXELS:,}')
+            raise self._scr_exception(f'w * h must be at most {MAX_PIXELS:,}')
         if not 1 <= bpp <= 16 and bpp != FORMAT_RGB:
             raise self._scr_exception(f'format = {bpp}: must be 1-16 or 24')
         self._init_screen(width, height, bpp)
