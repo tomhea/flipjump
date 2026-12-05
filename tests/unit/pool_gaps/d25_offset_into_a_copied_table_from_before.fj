@@ -1,0 +1,66 @@
+// D25: D24 with the retargeting wflip before the table: `arm` is declared after it, so the operand is checked at
+// labels-resolve, and refused there.
+ns wide {
+  ns __relocatable__ {
+    def table start, good, bad {
+      start:
+        ;good
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+        ;bad
+    }
+  }
+}
+startup
+    wflip arm - 40*dw + w, good ^ alt
+    ;arm
+    pad 64
+    wide.__relocatable__.table wide_start, good, bad
+arm:
+    wflip y+w, wide_start
+y:  ;0
+good:
+    outc 71
+    halt
+alt:
+    outc 65
+    halt
+bad:
+    outc 66
+    halt

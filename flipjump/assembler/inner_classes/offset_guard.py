@@ -152,6 +152,8 @@ class OffsetGuard:
         # (start label, plain start) of the moved and copied tables (table_copied), as they moved or were copied
         self.moved_tables: List[Tuple[str, int]] = []
         self.tables: List[MovedTable] = []  # the placed tables, by start
+        # the inline (start, end, start label) of the copied tables, by start (not of those the pool had no room for)
+        self.copies: List[Tuple[int, int, str]] = []
         self.where = where
         self.emitting = emitting
         # inline address -> log2 of the alignment (in bits) a `pad` gave it
@@ -204,22 +206,24 @@ class OffsetGuard:
         self._cut(anchor, Cut(CUT_TABLE, table, anchor, shift, anchor))
         self.moved_tables.append((table, plain_start))
 
-    def table_copied(self, table: str, plain_start: int) -> None:
+    def table_copied(self, table: str, plain_start: int, start: int, end: int) -> None:
         """Record that a table stays at its place, `plain_start` (its address without the pool too), and that the
-        pool may place a copy of it: its labels then name the copy. `table` is its start label."""
+        pool may place a copy of it: its labels then name the copy. `table` is its start label. Its inline ops are at
+        [start, end): no operand of another label may land there (_shift_at), also not a label declared at `start`."""
         self.moved_tables.append((table, plain_start))
+        bisect.insort(self.copies, (start, end, table))
+        cuts_at_start = bisect.bisect_right(self.anchors, start) - bisect.bisect_left(self.anchors, start)
+        self._strand_labels_at(start, cuts_at_start)
 
     def tables_placed(self, extents: Iterable[Optional[Tuple[int, int]]], inline_end: int) -> None:
         """Record where the moved and copied tables went: `extents` are their (start, end), in the order they moved
         or were copied; None for a copy the pool had no room for. `inline_end` is where the pool starts, now that it
         is placed. The expansion is done: every segment is known, so the operands still pending are checked now."""
         self.inline_end = inline_end
-        placed = [
-            MovedTable(*extent, label, plain)
-            for extent, (label, plain) in zip(extents, self.moved_tables)
-            if extent is not None
-        ]
-        self.tables = sorted(placed)
+        tables = list(zip(extents, self.moved_tables))
+        self.tables = sorted(MovedTable(*extent, label, plain) for extent, (label, plain) in tables if extent)
+        unplaced = {label for extent, (label, _) in tables if extent is None}
+        self.copies = [copy for copy in self.copies if copy[2] not in unplaced]  # (such a table is its inline ops)
         self._close_the_expansion()
 
     def _close_the_expansion(self) -> None:
@@ -315,6 +319,11 @@ class OffsetGuard:
         index = bisect.bisect_right(self.tables, address, key=_start) - 1
         return self.tables[index] if index >= 0 and address < self.tables[index].end else None
 
+    def copy_at(self, address: int) -> Optional[str]:
+        """the start label of the copied table whose inline ops hold `address`, or None"""
+        index = bisect.bisect_right(self.copies, address, key=_start) - 1
+        return self.copies[index][2] if index >= 0 and address < self.copies[index][1] else None
+
     def alignment(self, address: int) -> int:
         """Return log2 of the alignment (in bits) of the table at `address`: a moved table's size, an inline table's
         `pad`."""
@@ -330,11 +339,14 @@ class OffsetGuard:
 
     def _shift_at(self, address: int) -> Optional[int]:
         """Return the shift of the op at `address`. None if no op of the plain program is there: a place in the pool
-        outside its tables, the padding of a `pad` that pads another number of ops, or a place past the end of a
-        segment whose plain place is in the next segment (once every segment is known)."""
+        outside its tables, the padding of a `pad` that pads another number of ops, a place past the end of a
+        segment whose plain place is in the next segment (once every segment is known), or the inline ops of a copied
+        table (the table is its copy in the pool)."""
         if address >= self.inline_end:
             table = self.table_at(address)
             return None if table is None else table.shift
+        if self.copies and self.copy_at(address) is not None:
+            return None
         piece = bisect.bisect_right(self.anchors, address)
         if piece == 0:
             return 0
@@ -419,6 +431,9 @@ class OffsetGuard:
             )
         if target >= self.inline_end:
             return self._lands_in_the_pool(target)
+        copy = self.copy_at(target)
+        if copy is not None:
+            return f'lands at {hex(target)}, inside the table {copy}, whose labels name its copy in the pool'
         shift = self._label_shift(label, address)
         if self._past_its_segment(target, shift):
             return self._lands_past_its_segment(target, shift)

@@ -174,7 +174,7 @@ class TableMover:
         # (a raw program's table may have no group: TablePool._place_cheapest)
         self.tables.add(group or '', ops_alignment, table_ops, site, NewSegment(0))  # placed once all are queued
         if kept is PoolReason.TOO_WIDE:
-            self._copy_inline(ops_alignment, table)
+            self._copy_inline(ops_alignment, table_ops, table)
         else:
             self._cut_out(ops_alignment, table_ops, table)
         self._emit_into_table_ops()
@@ -209,13 +209,15 @@ class TableMover:
         self.shift = plain_start + table_ops - data.curr_address // op_bits
         self.guard.table_moved(data.curr_address, table, self.shift * op_bits, plain_start * op_bits)
 
-    def _copy_inline(self, ops_alignment: int, table: str) -> None:
+    def _copy_inline(self, ops_alignment: int, table_ops: int, table: str) -> None:
         """Pad the inline code for the table just queued, as the program without the pool does: its ops go there too
         (end), and stay its place if the pool has no room left for them (TablePool._place_in_the_room_left)."""
         data = self.data
         data.align_current_address(ops_alignment)
         self.copies[len(self.tables.sizes) - 1] = data.curr_address
-        self.guard.table_copied(table, data.curr_address + self.shift * self.pool.op_bits)
+        op_bits = self.pool.op_bits
+        inline_end = data.curr_address + table_ops * op_bits
+        self.guard.table_copied(table, data.curr_address + self.shift * op_bits, data.curr_address, inline_end)
 
     def _emit_into_table_ops(self) -> None:
         """Start emitting the table just queued into table_ops, after its NewSegment, with addresses counted from
