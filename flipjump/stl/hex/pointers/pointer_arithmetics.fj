@@ -104,16 +104,16 @@ ns hex {
             ..add w/4, dst, ptr
         }
 
-        //  Time Complexity: sw(3@+9)
-        // Space Complexity: sw(3@+84)
-        //   x[:sw] <<= k
+        //  Time Complexity: n(3@+9)
+        // Space Complexity: n(3@+84)
+        //   x[:n] <<= k
         // k is a constant.
         // @Assumes: k >= 4.
-        def shl_index sw, x, k {
-            ..shl_hex sw, k/4, x
-            rep(k%4 == 3, i) ..shr_bit sw, x
-            rep(k%4 == 3, i) ..shl_hex sw, x
-            rep(k%4 == 3 ? 0 : k%4, i) ..shl_bit sw, x
+        def shl_index n, x, k {
+            ..shl_hex n, k/4, x
+            rep(k%4 == 3, i) ..shr_bit n, x
+            rep(k%4 == 3, i) ..shl_hex n, x
+            rep(k%4 == 3 ? 0 : k%4, i) ..shl_bit n, x
         }
     }
 }

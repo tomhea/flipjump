@@ -190,17 +190,17 @@ ns hex {
       end:
     }
 
-    //  Time Complexity: w(0.75@+5) + sw(7@+23) + nb(6@+32)     // sw = idx_n + ceil(#(nb*2w) / 4)  (at most w/4)
-    // Space Complexity: nb((w-#w)(@+18) + 4@+89)
-    //   dst[:2nb] = table[idx]    (the idx-th entry of a constant array of nb-byte entries)
+    //  Time Complexity: w(0.75@+5) + sw(7@+23) + n(6@+32)     // sw = idx_n + ceil(#(n*2w) / 4)  (at most w/4)
+    // Space Complexity: n((w-#w)(@+18) + 4@+89)
+    //   dst[:2n] = table[idx]    (the idx-th entry of a constant array of n-byte entries)
     //
-    // table is a constant address; entry k is the nb byte data-ops at table + k*nb*dw, little-endian
+    // table is a constant address; entry k is the n byte data-ops at table + k*n*dw, little-endian
     //   (byte i of the entry lands in dst[2i:2i+2]).
     // idx is an unsigned hex[:idx_n] (idx_n <= w/4); dst may alias idx.
     // @requires hex.init & stl.ptr_init
-    def read_entry_packed nb, dst, table, idx_n, idx @ ptr, end {
-        .pointers.entry_address ptr, table, nb, idx_n, idx
-        .read_byte nb, dst, ptr
+    def read_entry_packed n, dst, table, idx_n, idx @ ptr, end {
+        .pointers.entry_address ptr, table, n, idx_n, idx
+        .read_byte n, dst, ptr
         ;end
       ptr: .vec w/4
       end:

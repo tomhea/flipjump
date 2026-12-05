@@ -268,14 +268,14 @@ ns hex {
         rep(n, j) .mul_unrolled.row n, j, res, a, b+j*dw
     }
     ns mul_unrolled {
-        //  Time Complexity: (m-j)(3@+38)
-        // Space Complexity: (m-j)(3@+54)
-        //   res[j:m] += wa[:m-j] * wbj    (skipped when wbj is 0)
-        // res is hex[:m], wa is hex[:m-j], wbj is a hex.
+        //  Time Complexity: (n-j)(3@+38)
+        // Space Complexity: (n-j)(3@+54)
+        //   res[j:n] += wa[:n-j] * wbj    (skipped when wbj is 0)
+        // res is hex[:n], wa is hex[:n-j], wbj is a hex.
         // @requires hex.add.init & hex.mul.init (or hex.init)
-        def row m, j, res, wa, wbj @ skip {
+        def row n, j, res, wa, wbj @ skip {
             ..if0 wbj, skip
-            ..add_mul m-j, res+j*dw, wa, wbj
+            ..add_mul n-j, res+j*dw, wa, wbj
           skip:
         }
     }
