@@ -28,15 +28,15 @@ Offers macros for manipulating binary variables and vectors (i.e. numbers):
 
 - [memory.fj](bit/memory.fj) - bit/vec, zero, one, mov, swap
 - [cond_jumps.fj](bit/cond_jumps.fj) - if, cmp
-- [logics.fj](bit/logics.fj) - xor, xor_zero, or, and, not
+- [logics.fj](bit/logics.fj) - xor, or, and, not
 - [casting.fj](bit/casting.fj) - casting between bits and ascii
 - [input.fj](bit/input.fj) - input into bit variables
-- [output.fj](bit/output.fj) - output (a bit), print (bytes), print_str, print_as_digit; print as hex/decimal (print_hex_uint/int, print_dec_uint/int)
+- [output.fj](bit/output.fj) - output bits, bytes; print as hex/decimal
 - [shifts.fj](bit/shifts.fj) - bit-shift left/right, bit-rotate left/right
 - [math.fj](bit/math.fj) - inc, dec, add, sub
 - [mul.fj](bit/mul.fj) - mul10, mul, mul_loop
 - [div.fj](bit/div.fj) - div10, {i}div, {i}div_loop (i stands for signed)
-- [pointers.fj](bit/pointers.fj) - bit-vec pointers: ptr_flip, ptr_flip_dbit, ptr_wflip, ptr_wflip_2nd_word, ptr_jump, xor_to_ptr, xor_from_ptr, exact_xor_from_ptr, ptr_inc/ptr_dec; pointers init
+- [pointers.fj](bit/pointers.fj) - bit-vec pointers: flip, jump, xor_to, xor_from, inc/dec; pointers init
 
 ### [hex/](hex)
 Defines the `hex` data-structure (for hexadecimal variables).
