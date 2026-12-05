@@ -93,7 +93,7 @@ ns stl {
 ns stl {
     // Complexity: @-1
     //   Jumps to label, and saves the return address in the given "ret_reg" variable.
-    // @Assumes: ret_reg is an op `;0` between calls (so no recursion through the same ret_reg).
+    // @Assumes: ret_reg is a ";0" op, and is not used between the fcall and the next fret.
     def fcall label, ret_reg @ ret {
         wflip ret_reg+w, ret, label
         pad 2
