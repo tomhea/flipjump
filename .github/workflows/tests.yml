@@ -199,7 +199,8 @@ jobs:
         run: >
           ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }}
           pytest tests/unit/test_screen_window.py tests/unit/test_real_window.py tests/unit/test_pygame_ce.py
-          tests/unit/test_devices_e2e.py --unit-tests --junitxml=./screen-test-results.xml
+          tests/unit/test_devices_e2e.py tests/unit/test_screen_golden.py
+          --unit-tests --junitxml=./screen-test-results.xml
       - name: Show tests results
         if: always() && matrix.os == 'ubuntu-latest'
         uses: pmeier/pytest-results-action@main
