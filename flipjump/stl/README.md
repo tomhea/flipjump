@@ -61,7 +61,7 @@ Offers macros for manipulating hexadecimal variables and vectors (i.e. numbers):
 
 
 ### [casting.fj](casting.fj)
-Offers casting between bits and hexes: bit2hex, hex2bit.
+Offers casting between bits and hexes.
 
 ### [screen.fj](screen.fj)
 The screen device's commands, under `stl.screen` (output_bits, init_screen, define_palette, select_palette, builtin_palette, set_max_fps, set_window_title, set_window_icon_header, message_header, draw_raw_header, draw_collines_header, end_frame, end_command, present), as the [I/O devices README](../interpreter/io_devices/README.md) specifies them.
