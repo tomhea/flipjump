@@ -42,7 +42,8 @@ ns stl {
         ;0             // 2w;3w : sets the io_handler to address 0 (good for a future wflip)
     }
 
-    // Complexity: 2.5w+265, plus the pad to op 2^PTR_CELL_BITS (256) before the pointers' table
+    // Complexity: 2.5w + 2^C + B/4 + 7    (default: 425)
+    // C = PTR_CELL_BITS, B = PTR_WIDE (a wide table adds 2^B+1).
     // startup Macro - Should be the first piece of code in your program.
     //                 Inits the IO variable, and the pointers globals.
     //                 Jumps to the next instruction.
@@ -51,25 +52,28 @@ ns stl {
       code_start:
     }
 
-    // Complexity: 2.5w+265, plus the pad to op 2^PTR_CELL_BITS (256) before the pointers' table
+    // Complexity: 2.5w + 2^C + B/4 + 7    (default: 425)
+    // C = PTR_CELL_BITS, B = PTR_WIDE (a wide table adds 2^B+1).
     // startup Macro - Should be the first piece of code in your program.
     //                 Inits the IO variable, and the pointers globals.
     //                 Jumps to the given code_start.
     def startup_and_init_pointers code_start {
         stl.startup code_start
-        // NOTE: must be placed just after the startup, so that the read_ptr_byte_table will be in address 256.
+        // NOTE: must be placed just after the startup, so that the read_ptr_narrow_table will be in address 256.
         stl.ptr_init
     }
 
-    // Complexity: ~8700  (8686 for w=64, 8654 for w=32; ~2600 of them are alignment pads)
+    // Complexity: 6901 + 2.75w + 2^C + B/4 + @    (default: 7360)
+    // C = PTR_CELL_BITS, B = PTR_WIDE (a wide table adds 2^B+1).
     // startup Macro - Should be the first piece of code in your program.
     //                 Initialize anything needed for the standard library.
-    // It does not fit w=16: the init alone is ~8600 ops, and a w=16 memory holds 2048.
+    // It does not fit w=16: with its alignment pads it takes ~8700 ops of memory, and a w=16 memory holds 2048.
     def startup_and_init_all {
         .startup_and_init_all 100
     }
 
-    // Complexity: 5814 + 2.75w + n, plus ~2600 ops of alignment pads
+    // Complexity: 6801 + 2.75w + 2^C + B/4 + @ + n    (default: 7260 + n)
+    // C = PTR_CELL_BITS, B = PTR_WIDE (a wide table adds 2^B+1).
     // startup Macro - Should be the first piece of code in your program.
     //                 Initialize anything needed for the standard library.
     // stack_bit_size is the size of the global-stack (will hold this number of hexes / return-addresses).
@@ -78,7 +82,8 @@ ns stl {
       code_start:
     }
 
-    // Complexity: 5814 + 2.75w + n, plus ~2600 ops of alignment pads
+    // Complexity: 6801 + 2.75w + 2^C + B/4 + @ + n    (default: 7260 + n)
+    // C = PTR_CELL_BITS, B = PTR_WIDE (a wide table adds 2^B+1).
     // startup Macro - Should be the first piece of code in your program.
     //                 Initialize anything needed for the standard library.
     // stack_bit_size is the size of the global-stack (will hold this number of hexes / return-addresses).

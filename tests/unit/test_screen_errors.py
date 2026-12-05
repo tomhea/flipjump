@@ -14,7 +14,7 @@ from flipjump.interpreter.io_devices.ScreenIO import InMemoryScreen
 from flipjump.utils.exceptions import IODeviceException
 from tests.unit import screen_stream as ss
 
-COMMANDS = 'commands: 0x01-0x07, 0x10, 0x11, 0x1F'
+COMMANDS = 'commands: 0x01-0x08, 0x10, 0x11, 0x1F'
 
 
 def rejected(stream: bytes, device: Optional[InMemoryScreen] = None) -> str:
@@ -27,7 +27,7 @@ def rejected(stream: bytes, device: Optional[InMemoryScreen] = None) -> str:
 # ---------------------------------------------------------------- opcodes
 
 
-@pytest.mark.parametrize('opcode', [0x08, 0x0B, 0x0F, 0x12, 0x13, 0x14, 0x1E, 0x20, 0x23, 0x80, 0xFF])
+@pytest.mark.parametrize('opcode', [0x09, 0x0B, 0x0F, 0x12, 0x13, 0x14, 0x1E, 0x20, 0x23, 0x80, 0xFF])
 def test_unknown_opcode(opcode: int) -> None:
     assert rejected(ss.init_screen(4, 3, 8) + bytes([opcode])) == (
         f'ScreenIO: unknown (0x{opcode:02X}) at output byte 6, frame 0: '
@@ -91,9 +91,16 @@ def test_screen_height(height: int) -> None:
     )
 
 
+@pytest.mark.parametrize('width, height', [(4_097, 8_192), (8_192, 4_097), (65_534, 65_531)])
+def test_screen_pixels(width: int, height: int) -> None:
+    assert rejected(ss.init_screen(width, height, 8)) == (
+        'ScreenIO: init_screen (0x01) at output byte 0, frame 0: w * h must be at most 33,554,432'
+    )
+
+
 def test_the_largest_screens_are_accepted() -> None:
-    """the vacuity control of the two above: the limits themselves pass"""
-    for width, height in [(65_534, 1), (1, 65_531)]:
+    """the vacuity control of the three above: the limits themselves pass"""
+    for width, height in [(65_534, 1), (1, 65_531), (4_096, 8_192), (7_680, 4_320)]:
         device = InMemoryScreen()
         ss.feed(device, ss.init_screen(width, height, 1))
         assert (device.width, device.height) == (width, height)
@@ -102,7 +109,7 @@ def test_the_largest_screens_are_accepted() -> None:
 @pytest.mark.parametrize('screen_format', [0, 17, 20, 23, 25, 32, 255])
 def test_format(screen_format: int) -> None:
     assert rejected(ss.init_screen(4, 3, screen_format)) == (
-        f'ScreenIO: init_screen (0x01) at output byte 0, frame 0: format = {screen_format}: must be 1-16 or 24'
+        'ScreenIO: init_screen (0x01) at output byte 0, frame 0: format must be 1-16 or 24'
     )
 
 
@@ -368,6 +375,28 @@ def test_output_ends_inside_the_icon() -> None:
     assert ended(ss.init_screen(4, 3, 8) + bytes([0x05, 2, 2, 7])) == (
         'ScreenIO: set_window_icon (0x05) at output byte 6, frame 0, pixel (1, 0): '
         "the program's output ended inside set_window_icon (0x05): 32 of its bits read"
+    )
+
+
+def test_output_ends_inside_the_length_of_a_message() -> None:
+    assert ended(ss.init_screen(4, 3, 8) + bytes([0x08, 2])) == (
+        'ScreenIO: message (0x08) at output byte 6, frame 0: '
+        "the program's output ended inside message (0x08): 16 of its bits read"
+    )
+
+
+def test_output_ends_inside_the_payload_of_a_message() -> None:
+    # 2 payload bytes are due; one came (it looks like present), and 3 bits of the next
+    assert ended(ss.init_screen(4, 3, 8) + bytes([0x08, 2, 0, 0x1F]), extra_bits=3) == (
+        'ScreenIO: message (0x08) at output byte 6, frame 0: '
+        "the program's output ended inside message (0x08): 35 of its bits read"
+    )
+
+
+def test_output_ends_inside_a_message_before_init_screen() -> None:
+    assert ended(bytes([0x08])) == (
+        'ScreenIO: message (0x08) at output byte 0, frame 0: '
+        "the program's output ended inside message (0x08): 8 of its bits read"
     )
 
 

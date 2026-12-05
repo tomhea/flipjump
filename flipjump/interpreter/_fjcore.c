@@ -121,11 +121,9 @@ typedef struct {
     uint64_t page_cache_valid_start[16];
     uint64_t page_cache_valid_end[16];
 
-    SegmentRange* segments; /* sorted once storage is decided, not merged */
-    int segments_disjoint;  /* sorted and non-overlapping: flat_seg_contains may binary-search */
+    SegmentRange* segments; /* sorted by start, each non-empty, no two overlapping: add_segment keeps them so */
     Py_ssize_t segment_count;
     Py_ssize_t segment_capacity;
-    int segments_sorted;
 
     /* flat-storage mode (built at the first run when eligible; NULL = paged mode) */
     void* flat;           /* cell_bytes-wide cells: uint32_t at w<=32 (half the cache footprint), else uint64_t */
@@ -184,30 +182,40 @@ static int mem_grow_slots(MemoryObject* m)
     return 0;
 }
 
-static int segment_compare(const void* a, const void* b)
+/* the index of the first segment that starts at or after `start` (segment_count if none does) */
+static Py_ssize_t segment_position(const MemoryObject* m, uint64_t start)
 {
-    const SegmentRange* sa = (const SegmentRange*)a;
-    const SegmentRange* sb = (const SegmentRange*)b;
-    if (sa->start < sb->start) return -1;
-    if (sa->start > sb->start) return 1;
-    return 0;
-}
-
-static void mem_ensure_segments_sorted(MemoryObject* m)
-{
-    if (!m->segments_sorted) {
-        qsort(m->segments, (size_t)m->segment_count, sizeof(SegmentRange), segment_compare);
-        m->segments_sorted = 1;
+    Py_ssize_t lo = 0, hi = m->segment_count;
+    while (lo < hi) {
+        Py_ssize_t mid = lo + (hi - lo) / 2;
+        if (m->segments[mid].start < start) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
     }
+    return lo;
 }
 
-/* is the word-address inside any segment? (binary search) */
-static int word_is_valid(MemoryObject* m, uint64_t word_address)
+/* the segment that [start, end) overlaps, or NULL. `at` is the range's segment_position: no two segments
+   overlap, so only the two around it can overlap the range */
+static const SegmentRange* segment_overlapping(const MemoryObject* m, Py_ssize_t at, uint64_t start, uint64_t end)
+{
+    if (at > 0 && m->segments[at - 1].end > start) {
+        return &m->segments[at - 1];
+    }
+    if (at < m->segment_count && m->segments[at].start < end) {
+        return &m->segments[at];
+    }
+    return NULL;
+}
+
+/* is `word_address` inside any declared segment? */
+static inline int segments_contain(const MemoryObject* m, uint64_t word_address)
 {
     Py_ssize_t lo = 0, hi = m->segment_count - 1;
-    mem_ensure_segments_sorted(m);
     while (lo <= hi) {
-        Py_ssize_t mid = (lo + hi) / 2;
+        Py_ssize_t mid = lo + (hi - lo) / 2;
         if (word_address < m->segments[mid].start) {
             hi = mid - 1;
         } else if (word_address >= m->segments[mid].end) {
@@ -226,7 +234,6 @@ static void page_compute_validity(MemoryObject* m, uint64_t page_index, Page* pa
     uint64_t page_end = page_start + PAGE_WORDS;
     page->valid_start = 0;
     page->valid_end = 0;
-    mem_ensure_segments_sorted(m);
     for (Py_ssize_t i = 0; i < m->segment_count; i++) {
         uint64_t s = m->segments[i].start, e = m->segments[i].end;
         if (e <= page_start || s >= page_end) {
@@ -234,7 +241,7 @@ static void page_compute_validity(MemoryObject* m, uint64_t page_index, Page* pa
         }
         page->valid_start = (s > page_start) ? (s - page_start) : 0;
         page->valid_end = (e < page_end) ? (e - page_start) : PAGE_WORDS;
-        return; /* additional intersections are handled by the slow word_is_valid path */
+        return; /* additional intersections are handled by the slow segments_contain path */
     }
 }
 
@@ -299,7 +306,7 @@ static inline int access_check(MemoryObject* m, Page* page, uint64_t word_addres
     if (off >= page->valid_start && off < page->valid_end) {
         return 1;
     }
-    if (word_is_valid(m, word_address)) {
+    if (segments_contain(m, word_address)) {
         return 1;
     }
     if (!m->garbage_stop) {
@@ -327,35 +334,6 @@ static inline int flat_is_garbage(const MemoryObject* m, uint64_t value)
     return (m->w <= 32) ? (value == FLAT_GARBAGE_MAGIC32) : (value == FLAT_GARBAGE_MAGIC);
 }
 
-/* is `word_address` inside any declared segment? a binary search once mem_decide_storage proved the
-   ranges sorted and disjoint; linear otherwise */
-static inline int flat_seg_contains(const MemoryObject* m, uint64_t word_address)
-{
-    Py_ssize_t lo, hi;
-    if (!m->segments_sorted || !m->segments_disjoint) {
-        Py_ssize_t seg;
-        for (seg = 0; seg < m->segment_count; seg++) {
-            if (word_address >= m->segments[seg].start && word_address < m->segments[seg].end) {
-                return 1;
-            }
-        }
-        return 0;
-    }
-    lo = 0;
-    hi = m->segment_count - 1;
-    while (lo <= hi) {
-        Py_ssize_t mid = lo + (hi - lo) / 2;
-        if (word_address < m->segments[mid].start) {
-            hi = mid - 1;
-        } else if (word_address >= m->segments[mid].end) {
-            lo = mid + 1;
-        } else {
-            return 1;
-        }
-    }
-    return 0;
-}
-
 /* the flat cells, for the cold paths (the hot loop folds the cell width at compile time) */
 static FJ_ALWAYS_INLINE uint64_t flat_load(const MemoryObject* m, uint64_t i)
 {
@@ -377,7 +355,7 @@ static FJ_ALWAYS_INLINE void flat_store(MemoryObject* m, uint64_t i, uint64_t v)
    in-segment word that legitimately holds the magic value (kept, returns 0). */
 static inline int flat_garbage_check(MemoryObject* m, uint64_t word_address, uint64_t* value)
 {
-    if (flat_seg_contains(m, word_address)) {
+    if (segments_contain(m, word_address)) {
         return 0; /* the word really holds the magic constant - real data */
     }
     if (!flat_garbage(m, word_address)) {
@@ -543,19 +521,6 @@ static int mem_decide_storage(MemoryObject* m)
     if (!m->garbage_stop) {
         return 0; /* continue-mode: paged (the flat sentinel scheme needs garbage-stop) */
     }
-    /* sort once, before any op runs, so flat_seg_contains may binary-search */
-    mem_ensure_segments_sorted(m);
-    {
-        /* ...which also needs the ranges disjoint: add_segment appends without merging */
-        Py_ssize_t k;
-        m->segments_disjoint = 1;
-        for (k = 1; k < m->segment_count; k++) {
-            if (m->segments[k].start < m->segments[k - 1].end) {
-                m->segments_disjoint = 0;
-                break;
-            }
-        }
-    }
     {
         const char* no_flat = getenv("FLIPJUMP_NO_FLAT");
         if (no_flat && no_flat[0] == '1') {
@@ -720,8 +685,6 @@ static int Memory_init(PyObject* op, PyObject* args, PyObject* kwds)
     self->segments = NULL;
     self->segment_count = 0;
     self->segment_capacity = 0;
-    self->segments_sorted = 1;
-    self->segments_disjoint = 0;      /* proven in mem_decide_storage, never assumed */
     self->flat = NULL;
     self->cell_bytes = 8;
     self->flat_count = 0;
@@ -753,6 +716,8 @@ static void Memory_dealloc(PyObject* op)
 static PyObject* Memory_add_segment(MemoryObject* self, PyObject* args)
 {
     unsigned long long start_word, length_words;
+    const SegmentRange* overlapped;
+    Py_ssize_t at;
     if (!PyArg_ParseTuple(args, "KK", &start_word, &length_words)) {
         return NULL;
     }
@@ -760,6 +725,17 @@ static PyObject* Memory_add_segment(MemoryObject* self, PyObject* args)
        (memset/memcpy with a wild size) and the validity binary-search invariants */
     if (start_word + length_words < start_word) {
         PyErr_SetString(PyExc_ValueError, "segment range overflows the 64-bit word-address space");
+        return NULL;
+    }
+    if (length_words == 0) {
+        Py_RETURN_NONE; /* an empty range holds no word: it is not kept, and overlaps nothing */
+    }
+    at = segment_position(self, start_word);
+    overlapped = segment_overlapping(self, at, start_word, start_word + length_words);
+    if (overlapped) {
+        PyErr_Format(PyExc_ValueError, "the segment [%llu, %llu) overlaps the segment [%llu, %llu) (in words)",
+                     start_word, start_word + length_words,
+                     (unsigned long long)overlapped->start, (unsigned long long)overlapped->end);
         return NULL;
     }
     if (self->segment_count == self->segment_capacity) {
@@ -771,11 +747,11 @@ static PyObject* Memory_add_segment(MemoryObject* self, PyObject* args)
         self->segments = new_segments;
         self->segment_capacity = new_capacity;
     }
-    self->segments[self->segment_count].start = start_word;
-    self->segments[self->segment_count].end = start_word + length_words;
+    memmove(&self->segments[at + 1], &self->segments[at],
+            (size_t)(self->segment_count - at) * sizeof(SegmentRange));
+    self->segments[at].start = start_word;
+    self->segments[at].end = start_word + length_words;
     self->segment_count++;
-    self->segments_sorted = 0;
-    self->segments_disjoint = 0;      /* a new range may overlap an existing one */
     /* validity ranges of already-allocated pages may change - recompute them */
     if (self->slots) {
         for (uint64_t i = 0; i < self->slot_count; i++) {
@@ -794,7 +770,7 @@ static PyObject* Memory_set_word(MemoryObject* self, PyObject* args)
     if (!PyArg_ParseTuple(args, "KK", &word_address, &value)) {
         return NULL;
     }
-    if (self->flat && word_address < self->flat_count && flat_seg_contains(self, word_address)) {
+    if (self->flat && word_address < self->flat_count && segments_contain(self, word_address)) {
         flat_store(self, word_address, value & self->word_mask);
         Py_RETURN_NONE;
     }
@@ -816,7 +792,7 @@ static PyObject* Memory_get_word(MemoryObject* self, PyObject* args)
     if (!PyArg_ParseTuple(args, "K", &word_address)) {
         return NULL;
     }
-    if (self->flat && word_address < self->flat_count && flat_seg_contains(self, word_address)) {
+    if (self->flat && word_address < self->flat_count && segments_contain(self, word_address)) {
         return PyLong_FromUnsignedLongLong(flat_load(self, word_address));
     }
     /* out-of-segment (or paged mode): page-backed - see set_word */
@@ -1941,7 +1917,8 @@ static PyMethodDef module_methods[] = {
 
 static PyMethodDef Memory_methods[] = {
     {"add_segment", (PyCFunction)Memory_add_segment, METH_VARARGS,
-     "add_segment(start_word_address, length_words) - declare a valid memory segment"},
+     "add_segment(start_word_address, length_words) - declare a valid memory segment. One that overlaps a\n"
+     "declared segment is a ValueError"},
     {"set_word", (PyCFunction)Memory_set_word, METH_VARARGS, "set_word(word_address, value)"},
     {"get_word", (PyCFunction)Memory_get_word, METH_VARARGS, "get_word(word_address) -> value"},
     {"set_words", (PyCFunction)Memory_set_words, METH_VARARGS, "set_words(start_word_address, values)"},

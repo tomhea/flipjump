@@ -54,7 +54,7 @@ Offers macros for manipulating hexadecimal variables and vectors (i.e. numbers):
 - [shifts.fj](hex/shifts.fj) - shl_bit/shr_bit (by 1 bit), shl_hex/shr_hex (by hexes)
 - [math_basic.fj](hex/math_basic.fj) - inc/dec, neg, abs, count_bits, sign_extend
 - [math.fj](hex/math.fj) - add/sub, {add/sub}_shifted, {add/sub}_constant, {add/sub}_hex_shifted_constant
-- [mul.fj](hex/mul.fj) - add_mul, mul (works for signed & unsigned), mul10, mul_low, mul_const, fixed_mul{_low} (signed fixed-point)
+- [mul.fj](hex/mul.fj) - add_mul, mul (works for signed & unsigned), mul10, mul_unrolled, mul_const, fixed_mul{_unrolled} (signed fixed-point)
 - [div.fj](hex/div.fj) - div, idiv (signed), fixed_div (signed fixed-point)
 - [strings.fj](hex/strings.fj) - the byte-buffer block helpers: input_ptr_line, print_ptr_text/line, fill_bytes, copy_bytes
 - [tables_init.fj](hex/tables_init.fj) - hex.init: initializes the "results-tables" of the hex macros (the or, and, add, sub, cmp and mul inits)
@@ -65,7 +65,7 @@ Offers macros for manipulating hexadecimal variables and vectors (i.e. numbers):
 Offers casting between bits and hexes: bit2hex, hex2bit.
 
 ### [screen.fj](screen.fj)
-The screen device's commands (output_bits, init_screen, define_palette, select_palette, builtin_palette, set_max_fps, set_window_title, set_window_icon_header, draw_raw, draw_collines, end_frame, end_command, present), as the [I/O devices README](../interpreter/io_devices/README.md) specifies them.
+The screen device's commands, under `stl.screen` (output_bits, init_screen, define_palette, select_palette, builtin_palette, set_max_fps, set_window_title, set_window_icon_header, message_header, draw_raw_header, draw_collines_header, end_frame, end_command, present), as the [I/O devices README](../interpreter/io_devices/README.md) specifies them.
 
 ### [ptrlib.fj](ptrlib.fj)
 Init macros for pointers, stack and call/ret functions based on hex.pointers (ptr_init, stack_init, call, return, get_sp). Also offers fast call/ret macros (fcall, fret).
@@ -77,9 +77,13 @@ A configurable json file that maintains ordered lists of the standard library fi
 # Documentation & Complexities
 Every macro is documented with:
 - Its **time complexity** (and if it's significantly different, the **space complexity** as well).
+  - The space complexity doesn't count the ops of a `pad`.
   - The complexities use the **@** sign, which is the log2 of the total number of fj ops in this program (can be it usually will be between 15-25).
   - The reason for this _weird_ log complexity, is that `wflip address, value` has the complexity of the number of on-bits in _value_ (usually an address, so about @/2); And it is widely used.
   - A chained step's wflip (see `hex.tables.chained_jump`) flips only the bits in which two nearby, 16-padded return addresses differ, so it costs 2.3 on average (median 2, and at most 4 in 90% of the steps), not @/2.
+  - The bigger term comes first (`w(0.5@+4) + n(7@+18)`), and a long constant is one letter there, named in a line
+    comment (`// C = PTR_CELL_BITS`). Such a line also gives its default, `(default: 425)`: its value for w=64, @=25
+    and the constants' default values.
 - An explanation about what the macro does (usually in a python-like syntax).
 - The type of each of the parameters (bit/hex/bit.vec/hex.vec/constant/address and so on).
   - if a parameter is called bit/hex, it is a bit/hex variable (of size 1).
@@ -95,7 +99,7 @@ The official [JetBrains](https://plugins.jetbrains.com/plugin/32134-flipjump/rev
 # The Standard Library Basics
 
 ## Reserved Names
-The standard library reserves all the labels under the "stl", "bit", "hex", and "screen" namespaces.
+The standard library reserves all the labels under the "stl", "bit", and "hex" namespaces.
 
 No other labels are reserved or used by the standard library.
 
@@ -128,6 +132,17 @@ By making the padding a part of the assembly, we can (and do) **utilize the free
 The free space, gained by the padding, is also **being used for storing fj-ops that will be created by future ```wflip```s**. 
 
 That way, **using the ```pad n```** macros won't only **not waste up space**, but might even **save space**; That's because ```wflip```s to a padded address are smaller (less 1's in that address binary representation -> less fj-ops will be created for ```wflip```ing there).
+
+## Assertions
+```assert condition, "message"``` - A special assembly-op that takes no space: if the condition is 0, the assembly stops with the message (and the trace of the macro calls that led to it).
+
+The condition is an expression of constants, macro parameters and labels that are already declared above it. The stl uses it to refuse a constant that is out of a macro's range:
+```c
+def set_max_fps fps {
+    assert 0 <= fps && fps <= 255, "stl.screen.set_max_fps: fps must be 0 to 255"
+    ...
+}
+```
 
 ## Movable tables
 A lookup table that a dispatch jumps into can be declared movable: write it as a macro inside an `ns __relocatable__` namespace, and call it right after a `pad`. With a table pool (`fj --pool-tables`), the assembler may move the table to an address that is cheaper to jump to; without one, nothing changes.

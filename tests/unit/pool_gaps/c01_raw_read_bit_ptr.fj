@@ -1,5 +1,5 @@
 // C1: bit.xor_from_ptr reads a hex variable's word RAW (it flips an address into it at runtime
-// and jumps through it). x is also the source of hex.xor, so BlockPool pins x's word.
+// and jumps through it). x is also the source of hex.xor, so TablePool pins x's word.
 // RAW_READERS lists only hex.pointers.read_cell_from_inners_ptrs, so nothing refuses this.
 stl.startup
     hex.xor y, x

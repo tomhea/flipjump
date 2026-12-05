@@ -10,7 +10,7 @@
 [![GitHub](https://img.shields.io/github/license/tomhea/flipjump)](LICENSE)
 
 FlipJump is the simplest programming language.  
-Yet, it can do **any modern computation**. See the [C -> FlipJump compiler](https://github.com/tomhea/c2fj).
+Yet, it can do **any modern computation**. See the [C -> FlipJump compiler](https://github.com/tomhea/c2fj), and the [DOOM port](https://github.com/tomhea/doom-flipjump).
 
 **Try for yourself — [Online IDE](https://fj.tomhe.app).** No install needed.
 
@@ -27,6 +27,9 @@ Additionally, it provides a [**Python Library**](https://pypi.org/project/flipju
 
 This prime numbers program was coded only with FlipJump ([source](programs/prime_sieve.fj)):
 ![Printing prime numbers using only FlipJump](resources/prime_sieve.gif)
+
+This DOOM port was coded in FlipJump. See [DOOM-FlipJump](https://github.com/tomhea/doom-flipjump):
+[![DOOM running on FlipJump](resources/doom.webp)](https://github.com/tomhea/doom-flipjump)
 
 ## Hello, World!
 
@@ -133,8 +136,9 @@ fj hello_world.fj
 ![Hello World in FlipJump](resources/hello.gif)
 
   - The --no-stl flag tells the assembler not to include the standard library. for example: `fj programs/print_tests/hello_no-stl.fj --no-stl`.
-  - The `-w [WIDTH]` flag allows compiling the .fj files to a WIDTH-bits memory width. WIDTH is 64 by default, and can be any power of two from 8 (8, 16, 32, 64, 128, ... 32768). The native engine runs the widths up to 64; a wider program runs on the much slower pure-Python engine, and its .fjm holds segments anywhere in its memory.
+  - The `-w [WIDTH]` flag allows compiling the .fj files to a WIDTH-bits memory width. WIDTH is 64 by default, and can be any power of two from 8 (8, 16, 32, 64, 128, ... 32768). The native engine runs the widths up to 64; a wider program runs on the much slower pure-Python engine.
   - You can use the `-o` flag to save the assembled file for later use too.
+  - The `--pool-tables` flag compiles the program into fewer ops, by moving the stl's lookup tables into cheaper addresses ([the table pool](flipjump/README.md#the-table-pool)).
   - You can find all the different flags with `fj -h`.
 
 You can also **[Test the project](tests/README.md#run-the-tests)** with the project's tests, and with your own tests.
@@ -149,40 +153,6 @@ fj --run hello_world.fjm
 - The first line will assemble your code.
 - The second line will run your code.
 
-`--pool-tables` makes the assembled program run fewer ops: it moves the tables the stl declares relocatable (those
-of `hex.exact_xor` and its kin, and of the bit shifts) to blocks right above the program (from the first power of two
-above its end), where they are cheap to arm. The program runs the same: where moving a table would change an operand
-that names a label (an offset from another label into or across the table), the table stays where it is, or - if the
-operand comes too late for that - the program is refused with the reason, as is a program that leaves the tables no
-room in the memory. So is a `rep` count, a `pad`, a `reserve` size or a `segment` address that is computed from the
-address of code after a moved table: it would be another number. With it, `__relocatable__` is a reserved namespace:
-a macro whose innermost namespace has that name is a table the pool may move.
-
-What a pool does not follow, so a program that depends on it may run differently with the pool:
-- an address used as a number beyond a sum of labels and constants (`(L >> 6) & 15` printed, say - storing a pointer
-  or retargeting a jump that way is fine);
-- a number used as an address (`;0x280` names no label, and `wflip x+w, 0x200` arms no table the pool knows);
-- what the padding ops of a `pad` hold;
-- a flip of a dispatch word at or above the `pad` alignment of the table armed in it;
-- a dispatch word that is armed without a jump, and jumped through by the wflip that disarms it.
-
-A program that reads or writes cells raw through pointers (`hex.pointers`) gets its tables moved but nothing pinned,
-unless `--pin-all-but LABEL[:OPS],...` names those cells: then every other dispatch word is pinned too, which saves
-more ops (`--pin-all-but d0,d1:1` - a label alone runs to the next label). A cell whose dispatch word is jumped
-through while no table is armed in it is raw too. Leaving such a cell out makes the program run wrong. Without
-`--pin-all-but`, a dispatch word that an `a;b` op jumps through is left unpinned.
-
-The `table pool:` line says how many tables moved and how many words were pinned; the lines under it say what stayed
-as it was, and why.
-
-The pool's layout, each flag with `--pool-tables`:
-- `--pool-base ADDRESS`, `--pool-end ADDRESS`: where the pool lies (default: from the first power of two above the
-  program to the top of memory).
-- `--pool-max-slot-ops N`: the widest table it moves, in ops (default 32).
-- `--pool-spread-factor N`, `--pool-spread-min-tables M`: a group of at least M tables gets N times the slots, so its
-  tables take the cheapest ones (defaults 1, 256).
-- `--pool-pin-incomplete-groups`: pin a group's dispatch word even when some of its tables stayed in place.
-
 <details>
 <summary><b>Make it fast 🚀</b> — the three interpreter engines (native C is the default, ~300M fj-ops/s).</summary>
 
@@ -193,23 +163,6 @@ The interpreter has three engines:
 - **The fast loop** (~4M fj-ops/s) - pure Python, the fallback when the native engine isn't built.
 - **The featured loop** - used for `--trace`/breakpoints, or with `--profile` for the full
   per-op statistics (flips/jumps percentages).
-
-Python code can drive the native engine itself with `flipjump.native`: its `Memory` loads words and runs them,
-and after `freeze()`, `reset()` restores it for another run (the import raises an ImportError where the engine
-is not built):
-
-```python
-from flipjump import native
-from flipjump.interpreter.io_devices.BrokenIO import BrokenIO
-from flipjump.utils.exceptions import IOReadOnEOF
-
-io_device = BrokenIO()           # any IODevice
-memory = native.Memory(64)       # the memory width: 8, 16, 32 or 64
-memory.add_segment(0, 8)         # the segment's first word, and its length in words
-memory.set_words(0, [256, 0])    # one op: it flips bit 256, and jumps to itself
-cause, op_count, *_ = memory.run(io_device.read_bit, io_device.write_bit, IOReadOnEOF)
-assert cause == native.TERM_LOOPING
-```
 
 Benchmark them yourself with `python tests/benchmarks/benchmark_interpreter.py` (results and the
 w=32-vs-w=64 recommendation are recorded in [tests/benchmarks/benchmark_results.md](tests/benchmarks/benchmark_results.md)).
@@ -227,24 +180,10 @@ fj --run program.fjm --io pc
 - **`--io standard`** - input/output over the terminal.
 - **`--io pc`** - an interactive window: live keyboard input **and** a scaled screen,
   in one window the device owns (F11 toggles fullscreen, closing it stops the run). Needs
-  pygame-ce (`pip install flipjump[io]`), not upstream pygame (the window refuses it); works on
+  pygame-ce (`pip install flipjump[io]`), not upstream pygame (as it's not maintained anymore); works on
   Windows, Linux and macOS.
 
-A program can carry its own defaults in the `.fjm` header, so `fj --run program.fjm` is all it takes:
-
-```bash
-fj --asm game.fj -o game.fjm --io-mode pc --flat-memory
-fj --run game.fjm                                        # runs with the pc window, in flat memory
-```
-
-- **`--io-mode MODE`** (assembling): the default io device - `standard` (the default) or `pc`.
-  `--io MODE` overrides it at run time.
-- **`--flat-memory`**: the whole program in the native engine's flat array (fastest; costs memory for its
-  whole span). Compiled in when assembling; `--flat-memory` / `--no-flat-memory` override it when running.
-  If the flat allocation fails, the run stops and says so (`--no-flat-memory` runs it slower).
-
-From python, `flipjump.assemble(..., io_mode=, flat_memory=)` compiles them in and `flipjump.run` /
-`flipjump.debug` follow them the same way (`flat_memory=True / False` or an `io_device` override them).
+A program can also carry its io device in the `.fjm` ([run defaults](flipjump/README.md#run-defaults-in-the-fjm)).
 
 Each mode is one complete `IODevice` that owns all of its channels (and window, if any).
 Adding a new device (e.g. a windowed text console, or one that also
@@ -253,7 +192,7 @@ device class. Devices can also read the program's memory through the `DeviceMemo
 (`IODevice.attach_memory`); the screen and keyboard protocols are
 [io_devices/README.md](flipjump/interpreter/io_devices/README.md). Headless /
 scripted devices (a scripted keyboard + PNG frames, a plain `InMemoryScreen`, ...) are built
-programmatically and passed to `fjm_run.run(io_device=...)` - e.g. `PcIO.headless(events, dir)`.
+programmatically and passed to `flipjump.run(io_device=...)` - e.g. `flipjump.PcIO.headless(events, dir)`.
 </details>
 
 ### How to Debug?
@@ -288,7 +227,7 @@ _You can also use the `flipjump.assemble_run_according_to_cmd_line_args(cmd_line
   - [fjm/](flipjump/fjm) - Tools for reading/writing .fjm (flipjump-memory) files.
   - [interpreter/fjm_run.py](flipjump/interpreter/fjm_run.py) - Interpreter + debugger for assembled fj files.
   - [interpreter/_fjcore.c](flipjump/interpreter/_fjcore.c) - The optional native engine: the run-loop in C (~100x faster than the pure-python loop).
-  - [native.py](flipjump/native.py) - The native engine's public names, for python code that drives it itself.
+  - [native.py](flipjump/native.py) - The native engine's public names.
   - [assembler/](flipjump/assembler) - Components for assembling FlipJump code.
     - [fj_parser.py](flipjump/assembler/fj_parser.py) - Pythonic lex/yacc parser.
     - [preprocessor.py](flipjump/assembler/preprocessor.py) - Unwinds all macros and reps (repetitions).
@@ -359,4 +298,3 @@ If you want to contribute to this project, read the [CONTRIBUTING.md](CONTRIBUTI
 
 Actually, just writing your own flipjump programs and sharing them with the world is a great contribution to the community :)  
 Take a look at what the [standard library](flipjump/stl/README.md) offers ([stl docs](https://fjdocs.tomhe.app/stl/index.html)), and see some [example programs](programs) to get you inspired!
-

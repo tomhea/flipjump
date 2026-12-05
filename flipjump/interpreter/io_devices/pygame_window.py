@@ -4,13 +4,15 @@ The pygame-ce window of the interactive io-devices, and the devices that use it.
 PygameWindow owns the one SDL window. It queues key events (io_devices/README.md's keycodes), presents frames,
 toggles fullscreen on F11, and raises KeyboardInterrupt when closed (a clean end of the run).
 PcIO.interactive() puts the screen and the keyboard on one window. SDL sends keys only to an open window: the
-screen opens it on init_screen, and ensure_open_for_input opens a small one for a keyboard with no screen.
+screen opens it on init_screen.
 Use it from the main thread (macOS/SDL need that).
 It needs pygame-ce (`pip install flipjump[io]`). Upstream pygame has the same module name, so `_import_pygame`
 checks IS_CE.
 """
 
+import codecs
 import os
+import sys
 import time
 import warnings
 from collections import deque
@@ -23,10 +25,8 @@ from flipjump.interpreter.io_devices.KeyboardIO import KeyboardIO, KeyEventSourc
 from flipjump.interpreter.io_devices.ScreenIO import InMemoryScreen
 from flipjump.utils.exceptions import IODeviceException
 
-# some of the keycodes delivered to the program (io_devices/README.md, "Keycodes")
-KEYCODE_LEFT_CTRL, KEYCODE_LEFT_SHIFT, KEYCODE_LEFT_ALT, KEYCODE_LEFT_GUI = 0x80, 0x81, 0x82, 0x83
-KEYCODE_RIGHT_CTRL, KEYCODE_RIGHT_SHIFT, KEYCODE_RIGHT_ALT, KEYCODE_RIGHT_GUI = 0x84, 0x85, 0x86, 0x87
-KEYCODE_RIGHT, KEYCODE_LEFT, KEYCODE_DOWN, KEYCODE_UP = 0xD7, 0xD8, 0xD9, 0xDA
+# the keycode of the first modifier (io_devices/README.md, "Keycodes"): Left Ctrl .. Right GUI are 0x80-0x87
+KEYCODE_LEFT_CTRL = 0x80
 
 # pygame's event.key is SDL2's keycode: a key's ASCII code if it has one (never 'A'-'Z'), else its USB HID usage ID
 # with bit 30 set. The program gets ASCII as is, the modifiers (HID 0xE0-0xE7) as 0x80-0x87, the rest as 0x88 + HID.
@@ -45,7 +45,6 @@ KEYCODES: Dict[int, int] = {
     },
 }
 
-INPUT_WINDOW_SIZE = (320, 240)  # the window `ensure_open_for_input` opens for a keyboard with no screen
 # the height a program's window opens at (its width keeps the program's aspect). Without it, SCALED alone picks the
 # largest integer scale that fits the desktop: near-fullscreen for a small surface. The user can still drag-resize,
 # or press F11.
@@ -140,11 +139,6 @@ class PygameWindow:
         except self._pygame.error:
             self._pygame.display.set_icon(surface)
 
-    def ensure_open_for_input(self) -> None:
-        """open a small window (if none is open) so SDL delivers key events to a keyboard with no screen."""
-        if not self.is_open:
-            self.ensure_open(*INPUT_WINDOW_SIZE)
-
     def pump_events(self) -> None:
         """Handle the pending window events: queue key presses and releases, toggle fullscreen on F11, and raise
         KeyboardInterrupt (a clean end of the run) when the window is closed."""
@@ -216,6 +210,11 @@ class InteractiveScreen(InMemoryScreen):
         # perf_counter() at the previous present, for the max-fps cap. -inf means the first present never waits
         # (perf_counter's zero point is undefined, so 0.0 could delay the first frame).
         self._last_flush = float('-inf')
+        self._printed = codecs.getincrementaldecoder('utf-8')('replace')  # message bytes -> stdout's characters
+
+    def close(self) -> None:
+        """close the window (a shared one too: it closes once)"""
+        self.window.close()
 
     def _init_screen(self, width: int, height: int, bpp: int) -> None:
         super()._init_screen(width, height, bpp)
@@ -230,7 +229,12 @@ class InteractiveScreen(InMemoryScreen):
         super()._set_window_icon(width, height, colours)
         self.window.set_icon(width, height, colours)
 
-    def _present(self) -> None:
+    def _message(self, payload: bytes) -> None:
+        # printed as the standard device prints output, and not kept: a long run's messages would only pile up
+        sys.stdout.write(self._printed.decode(payload))
+        sys.stdout.flush()
+
+    def present(self) -> None:
         # wait for the set_max_fps cap first, so the frame's frame_hashes time is when it is shown. Pump the window
         # while waiting, so keys still queue and closing it still ends the run.
         if self.max_fps:
@@ -239,7 +243,7 @@ class InteractiveScreen(InMemoryScreen):
                 time.sleep(min(remaining, 0.005))
                 self.window.pump_events()
         self._last_flush = time.perf_counter()
-        super()._present()
+        super().present()
         if self.bpp <= 8:  # SDL expands the indices (`last_frame_rgb` is lazy, so no per-pixel RGB list is built)
             self.window.draw_indexed(self.width, self.height, bytes(self.pixel_indices), self.palette)
         else:  # RGB, or more than 256 colours: SDL's 8-bit surfaces cannot hold the palette
@@ -276,8 +280,8 @@ class PcIO(IODevice):
         self._keyboard.end_of_run()
 
     def close(self) -> None:
-        if isinstance(self._screen, InteractiveScreen):
-            self._screen.window.close()
+        self._screen.close()
+        self._keyboard.close()
 
     def read_bit(self) -> bool:
         return self._keyboard.read_bit()

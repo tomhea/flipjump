@@ -1,0 +1,15 @@
+// D18: a wflip flips x's address into j's word, and `j: ;0` then jumps to x while x's word is not armed: plain, it
+// rests at `3*dw` (the `;exit` op). Pinned, it would rest at its base too and run a table entry - so the word is
+// unpinned, as D15's `;x` is.
+stl.startup
+    ;start
+    ;exit
+start:
+    hex.xor y, x
+    wflip j+w, x, j
+j:  ;0
+exit:
+    stl.output 'E'
+    stl.loop
+x:  hex.hex 3
+y:  hex.hex 0

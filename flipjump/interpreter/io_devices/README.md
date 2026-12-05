@@ -17,6 +17,21 @@ so `fj --run game.fjm` needs no `--io` flag.
 
 ---
 
+## Standard
+
+The default device. It connects the two bit streams to the terminal, 8 bits to a byte:
+
+- **Output**: every 8 bits the program writes make one byte, the first bit being the lowest. The byte is written
+  to stdout at once.
+- **Input**: each byte from stdin is read as 8 bits, the lowest first. Reading past the end of the input ends the
+  run.
+- **Characters** are UTF-8, both ways: an emoji typed in is four bytes of input, and those four bytes written
+  out print the emoji (it shows when its last byte is written). Output bytes that are not UTF-8 print as `�`.
+
+So a program that writes the bits `1, 0, 0, 0, 0, 0, 1, 0` prints `A` (`0x41`).
+
+---
+
 ## Keyboard
 
 The program **polls**: it reads one status nibble per poll (`hex.input_hex`): `0x0` no event, `0x9` a key was
@@ -82,12 +97,18 @@ The screen **never reads program memory**: every command carries its data in the
 | `0x05` | `set_window_icon` | `w:8` `h:8` then `w×h` colours of `B` bits |
 | `0x06` | `select_palette` | `slot:8` |
 | `0x07` | `builtin_palette` | `slot:8` `id:8` |
+| `0x08` | `message` | `n:16` then `n` bytes |
 | `0x10` | `draw_raw` | `w×h` colours of `B` bits, row-major |
 | `0x11` | `draw_collines` | columns (below), ended by the top column value |
 | `0x1F` | `present` | — |
 
-`B` = the format's bits per colour. `init_screen` must come first; `0x02`, `0x06`, `0x07` exist only in indexed
-formats.
+`B` = the format's bits per colour. `init_screen` must come first (only a `message` may come before it); `0x02`,
+`0x06`, `0x07` exist only in indexed formats. A screen has at most 2^25 pixels (`w × h ≤ 33,554,432`; an 8K screen,
+7,680 × 4,320, fits).
+
+A **`message`** carries `n` bytes (0 to 65,535) that are the program's own: the screen does not read them as
+commands, and they change nothing on it. The PC window prints them to stdout, so this is how a `--io pc` program
+prints text; the headless backend keeps them.
 
 ### Formats (`init_screen`'s `format` = bits per colour)
 
@@ -127,9 +148,12 @@ RGB565), and each channel is scaled to 0-255 by `round(level × 255 / (2^bits �
 
 ### `draw_collines` — the picture as column runs
 
-Each column is a list of **runs** from the top down; the program has already resolved what is in front, so the
-device only fills. **Field widths** (fixed by `init_screen`, a multiple of 4 bits) and their **top values, which
-are tokens**:
+A column is drawn from the top down, as a list of **runs**. A run is a range of rows that gets one colour (or is
+kept, or copied from the column to the left).
+
+Rows and columns are written as fields of a fixed width (a multiple of 4 bits, set by `init_screen`). The highest
+values of a field are not rows or columns: they are **tokens**, special values that mean END, KEEP, COPY or
+END_CMD.
 
 | Field | Width | Tokens (at `R = 8` / `C = 8`) | Limit |
 |---|---|---|---|
@@ -182,10 +206,10 @@ ScreenIO: draw_collines (0x11) at output byte 1,204, frame 37, column 17, cursor
 
 | Error | The reason, for example |
 |---|---|
-| unknown opcode | `opcode 0x23 is not a command (commands: 0x01-0x07, 0x10, 0x11, 0x1F)` |
+| unknown opcode | `opcode 0x23 is not a command (commands: 0x01-0x08, 0x10, 0x11, 0x1F)` |
 | reserved opcode | `opcode 0x00 is reserved (a stray zero byte?)` |
 | a command before `init_screen` | `select_palette (0x06) before init_screen: the first command must be init_screen (0x01)` |
-| screen size / format | `w = 0: must be 1..65,534` · `h = 65,534: must be 1..65,531` · `format = 20: must be 1-16 or 24` |
+| screen size / format | `w = 0: must be 1..65,534` · `h = 65,534: must be 1..65,531` · `w * h must be at most 33,554,432` · `format must be 1-16 or 24` |
 | a palette command in RGB | `define_palette (0x02) in format 24 (direct RGB): palettes exist only in formats 1-16` |
 | palette range / built-in | `first = 12 > last = 3` · `id = 7: the built-ins are 0..4` |
 | column | `x = 170: the screen has columns 0..159 (w = 160)` |
@@ -203,11 +227,19 @@ jump, end of input).
 
 ### Backends
 
-The headless backend (`InMemoryScreen`, the default in tests) keeps, per `present`, the RGB frame
-(`last_frame_rgb`), a PNG when given a `frames_dir`, and a `(time ns, sha256)` in `frame_hashes` (for golden tests);
-it never waits. The sha256 is of the picture's values, row-major (one byte each in formats 1-8, two little-endian
-in 9-16), then the RGB bytes of all `2^B` entries of the presented palette; in format 24, of its R, G, B bytes.
-The PC window shows a scaled frame, and `set_max_fps` makes `present` wait.
+The screen's commands can be shown by one of two backends:
 
-A subclass may claim an opcode that is not a command through `InMemoryScreen._extension_command` (not part of
-the wire API; a test harness multiplexes its own messages this way).
+- **The PC window** (`fj --io pc`) shows each frame, scaled up to the window's size. Here `set_max_fps` makes
+  `present` wait, and a `message` is printed to stdout at once (as UTF-8 text, like the standard device's output).
+- **The headless backend** (`InMemoryScreen`, the default in tests) opens no window and never waits. At each
+  `present` it:
+  - keeps the frame's RGB pixels in `last_frame_rgb` (the last frame only);
+  - writes the frame as a PNG, if it was given a `frames_dir`;
+  - adds a `(time in ns, sha256)` pair to `frame_hashes`, which golden tests compare.
+
+  It keeps each `message`'s bytes in `messages`, one entry per command. A subclass can act on each frame by
+  overriding `present()`.
+
+The frame's sha256 is taken over the picture's values in row-major order (one byte each in formats 1-8, two
+little-endian bytes in 9-16), and then over the RGB bytes of all `2^B` entries of the presented palette. In format
+24 it is taken over the picture's R, G, B bytes.

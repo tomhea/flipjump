@@ -22,6 +22,7 @@ from flipjump.utils.exceptions import FlipJumpPreprocessorException, FlipJumpExp
 from flipjump.utils.functions import readable_int
 from flipjump.assembler.inner_classes.expr import Expr
 from flipjump.assembler.inner_classes.ops import (
+    Assert,
     FlipJump,
     WordFlip,
     Label,
@@ -42,7 +43,7 @@ from flipjump.assembler.inner_classes.ops import (
 )
 from flipjump.assembler.inner_classes.op_stream import LITERAL_MAX, OpStream
 from flipjump.assembler.inner_classes.table_mover import TableMover
-from flipjump.assembler.inner_classes.table_pool import BlockPool
+from flipjump.assembler.inner_classes.table_pool import TablePool
 
 CurrTree = Deque[Union[MacroCall, RepCall]]
 OpsQueue = OpStream  # the preprocessor's output
@@ -59,15 +60,16 @@ RELOCATABLE_NAMESPACE = '__relocatable__'
 
 
 def macro_resolve_error(
-    curr_tree: CurrTree, msg: str = '', *, orig_exception: Optional[BaseException] = None
+    curr_tree: CurrTree, msg: str = '', *, orig_exception: Optional[BaseException] = None, kind: str = 'Macro Resolve'
 ) -> NoReturn:
     """
     raise a descriptive error (with the macro-expansion trace).
     @param curr_tree: the ops in the macro-calling path to arrive in this macro
     @param msg: the message to show on error
     @param orig_exception: if not None, raise from this base error.
+    @param kind: the error's kind, which its first line names.
     """
-    error_str = "Macro Resolve Error" + (f':\n  {msg}\n' if msg else '.\n')
+    error_str = f"{kind} Error" + (f':\n  {msg}\n' if msg else '.\n')
     if curr_tree:
         error_str += 'Macro call trace:\n'
         for i, op in enumerate(curr_tree):
@@ -117,7 +119,7 @@ class PreprocessorData:
         max_recursion_depth: int,
         *,
         save_debug_labels: bool = True,
-        table_pool: Optional[BlockPool] = None,
+        table_pool: Optional[TablePool] = None,
     ):
         """
         @param memory_width: the memory-width
@@ -125,7 +127,7 @@ class PreprocessorData:
         @param max_recursion_depth: The compiler supports macros that recursively uses other macros,
         up to the specified recursion depth.
         @param save_debug_labels: record the `...---:start:` macro-start labels (see insert_macro_start_label)
-        @param table_pool: if given, move the declared tables (see relocatable_call, BlockPool)
+        @param table_pool: if given, move the declared tables (see relocatable_call, TablePool)
         """
         self.memory_width = memory_width
         self.macros = macros
@@ -176,7 +178,9 @@ class PreprocessorData:
             self.mover.place_tables()
         self.insert_macro_start_labels_if_their_address_not_used()
         if show_statistics:
-            show_macro_usage_pie_graph(dict(self.macro_code_size), self.curr_address)
+            op_size = 2 * self.memory_width  # the sizes are counted in bits, and shown in ops
+            ops = {macro: size // op_size for macro, size in self.macro_code_size.items()}
+            show_macro_usage_pie_graph(ops, self.curr_address // op_size)
 
     def prepare_macro_call(self, calling_op: Union[MacroCall, RepCall]) -> PreprocessorData._PrepareMacroCall:
         return PreprocessorData._PrepareMacroCall(self.curr_tree, calling_op, self.macros, self.max_recursion_depth)
@@ -492,30 +496,32 @@ def _validate_relocatable_table(preprocessor_data: PreprocessorData, macro: Macr
     return len(entries)
 
 
-class _TopLevelOps:
-    """The top level's ops, as the expansion passes them: reports the progress, and drops the ops already expanded
-    when the caller gave the macro tree away (consume_main). It keeps the last non-label op expanded and everything
-    after it: that is all a `pad` looks ahead to (relocatable_call)."""
+class TopLevelTracker:
+    """Follows the expansion along the program's top-level ops (the ops of the main macro).
+
+    Right before each top-level op is expanded, it does two things:
+      - It reports the progress: this op's index, out of all the top-level ops.
+      - If `release` is set, it frees the op before it (the one that was just expanded), by setting it to None in
+        the list. So a big program's macro tree is freed while it expands, and not only at the end. An expanded op
+        is not read again: a `pad` reads only the ops after it (relocatable_call).
+    """
 
     def __init__(self, ops: List[Op], release: bool, on_progress: Optional[Callable[[float], None]]):
+        """
+        @param ops: the main macro's ops
+        @param release: free the ops as they expand. Set it only if nothing reads the main macro's ops again
+        @param on_progress: if given, called with the expansion's progress (a fraction in [0, 1))
+        """
         self.ops = ops
         self.release = release
         self.on_progress = on_progress
-        self.released_up_to = 0  # ops[:released_up_to] are None
-        self.last_non_label = 0
 
-    def passing(self, op_index: int, op: Op) -> None:
-        """Note that the expansion is about to expand `op`, the op at `op_index`."""
+    def about_to_expand(self, op_index: int) -> None:
+        """Called right before the top-level op at `op_index` is expanded: for every top-level op, in order."""
         if self.on_progress is not None:
             self.on_progress(op_index / len(self.ops))
-        if not self.release:
-            return
-        if self.last_non_label > self.released_up_to:
-            for index in range(self.released_up_to, self.last_non_label):
-                self.ops[index] = None  # type: ignore[call-overload]
-            self.released_up_to = self.last_non_label
-        if not isinstance(op, Label):
-            self.last_non_label = op_index
+        if self.release and op_index > 0:
+            self.ops[op_index - 1] = None  # type: ignore[call-overload]
 
 
 def _sub_path(labels_prefix: str, part: str) -> str:
@@ -547,11 +553,18 @@ def _expand_pad(
 
 
 def _expand_macro_call(
-    preprocessor_data: PreprocessorData, op: MacroCall, params_dict: Dict[str, Expr], labels_prefix: str, padded: bool
+    preprocessor_data: PreprocessorData,
+    op: MacroCall,
+    params_dict: Dict[str, Expr],
+    labels_prefix: str,
+    padded: bool,
+    moving: bool,
 ) -> None:
-    """Expand a macro call. `padded` says a `pad` right before it found it to be a relocatable table's call."""
+    """Expand a macro call. `padded` says a `pad` right before it found it to be a relocatable table's call, and
+    `moving` that the table is moving to the pool (_expand_pad): the mover ends the table after the expansion."""
+    mover = preprocessor_data.mover
     declared = op.macro_name in preprocessor_data.macros  # (if not, prepare_macro_call says so)
-    if preprocessor_data.mover is not None and declared and not padded and is_relocatable(op.macro_name):
+    if mover is not None and declared and not padded and is_relocatable(op.macro_name):
         _refuse_relocatable(
             preprocessor_data, op, 'needs a `pad` right before its call: the pool places it at that alignment'
         )
@@ -559,6 +572,9 @@ def _expand_macro_call(
     next_macro_path = _sub_path(labels_prefix, f"{op.code_position.short_str()}:{op.macro_name}")
     with preprocessor_data.prepare_macro_call(op):
         resolve_macro_aux(preprocessor_data, op.macro_name, op.arguments, next_macro_path)
+    if moving:
+        assert mover is not None
+        mover.end()
 
 
 def _expand_rep(
@@ -609,7 +625,7 @@ def resolve_macro_aux(
     macro_name: MacroName,
     args: Iterable[Expr],
     labels_prefix: str,
-    top_level: Optional[_TopLevelOps] = None,
+    top_level: Optional[TopLevelTracker] = None,
 ) -> None:
     """
     recursively unwind the current macro into a serialized stream of ops and add them to the result_ops-queue.
@@ -618,7 +634,7 @@ def resolve_macro_aux(
     @param macro_name: the name of the macro to unwind
     @param args: the arguments for the macro to unwind
     @param labels_prefix: The prefix for all labels defined in this macro
-    @param top_level: given for the top-level macro only: it is told each op the expansion passes
+    @param top_level: given for the top-level macro only: it is told before each of its ops is expanded
     """
     init_curr_address = preprocessor_data.curr_address
     current_macro = preprocessor_data.macros[macro_name]
@@ -635,7 +651,7 @@ def resolve_macro_aux(
 
     for op_index, op in enumerate(ops):
         if top_level is not None:
-            top_level.passing(op_index, op)
+            top_level.about_to_expand(op_index)
 
         if isinstance(op, Label):
             preprocessor_data.insert_label(op.eval_name(params_dict), op.code_position)
@@ -660,10 +676,8 @@ def resolve_macro_aux(
             table_call, table_moves = _expand_pad(preprocessor_data, ops, op_index, params_dict, labels_prefix)
 
         elif isinstance(op, MacroCall):
-            _expand_macro_call(preprocessor_data, op, params_dict, labels_prefix, op_index == table_call)
-            if op_index == table_call and table_moves:
-                assert mover is not None
-                mover.end()
+            padded = op_index == table_call
+            _expand_macro_call(preprocessor_data, op, params_dict, labels_prefix, padded, padded and table_moves)
 
         elif isinstance(op, RepCall):
             _expand_rep(preprocessor_data, op, params_dict, labels_prefix)
@@ -673,6 +687,15 @@ def resolve_macro_aux(
 
         elif isinstance(op, Reserve):
             _expand_reserve(preprocessor_data, op.eval_new(params_dict))
+
+        elif isinstance(op, Assert):
+            tree, where = preprocessor_data.curr_tree, f'the assert at {op.code_position}'
+            try:
+                holds = op.condition.eval_new(params_dict).exact_eval(preprocessor_data.labels)
+            except FlipJumpExprException as e:
+                macro_resolve_error(tree, f"Can't evaluate the condition of {where}.", orig_exception=e)
+            if not holds:  # (inside a macro the call trace says where; at the top level, the assert's own place)
+                macro_resolve_error(tree, op.message if tree else f'{op.message}  ({where})', kind='Assertion')
 
         else:
             macro_resolve_error(preprocessor_data.curr_tree, f"Can't assemble this opcode - {str(op)}")
@@ -687,7 +710,7 @@ def resolve_macros(
     show_statistics: bool = False,
     max_recursion_depth: int = DEFAULT_MAX_MACRO_RECURSION_DEPTH,
     save_debug_labels: bool = True,
-    table_pool: Optional[BlockPool] = None,
+    table_pool: Optional[TablePool] = None,
     on_progress: Optional[Callable[[float], None]] = None,
     consume_main: bool = False,
 ) -> Tuple[OpsQueue, LabelsDict]:
@@ -699,16 +722,16 @@ def resolve_macros(
     @param show_statistics: if True then prints the macro-usage statistics
     @param max_recursion_depth: The compiler supports macros that recursively uses other macros,
     up to the specified recursion depth.
-    @param table_pool: if given, move the declared tables (see relocatable_call, BlockPool)
+    @param table_pool: if given, move the declared tables (see relocatable_call, TablePool)
     @param save_debug_labels: record the `...---:start:` macro-start labels (only the debugging file reads them)
     @param on_progress: if given, called with the expansion's progress (a fraction in [0, 1))
-    @param consume_main: the caller won't use `macros` again, so the top level's ops are dropped as they expand
+    @param consume_main: the caller won't use `macros` again, so the top-level ops are freed as they expand
     @return: tuple of the queue of ops, and the labels' dictionary
     """
     preprocessor_data = PreprocessorData(
         memory_width, macros, max_recursion_depth, save_debug_labels=save_debug_labels, table_pool=table_pool
     )
-    top_level = _TopLevelOps(macros[INITIAL_MACRO_NAME].ops, consume_main, on_progress)
+    top_level = TopLevelTracker(macros[INITIAL_MACRO_NAME].ops, consume_main, on_progress)
     resolve_macro_aux(preprocessor_data, INITIAL_MACRO_NAME, INITIAL_ARGS, INITIAL_LABELS_PREFIX, top_level)
 
     preprocessor_data.finish(show_statistics)

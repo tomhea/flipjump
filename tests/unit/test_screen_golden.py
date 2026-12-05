@@ -31,7 +31,7 @@ CORPUS_PATH = Path(__file__).with_name('screen_golden_corpus.json.gz')
 
 # sha256 of each section's per-entry digests, joined (the corpus file holds the per-entry ones)
 SECTION_DIGESTS = {
-    'screens': 'c643658224d2153bad483902687fa1792dc7e44c1b4d9978a9e97fd0000e0a25',
+    'screens': '47fed1474415da3b916664e560197d1af5aa835259359388450ec3a30424a64a',
     'keyboards': 'ddb4ae4de902f161593f51debea15f35488d2c2ea13377c17d8be71810e52578',
     'texts': '378402ea715f22488f100f243644ff61c4517879581b887cfed0e6f8119e6919',
     'keycodes': '386dfe21ea9998d16021b080953f97ae483406c8b86e0552ca9d03fd08110ad1',
@@ -175,7 +175,8 @@ def window_digests(corpus: Dict[str, Any]) -> Dict[str, List[str]]:
 
         digests.append(_sha(replay_screen(log, device, after_call)))
 
-    window.ensure_open_for_input()
+    if not window.is_open:  # SDL sends keys only to an open window
+        window.ensure_open(320, 240)
     delivered = []
     for key in [*range(0x200), *[(1 << 30) | usage for usage in range(0x100)], pygame.K_F11]:
         for event_type in (pygame.KEYDOWN, pygame.KEYUP):

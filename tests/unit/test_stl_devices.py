@@ -43,14 +43,14 @@ README_EXAMPLE = bytes.fromhex('01 0400 0300 08' '11' '30 05' '1F' '3D' 'FF' '1F
 # the README's example: the commands by the macros, the column records as the program's own output.
 README_EXAMPLE_PROGRAM = '''
 stl.startup
-screen.init_screen 4, 3, 8
-screen.draw_collines
+stl.screen.init_screen 4, 3, 8
+stl.screen.draw_collines_header
 stl.output_char 0x30
 stl.output_char 0x05
 stl.output_char 0x1F
 stl.output_char 0x3D
-screen.output_bits 4, 0xF
-screen.end_frame 4, 4
+stl.screen.output_bits 4, 0xF
+stl.screen.end_frame 4, 4
 stl.loop
 '''
 
@@ -68,11 +68,11 @@ def test_the_readme_example_draws_on_the_screen(tmp_path: Path) -> None:
 
 def test_end_frame_negative_control(tmp_path: Path) -> None:
     """an end_frame that ends END_CMD a bit early: not the README's bytes, and the screen refuses the stream."""
-    broken = README_EXAMPLE_PROGRAM.replace('screen.end_frame 4, 4', 'broken_end_frame') + '''
+    broken = README_EXAMPLE_PROGRAM.replace('stl.screen.end_frame 4, 4', 'broken_end_frame') + '''
 def broken_end_frame {
-    screen.output_bits 3, 0x7
+    stl.screen.output_bits 3, 0x7
     stl.output_bit 0
-    screen.present
+    stl.screen.present
 }
 '''
     assert _output_bytes(tmp_path, broken) != README_EXAMPLE
@@ -86,8 +86,8 @@ def test_define_palette_packs_its_fields_at_the_format_width(tmp_path: Path, scr
     rgb = int.from_bytes(bytes(channel for colour in colours for channel in colour), 'little')
     program = f'''
 stl.startup
-screen.init_screen 2, 1, {screen_format}
-screen.define_palette {screen_format}, 1, 2, 4, {hex(rgb)}
+stl.screen.init_screen 2, 1, {screen_format}
+stl.screen.define_palette {screen_format}, 1, 2, 4, {hex(rgb)}
 stl.loop
 '''
     expected = ss.init_screen(2, 1, screen_format) + ss.define_palette(1, 2, colours, screen_format)
@@ -100,20 +100,20 @@ stl.loop
 SETUP_TITLE = 'stl screen'
 SETUP_PROGRAM = f'''
 stl.startup
-screen.init_screen 2, 2, 4
-screen.set_window_title {hex(int.from_bytes(SETUP_TITLE.encode(), 'little'))}
-screen.set_max_fps 30
-screen.builtin_palette 3, 2
-screen.define_palette 4, 1, 0, 0, 0x332211
-screen.select_palette 1
-screen.set_window_icon_header 1, 1
-screen.output_bits 8, 0
-screen.draw_collines
-screen.output_bits 4, 0
-screen.output_bits 4, 2
-screen.output_bits 4, 0
-screen.output_bits 4, 0xF
-screen.end_frame 2, 0
+stl.screen.init_screen 2, 2, 4
+stl.screen.set_window_title {hex(int.from_bytes(SETUP_TITLE.encode(), 'little'))}
+stl.screen.set_max_fps 30
+stl.screen.builtin_palette 3, 2
+stl.screen.define_palette 4, 1, 0, 0, 0x332211
+stl.screen.select_palette 1
+stl.screen.set_window_icon_header 1, 1
+stl.screen.output_bits 8, 0
+stl.screen.draw_collines_header
+stl.screen.output_bits 4, 0
+stl.screen.output_bits 4, 2
+stl.screen.output_bits 4, 0
+stl.screen.output_bits 4, 0xF
+stl.screen.end_frame 2, 0
 stl.loop
 '''
 
@@ -147,13 +147,13 @@ def test_the_setup_commands_reach_the_screen(tmp_path: Path) -> None:
 
 DRAW_RAW_PROGRAM = '''
 stl.startup
-screen.init_screen 3, 1, 4
-screen.draw_raw
-screen.output_bits 4, 0x5
-screen.output_bits 4, 0xC
-screen.output_bits 4, 0x7
-screen.output_bits 4, 0
-screen.present
+stl.screen.init_screen 3, 1, 4
+stl.screen.draw_raw_header
+stl.screen.output_bits 4, 0x5
+stl.screen.output_bits 4, 0xC
+stl.screen.output_bits 4, 0x7
+stl.screen.output_bits 4, 0
+stl.screen.present
 stl.loop
 '''
 
@@ -176,32 +176,35 @@ def test_end_frame_ends_with_the_column_fields_top_value(tmp_path: Path, width: 
     for used_bits in (0, 4):
         program = f'''
 stl.startup
-screen.output_bits {used_bits}, 0
-screen.end_frame {width}, {used_bits}
+stl.screen.output_bits {used_bits}, 0
+stl.screen.end_frame {width}, {used_bits}
 stl.loop
 '''
         expected = ss.pack([(0, used_bits), ((1 << column_bits) - 1, column_bits)]) + ss.PRESENT
         assert _output_bytes(tmp_path, program) == expected
 
 
-# every out-of-range constant is refused at assemble time, by the rule's name (it used to wrap into a different, valid
-# command: `define_palette 8, 256, ...` redefined slot 0, `set_max_fps 300` set 44).
+# every out-of-range constant is refused at assemble time, with the macro's name and its rule (wrapping it would
+# make a different, valid command: `define_palette 8, 256, ...` would define slot 0, `set_max_fps 300` would set 44).
 OUT_OF_RANGE = [
-    ('screen.init_screen 0, 1, 8', 'init_screen__width_must_be_1_to_65534'),
-    ('screen.init_screen 65535, 1, 8', 'init_screen__width_must_be_1_to_65534'),
-    ('screen.init_screen 1, 0, 8', 'init_screen__height_must_be_1_to_65531'),
-    ('screen.init_screen 1, 65532, 8', 'init_screen__height_must_be_1_to_65531'),
-    ('screen.init_screen 1, 1, 0', 'init_screen__format_must_be_1_to_16_or_24'),
-    ('screen.init_screen 1, 1, 17', 'init_screen__format_must_be_1_to_16_or_24'),
-    ('screen.define_palette 8, 256, 0, 0, 0', 'define_palette__slot_must_be_0_to_255'),
-    ('screen.define_palette 4, 1, 16, 16, 0', 'define_palette__need_0_le_first_le_last_below_2_pow_format'),
-    ('screen.define_palette 4, 1, 2, 1, 0', 'define_palette__need_0_le_first_le_last_below_2_pow_format'),
-    ('screen.select_palette 256', 'select_palette__slot_must_be_0_to_255'),
-    ('screen.builtin_palette 257, 2', 'builtin_palette__slot_must_be_0_to_255'),
-    ('screen.builtin_palette 1, 5', 'builtin_palette__id_must_be_0_to_4'),
-    ('screen.set_max_fps 256', 'set_max_fps__fps_must_be_0_to_255'),
-    ('screen.set_window_icon_header 256, 1', 'set_window_icon_header__sides_must_be_1_to_255'),
-    ('screen.set_window_icon_header 1, 0', 'set_window_icon_header__sides_must_be_1_to_255'),
+    ('stl.screen.init_screen 0, 1, 8', 'stl.screen.init_screen: width must be 1 to 65534'),
+    ('stl.screen.init_screen 65535, 1, 8', 'stl.screen.init_screen: width must be 1 to 65534'),
+    ('stl.screen.init_screen 1, 0, 8', 'stl.screen.init_screen: height must be 1 to 65531'),
+    ('stl.screen.init_screen 1, 65532, 8', 'stl.screen.init_screen: height must be 1 to 65531'),
+    ('stl.screen.init_screen 4097, 8192, 8', 'stl.screen.init_screen: width * height must be at most 2^25'),
+    ('stl.screen.init_screen 1, 1, 0', 'stl.screen.init_screen: format must be 1-16 or 24'),
+    ('stl.screen.init_screen 1, 1, 17', 'stl.screen.init_screen: format must be 1-16 or 24'),
+    ('stl.screen.define_palette 8, 256, 0, 0, 0', 'stl.screen.define_palette: slot must be 0 to 255'),
+    ('stl.screen.define_palette 4, 1, 16, 16, 0', 'stl.screen.define_palette: need 0 <= first <= last < 2^format'),
+    ('stl.screen.define_palette 4, 1, 2, 1, 0', 'stl.screen.define_palette: need 0 <= first <= last < 2^format'),
+    ('stl.screen.select_palette 256', 'stl.screen.select_palette: slot must be 0 to 255'),
+    ('stl.screen.builtin_palette 257, 2', 'stl.screen.builtin_palette: slot must be 0 to 255'),
+    ('stl.screen.builtin_palette 1, 5', 'stl.screen.builtin_palette: id must be 0 to 4'),
+    ('stl.screen.set_max_fps 256', 'stl.screen.set_max_fps: fps must be 0 to 255'),
+    ('stl.screen.set_window_icon_header 256, 1', 'stl.screen.set_window_icon_header: width, height must be 1 to 255'),
+    ('stl.screen.set_window_icon_header 1, 0', 'stl.screen.set_window_icon_header: width, height must be 1 to 255'),
+    ('stl.screen.message_header 65536', 'stl.screen.message_header: n must be 0 to 65535'),
+    ('stl.screen.message_header 0-1', 'stl.screen.message_header: n must be 0 to 65535'),
 ]
 
 
@@ -218,36 +221,62 @@ def test_the_range_edges_assemble(tmp_path: Path) -> None:
     """the negative control: every guard's in-range edge assembles, and outputs its command."""
     program = '''
 stl.startup
-screen.init_screen 65534, 65531, 24
-screen.init_screen 1, 1, 16
-screen.define_palette 4, 255, 15, 15, 0
-screen.select_palette 255
-screen.builtin_palette 255, 4
-screen.set_max_fps 255
-screen.set_window_icon_header 255, 255
+stl.screen.init_screen 65534, 1, 24
+stl.screen.init_screen 1, 65531, 24
+stl.screen.init_screen 4096, 8192, 24
+stl.screen.init_screen 1, 1, 16
+stl.screen.define_palette 4, 255, 15, 15, 0
+stl.screen.select_palette 255
+stl.screen.builtin_palette 255, 4
+stl.screen.set_max_fps 255
+stl.screen.set_window_icon_header 255, 255
+stl.screen.message_header 65535
 stl.loop
 '''
     expected = (
-        ss.init_screen(65534, 65531, 24)
+        ss.init_screen(65534, 1, 24)
+        + ss.init_screen(1, 65531, 24)
+        + ss.init_screen(4096, 8192, 24)
         + ss.init_screen(1, 1, 16)
         + ss.define_palette(255, 15, [(0, 0, 0)], 4)
         + ss.select_palette(255)
         + ss.builtin_palette(255, 4)
         + ss.set_max_fps(255)
         + bytes([0x05, 255, 255])
+        + bytes([0x08, 255, 255])
     )
     assert _output_bytes(tmp_path, program) == expected
 
 
+@pytest.mark.parametrize('length', [0, 2, 0x0102])
+def test_message_header_is_byte_exact_and_its_payload_reaches_the_screen(tmp_path: Path, length: int) -> None:
+    """the payload is the program's own output; a message before init_screen, and one after it."""
+    program = f'''
+stl.startup
+stl.screen.message_header {length}
+rep({length}, i) stl.output_char (i*7)&0xff
+stl.screen.init_screen 1, 1, 1
+stl.screen.message_header 1
+stl.output_char 0x1F
+stl.loop
+'''
+    payload = bytes(i * 7 & 0xFF for i in range(length))
+    assert _output_bytes(tmp_path, program) == ss.message(payload) + ss.init_screen(1, 1, 1) + ss.message(b'\x1f')
+    screen = InMemoryScreen()
+    _run_program(tmp_path, program, screen)
+    assert screen.messages == [payload, b'\x1f']
+    assert (screen.width, screen.frame_count) == (1, 0)
+
+
 FULL_WIDTH_PROGRAM = '''
 stl.startup
-screen.init_screen 2, 2, 9
-screen.builtin_palette 200, 2
-screen.select_palette 200
-screen.define_palette 9, 201, 511, 511, 0x332211
-screen.set_window_icon_header 2, 3
-rep(6, i) screen.output_bits 9, i
-screen.end_command 0, 54
+stl.screen.init_screen 2, 2, 9
+stl.screen.builtin_palette 200, 2
+stl.screen.select_palette 200
+stl.screen.define_palette 9, 201, 511, 511, 0x332211
+stl.screen.set_window_icon_header 2, 3
+rep(6, i) stl.screen.output_bits 9, i
+stl.screen.end_command 0, 54
 stl.loop
 '''
 
@@ -275,7 +304,7 @@ def test_the_fields_reach_the_screen_at_their_full_width(tmp_path: Path) -> None
 def test_end_command_pads_after_any_used_bits(tmp_path: Path, used_bits: int) -> None:
     """END_CMD then the zero bits to the byte after 0..7 used bits (a mutant reading only used_bits' low 2 bits
     passed: the tests used 0 and 4)."""
-    program = f'stl.startup\nscreen.output_bits {used_bits}, 0\nscreen.end_command 4, {used_bits}\nstl.loop\n'
+    program = f'stl.startup\nstl.screen.output_bits {used_bits}, 0\nstl.screen.end_command 4, {used_bits}\nstl.loop\n'
     assert _output_bytes(tmp_path, program) == ss.pack([(0, used_bits), (0xF, 4)])
 
 

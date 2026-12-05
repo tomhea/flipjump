@@ -94,6 +94,22 @@ class FJMVersion(Enum):
     CompressedVersion = 3  # version 2 but data is lzma2-compressed
     CompressedSegmentsVersion = 4  # version 3 but the segment table is lzma2-compressed too
 
+    # each version keeps what the one before it added, so these compare the version numbers
+    @property
+    def relative_jumps(self) -> bool:
+        """are the jump words stored relative to their address? (versions 2 to 4)"""
+        return self.value >= FJMVersion.RelativeJumpVersion.value
+
+    @property
+    def compressed(self) -> bool:
+        """is the data lzma2-compressed? (versions 3 and 4)"""
+        return self.value >= FJMVersion.CompressedVersion.value
+
+    @property
+    def compressed_segments(self) -> bool:
+        """is the segment table lzma2-compressed? (version 4)"""
+        return self.value >= FJMVersion.CompressedSegmentsVersion.value
+
 
 SUPPORTED_VERSIONS_NAMES = {
     FJMVersion.BaseVersion: 'Base',
@@ -102,6 +118,12 @@ SUPPORTED_VERSIONS_NAMES = {
     FJMVersion.CompressedVersion: 'Compressed',
     FJMVersion.CompressedSegmentsVersion: 'CompressedSegments',
 }
+
+
+def unsupported_version_message(version: object) -> str:
+    """@return: what to say of a .fjm version that is none of the supported ones"""
+    return f'Error: unsupported version ({version}, this program supports {str(SUPPORTED_VERSIONS_NAMES)}).'
+
 
 # A memory width is a power of two (a bit address splits into a word address and a bit offset by a shift and a
 # mask), at least a byte, and fits the header's u16 word_size.
@@ -133,7 +155,7 @@ def pack_ints(values: Iterable[int], size: int) -> bytes:
     return b''.join(value.to_bytes(size, 'little') for value in values)
 
 
-def unpack_ints(data: bytes, size: int) -> List[int]:
+def unpack_ints(data: Union[bytes, bytearray], size: int) -> List[int]:
     """Return the little-endian unsigned integers of `size` bytes each that `data` holds."""
     return [int.from_bytes(data[at : at + size], 'little') for at in range(0, len(data), size)]  # noqa: E203
 

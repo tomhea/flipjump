@@ -29,7 +29,6 @@ from flipjump.fjm.fjm_consts import (
     unpack_segments,
     SEGMENTS_SIZE_FORMAT,
     SEGMENTS_SIZE_SIZE,
-    SUPPORTED_VERSIONS_NAMES,
     SUPPORTED_MEMORY_WIDTHS_TEXT,
     ARRAY_TYPECODE_BY_WIDTH,
     is_supported_memory_width,
@@ -38,6 +37,7 @@ from flipjump.fjm.fjm_consts import (
     _LZMA_MAX_DICT_DECOMPRESSION_FILTERS,
     _new_garbage_val,
     unpack_ints,
+    unsupported_version_message,
     FJMVersion,
     bad_io_mode_message,
     bad_run_flags_message,
@@ -76,104 +76,31 @@ class Reader:
     magic: int
     memory_width: int
     version: FJMVersion
-    segment_num: int
     memory: Dict[int, int]
     zeros_boundaries: List[Tuple[int, int]]
 
-    def __init__(self, input_file: Path, *, garbage_handling: GarbageHandling = GarbageHandling.Stop):
+    def __init__(
+        self,
+        input_file: Path,
+        *,
+        garbage_handling: GarbageHandling = GarbageHandling.Stop,
+        header: Optional['FjmHeader'] = None,
+    ):
         """
         The .fjm-file reader
         @param input_file: the path to the .fjm file
         @param garbage_handling: how to handle access to memory not in any segment
+        @param header: the file's header, if the caller has read it (read_fjm_header): then it is not read again
         """
         self.garbage_handling = garbage_handling
-
-        try:
-            with open(input_file, 'rb') as fjm_file:
-                self._init_header_fields(fjm_file)
-                self._validate_header()
-                segments = self._init_segments(fjm_file)
-                data = self._read_decompressed_data(fjm_file)
-                self._init_memory(segments, data)
-        except struct.error as se:
-            exception_message = f"Bad file {input_file}, can't unpack. Maybe it's not a .fjm file?"
-            raise FlipJumpReadFjmException(exception_message) from se
-
-    def _init_header_fields(self, fjm_file: BinaryIO) -> None:
-        self.magic, self.memory_width, version, self.segment_num = unpack(
-            HEADER_BASE_FORMAT, fjm_file.read(HEADER_BASE_SIZE)
-        )
-        try:
-            self.version = FJMVersion(version)
-        except ValueError:
-            raise FlipJumpReadFjmException(
-                f'Error: unsupported version ({version}, this program supports {str(SUPPORTED_VERSIONS_NAMES)}).'
-            ) from None
-        if FJMVersion.BaseVersion == self.version:
-            self.run_flags, self.io_mode, self.reserved = 0, 0, 0
-        else:
-            self.run_flags, self.io_mode, self.reserved = unpack(
-                HEADER_EXTENSION_FORMAT, fjm_file.read(HEADER_EXTENSION_SIZE)
-            )
-
-    def _init_segments(self, fjm_file: BinaryIO) -> List[Tuple[int, int, int, int]]:
-        # read the whole table at once (a read per segment is slow on some file systems), but never more than the rest
-        # of the file, so a damaged segment_num can't make it allocate more memory than the file's size.
-        segment_size = SEGMENT_FIELDS * segment_field_size(self.memory_width)
-        table_size = self.segment_num * segment_size
-        stored_size = table_size
-        if FJMVersion.CompressedSegmentsVersion == self.version:
-            (stored_size,) = unpack(SEGMENTS_SIZE_FORMAT, fjm_file.read(SEGMENTS_SIZE_SIZE))
-        try:
-            remaining = max(0, os.fstat(fjm_file.fileno()).st_size - fjm_file.tell())
-        except (OSError, ValueError):  # not a regular file (a pipe, an in-memory buffer): read what is asked
-            remaining = stored_size
-        table = fjm_file.read(min(stored_size, remaining))
-        if len(table) != stored_size:
-            raise struct.error(f'the segment table needs {stored_size} bytes, the file has {len(table)} left')
-        if FJMVersion.CompressedSegmentsVersion == self.version:
-            table = bytes(_decompress_in_chunks(table, None, table_size, 'segment table', max_size=table_size))
-            if len(table) != table_size:
-                actual = len(table) if len(table) < table_size else f'more than {table_size}'
-                raise FlipJumpReadFjmException(
-                    f'Error: the segment table is {actual} bytes; {self.segment_num} segments take {table_size}.'
-                )
-        return unpack_segments(table, self.memory_width)
-
-    def _validate_header(self) -> None:
-        if self.magic != FJ_MAGIC:
-            raise FlipJumpReadFjmException(f'Error: bad magic code ({hex(self.magic)}, should be {hex(FJ_MAGIC)}).')
-        if self.version not in SUPPORTED_VERSIONS_NAMES:
-            raise FlipJumpReadFjmException(
-                f'Error: unsupported version ({self.version}, this program supports {str(SUPPORTED_VERSIONS_NAMES)}).'
-            )
-        if not is_supported_memory_width(self.memory_width):
-            raise FlipJumpReadFjmException(
-                f'Error: unsupported memory width ({self.memory_width},'
-                f' this program supports {SUPPORTED_MEMORY_WIDTHS_TEXT}).'
-            )
-        if self.reserved != 0:
-            raise FlipJumpReadFjmException(f'Error: bad reserved value ({self.reserved}, should be 0).')
-        for bad_flags in (bad_run_flags_message(self.run_flags), bad_io_mode_message(self.io_mode)):
-            if bad_flags is not None:
-                raise FlipJumpReadFjmException(f'Error: bad flags in the .fjm header - {bad_flags}.')
-
-    @staticmethod
-    def _decompress_data(compressed_data: bytes) -> bytes:
-        return bytes(_decompress_in_chunks(compressed_data, None))
-
-    def _read_decompressed_data(self, fjm_file: BinaryIO) -> Sequence[int]:
-        """
-        @param fjm_file: [in]: read from this file the data words.
-        @return: the data words (decompressed if it was compressed).
-        """
-        file_data = fjm_file.read()
-        if self.version in (FJMVersion.CompressedVersion, FJMVersion.CompressedSegmentsVersion):
-            file_data = self._decompress_data(file_data)
-        return _unpack_words_little_endian(file_data, self.memory_width)
+        header, file_data = read_fjm_raw(input_file, header=header)
+        self.magic, self.reserved = FJ_MAGIC, 0  # (_read_header checked both)
+        self.memory_width, self.version = header.memory_width, header.version
+        self.run_flags, self.io_mode = header.run_flags, header.io_mode
+        self._init_memory(header.segments, _unpack_words_little_endian(file_data, header.memory_width))
 
     def _init_memory(self, segments: List[Tuple[int, int, int, int]], data: Sequence[int]) -> None:
-        validate_segments(segments, len(data))
+        """Fill the memory from the segments and their data words (read_fjm_raw validated both)."""
         self.memory = {}
         self.zeros_boundaries = []
 
@@ -182,11 +109,7 @@ class Reader:
             # data is laid out as (flip-word, jump-word) op-pairs, so its length must be even
             #  (the relative-jump reconstruction below relies on this).
             self.memory_segments.append(MemorySegment(segment_start, segment_length))
-            if self.version in (
-                FJMVersion.RelativeJumpVersion,
-                FJMVersion.CompressedVersion,
-                FJMVersion.CompressedSegmentsVersion,
-            ):
+            if self.version.relative_jumps:
                 word = (1 << self.memory_width) - 1
                 for i in range(0, data_length, 2):
                     self.memory[segment_start + i] = data[data_start + i]
@@ -297,15 +220,12 @@ class Reader:
         _assert_first_op((seg.segment_start, seg.segment_length) for seg in self.memory_segments)
 
 
-def _unpack_words_little_endian(data: bytes, memory_width: int) -> Sequence[int]:
-    """Return the little-endian `memory_width`-bit words of `data`: a typed array where one fits the width, else a list
-    of ints."""
-    word_bytes = memory_width // 8
-    if len(data) % word_bytes != 0:
-        raise struct.error(f'the data is {len(data)} bytes, not a whole number of {memory_width}-bit words')
+def _unpack_words_little_endian(data: Union[bytes, bytearray], memory_width: int) -> Sequence[int]:
+    """Return the little-endian `memory_width`-bit words of `data` (a whole number of them): a typed array where one
+    fits the width, else a list of ints."""
     typecode = ARRAY_TYPECODE_BY_WIDTH.get(memory_width)
     if typecode is None:
-        return unpack_ints(data, word_bytes)
+        return unpack_ints(data, memory_width // 8)
     words = array(typecode)
     words.frombytes(data)
     if sys.byteorder != 'little':
@@ -334,6 +254,7 @@ class FjmHeader:
     run_flags: int
     io_mode: int
     segments: List[Tuple[int, int, int, int]]
+    data_offset: int  # where the data starts in the file, in bytes
 
     @property
     def span_words(self) -> int:
@@ -341,29 +262,79 @@ class FjmHeader:
         `fj --run --flat-memory` uses). 0 if there are no segments."""
         return max((start + length for start, length, _data_start, _data_length in self.segments), default=0)
 
-    @property
-    def relative_jumps(self) -> bool:
-        """are the jump words stored relative to their address? (versions 2 to 4)"""
-        return self.version in (
-            FJMVersion.RelativeJumpVersion,
-            FJMVersion.CompressedVersion,
-            FJMVersion.CompressedSegmentsVersion,
-        )
-
     def assert_runnable(self) -> None:
         """Check that a segment holds the first op (words 0 and 1), since execution starts at address 0."""
         _assert_first_op((start, length) for start, length, _, _ in self.segments)
 
 
-def _read_header(fjm_file: BinaryIO, input_file: Path) -> FjmHeader:
-    reader = Reader.__new__(Reader)
+def _validate_header(magic: int, memory_width: int, run_flags: int, io_mode: int, reserved: int) -> None:
+    if magic != FJ_MAGIC:
+        raise FlipJumpReadFjmException(f'Error: bad magic code ({hex(magic)}, should be {hex(FJ_MAGIC)}).')
+    if not is_supported_memory_width(memory_width):
+        raise FlipJumpReadFjmException(
+            f'Error: unsupported memory width ({memory_width},'
+            f' this program supports {SUPPORTED_MEMORY_WIDTHS_TEXT}).'
+        )
+    if reserved != 0:
+        raise FlipJumpReadFjmException(f'Error: bad reserved value ({reserved}, should be 0).')
+    for bad_flags in (bad_run_flags_message(run_flags), bad_io_mode_message(io_mode)):
+        if bad_flags is not None:
+            raise FlipJumpReadFjmException(f'Error: bad flags in the .fjm header - {bad_flags}.')
+
+
+def _read_segments(
+    fjm_file: BinaryIO, memory_width: int, version: FJMVersion, segment_num: int
+) -> List[Tuple[int, int, int, int]]:
+    # read the whole table at once (a read per segment is slow on some file systems), but never more than the rest
+    # of the file, so a damaged segment_num can't make it allocate more memory than the file's size.
+    segment_size = SEGMENT_FIELDS * segment_field_size(memory_width)
+    table_size = segment_num * segment_size
+    stored_size = table_size
+    if version.compressed_segments:
+        (stored_size,) = unpack(SEGMENTS_SIZE_FORMAT, fjm_file.read(SEGMENTS_SIZE_SIZE))
     try:
-        reader._init_header_fields(fjm_file)
-        reader._validate_header()
-        segments = reader._init_segments(fjm_file)
+        remaining = max(0, os.fstat(fjm_file.fileno()).st_size - fjm_file.tell())
+    except (OSError, ValueError):  # not a regular file (a pipe, an in-memory buffer): read what is asked
+        remaining = stored_size
+    table = fjm_file.read(min(stored_size, remaining))
+    if len(table) != stored_size:
+        raise struct.error(f'the segment table needs {stored_size} bytes, the file has {len(table)} left')
+    if version.compressed_segments:
+        table = bytes(_decompress_in_chunks(table, None, table_size, 'segment table', max_size=table_size))
+        if len(table) != table_size:
+            actual = len(table) if len(table) < table_size else f'more than {table_size}'
+            raise FlipJumpReadFjmException(
+                f'Error: the segment table is {actual} bytes; {segment_num} segments take {table_size}.'
+            )
+    return unpack_segments(table, memory_width)
+
+
+def _read_header(fjm_file: BinaryIO, input_file: Path) -> FjmHeader:
+    """Read and check the .fjm's header and segment table. The file is left at the start of the data."""
+    try:
+        magic, memory_width, version_number, segment_num = unpack(HEADER_BASE_FORMAT, fjm_file.read(HEADER_BASE_SIZE))
+        try:
+            version = FJMVersion(version_number)
+        except ValueError:
+            raise FlipJumpReadFjmException(unsupported_version_message(version_number)) from None
+        if FJMVersion.BaseVersion == version:
+            run_flags, io_mode, reserved = 0, 0, 0
+        else:
+            run_flags, io_mode, reserved = unpack(HEADER_EXTENSION_FORMAT, fjm_file.read(HEADER_EXTENSION_SIZE))
+        _validate_header(magic, memory_width, run_flags, io_mode, reserved)
+        segments = _read_segments(fjm_file, memory_width, version, segment_num)
     except struct.error as se:
         raise FlipJumpReadFjmException(f"Bad file {input_file}, can't unpack. Maybe it's not a .fjm file?") from se
-    return FjmHeader(reader.memory_width, reader.version, reader.run_flags, reader.io_mode, segments)
+    return FjmHeader(memory_width, version, run_flags, io_mode, segments, fjm_file.tell())
+
+
+def _header_and_skip_to_data(fjm_file: BinaryIO, input_file: Path, header: Optional[FjmHeader]) -> FjmHeader:
+    """Return the .fjm's header, and leave the file at the start of the data: read the header, or skip `header`, the
+    one the caller has read."""
+    if header is None:
+        return _read_header(fjm_file, input_file)
+    fjm_file.seek(header.data_offset)
+    return header
 
 
 def read_fjm_header(input_file: Path) -> FjmHeader:
@@ -376,6 +347,16 @@ def read_fjm_header(input_file: Path) -> FjmHeader:
         return _read_header(fjm_file, input_file)
 
 
+def read_fjm_memory(input_file: Path) -> Dict[int, int]:
+    """
+    Read the .fjm's words.
+    @param input_file: the path to the .fjm file
+    @return: word address -> the word's value (word address 3 is bit address 3*w). A word of a segment that is not
+    in it is 0 (a long run of zeros has no entries)
+    """
+    return Reader(input_file).memory
+
+
 # the decompression buffer starts at most this many times the compressed size, and grows if needed
 # (a typical program expands ~10x)
 _INITIAL_EXPANSION = 16
@@ -384,21 +365,22 @@ _DECOMPRESS_CHUNK = 1 << 20
 
 
 def read_fjm_raw(
-    input_file: Path, on_progress: Optional[Callable[[float], None]] = None
+    input_file: Path, on_progress: Optional[Callable[[float], None]] = None, *, header: Optional[FjmHeader] = None
 ) -> Tuple[FjmHeader, Union[bytes, bytearray]]:
     """
     Read the .fjm's header and its data as raw bytes: the decompressed data, as little-endian w-bit words, indexed by
-    the segments. Jump words stay relative in versions 2-4 (see FjmHeader.relative_jumps). No python object is made
+    the segments. Jump words stay relative in versions 2-4 (see FJMVersion.relative_jumps). No python object is made
     per word, so this is the fast way to load.
     @param input_file: the path to the .fjm file
     @param on_progress: if given, called with the decompression's progress, a fraction in [0, 1]
+    @param header: the file's header, if the caller has read it (read_fjm_header): then it is not read again
     @return: the header, and the data (a bytearray when it was decompressed)
     """
     with open(input_file, 'rb') as fjm_file:
-        header = _read_header(fjm_file, input_file)
+        header = _header_and_skip_to_data(fjm_file, input_file, header)
         stored_data = fjm_file.read()
     file_data: Union[bytes, bytearray] = stored_data
-    if header.version in (FJMVersion.CompressedVersion, FJMVersion.CompressedSegmentsVersion):
+    if header.version.compressed:
         data_words = max((start + length for _, _, start, length in header.segments), default=0)
         file_data = _decompress_in_chunks(stored_data, on_progress, data_words * header.memory_width // 8)
         del stored_data
@@ -430,46 +412,99 @@ def _decompress_in_chunks(
     damaged stream does not make the reader allocate much more than it should
     """
     damaged = f'Error: The compressed {stream} is damaged; Unable to decompress.'
-    output = bytearray(min(max(0, expected_size), _INITIAL_EXPANSION * len(file_data)))
-    size = 0
-    remaining, first_stream, filters = file_data, True, LZMA_DECOMPRESSION_FILTERS
-    while True:
-        decompressor = lzma.LZMADecompressor(format=LZMA_FORMAT, filters=filters)
-        position, stream_start = 0, size
+    output = _DecompressedOutput(bytearray(min(max(0, expected_size), _INITIAL_EXPANSION * len(file_data))), max_size)
+    remaining, first_stream = file_data, True
+    while first_stream or (remaining and not output.full):
+        stream_start = output.size
+        progress = _stream_progress(on_progress, len(file_data) - len(remaining), len(file_data))
         try:
-            while position < len(remaining) and not decompressor.eof:
-                # how much more to decompress (-1: no limit), as a size the decompressor takes
-                room = -1 if max_size is None else min(max_size + 1 - size, sys.maxsize)
-                piece = decompressor.decompress(remaining[position : position + _DECOMPRESS_CHUNK], room)  # noqa: E203
-                position += _DECOMPRESS_CHUNK
-                if size + len(piece) > len(output):
-                    del output[size:]
-                    output.extend(piece)
-                else:
-                    with memoryview(output) as view:
-                        view[size : size + len(piece)] = piece  # noqa: E203 - in place, no copy of the piece
-                size += len(piece)
-                if max_size is not None and size > max_size:
-                    del output[size:]
-                    return output
-                if on_progress is not None:
-                    on_progress(min(1.0, (len(file_data) - len(remaining) + position) / len(file_data)))
+            remaining = _decompress_stream_with_any_dictionary(remaining, output, progress, damaged)
         except lzma.LZMAError as e:
-            size = stream_start
-            if filters is LZMA_DECOMPRESSION_FILTERS:
-                filters = _LZMA_MAX_DICT_DECOMPRESSION_FILTERS
-                continue
+            output.size = stream_start
             if first_stream:
                 raise FlipJumpReadFjmException(damaged) from e
             break  # junk after the last stream
-        if not decompressor.eof:
-            raise FlipJumpReadFjmException(damaged)
-        remaining = decompressor.unused_data + remaining[position:]
-        if not remaining:
-            break
-        first_stream, filters = False, LZMA_DECOMPRESSION_FILTERS
-    del output[size:]
-    return output
+        first_stream = False
+    return output.result()
+
+
+@dataclasses.dataclass(slots=True, eq=False)
+class _DecompressedOutput:
+    """the decompressed bytes: in a buffer allocated once, at the size expected, and grown past it if needed"""
+
+    buffer: bytearray
+    max_size: Optional[int]  # stop once the output is longer than this (see _decompress_in_chunks)
+    size: int = 0  # the bytes written so far
+
+    @property
+    def room(self) -> int:
+        """how much more to decompress (-1: no limit), as a size the decompressor takes"""
+        return -1 if self.max_size is None else min(self.max_size + 1 - self.size, sys.maxsize)
+
+    @property
+    def full(self) -> bool:
+        return self.max_size is not None and self.size > self.max_size
+
+    def write(self, piece: bytes) -> None:
+        if self.size + len(piece) > len(self.buffer):
+            del self.buffer[self.size :]  # noqa: E203
+            self.buffer.extend(piece)
+        else:
+            with memoryview(self.buffer) as view:
+                view[self.size : self.size + len(piece)] = piece  # noqa: E203 - in place, no copy of the piece
+        self.size += len(piece)
+
+    def result(self) -> bytearray:
+        del self.buffer[self.size :]  # noqa: E203
+        return self.buffer
+
+
+def _stream_progress(
+    on_progress: Optional[Callable[[float], None]], stream_offset: int, total: int
+) -> Optional[Callable[[int], None]]:
+    """Return what tells `on_progress` the fraction of the `total` compressed bytes done, given how many bytes of the
+    stream at `stream_offset` are done. None if there is no `on_progress`."""
+    if on_progress is None:
+        return None
+    return lambda stream_done: on_progress(min(1.0, (stream_offset + stream_done) / total))
+
+
+def _decompress_stream_with_any_dictionary(
+    data: bytes, output: _DecompressedOutput, progress: Optional[Callable[[int], None]], damaged: str
+) -> bytes:
+    """Decompress the lzma stream at the start of `data` into `output` (see _decompress_stream). A stream the default
+    filters cannot decode is decoded again with the presets 7-9 dictionary.
+    @raise lzma.LZMAError: if neither can decode it"""
+    stream_start = output.size
+    try:
+        return _decompress_stream(data, output, LZMA_DECOMPRESSION_FILTERS, progress, damaged)
+    except lzma.LZMAError:
+        output.size = stream_start
+        return _decompress_stream(data, output, _LZMA_MAX_DICT_DECOMPRESSION_FILTERS, progress, damaged)
+
+
+def _decompress_stream(
+    data: bytes,
+    output: _DecompressedOutput,
+    filters: List[Dict[str, int]],
+    progress: Optional[Callable[[int], None]],
+    damaged: str,
+) -> bytes:
+    """Decompress the lzma stream at the start of `data` into `output`, a chunk at a time (telling `progress` how
+    many bytes of `data` are done), and return the bytes after the stream. Stop early once the output is full.
+    @raise FlipJumpReadFjmException: with the `damaged` message, if the stream ends early"""
+    decompressor = lzma.LZMADecompressor(format=LZMA_FORMAT, filters=filters)
+    position = 0
+    while position < len(data) and not decompressor.eof:
+        output.write(decompressor.decompress(data[position : position + _DECOMPRESS_CHUNK], output.room))  # noqa: E203
+        position += _DECOMPRESS_CHUNK
+        if output.full:
+            return b''
+        if progress is not None:
+            progress(position)
+    if not decompressor.eof:
+        raise FlipJumpReadFjmException(damaged)
+    return decompressor.unused_data + data[position:]
 
 
 def validate_segments(segments: List[Tuple[int, int, int, int]], data_words: Optional[int]) -> None:
@@ -496,8 +531,9 @@ def validate_segments(segments: List[Tuple[int, int, int, int]], data_words: Opt
                 f"{readable_int(segment_length)}."
             )
     ordered = sorted((start, start + length) for start, length, _, _ in segments)
-    for (start, end), (next_start, _next_end) in zip(ordered, ordered[1:]):
+    for (start, end), (next_start, next_end) in zip(ordered, ordered[1:]):
         if next_start < end:
             raise FlipJumpReadFjmException(
-                f"Bad .fjm file: segments [{hex(start)}, {hex(end)}) and [{hex(next_start)}, ...) overlap (in words)."
+                f"Bad .fjm file: segments [{hex(start)}, {hex(end)}) and [{hex(next_start)}, {hex(next_end)}) "
+                "overlap (in words)."
             )

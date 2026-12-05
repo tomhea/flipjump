@@ -15,12 +15,13 @@ from __future__ import annotations
 
 import bisect
 from operator import itemgetter
-from typing import Callable, Dict, Iterable, List, NamedTuple, NoReturn, Optional, Set, Tuple
+from typing import Callable, Dict, Iterable, List, NamedTuple, NoReturn, Optional, Set, Tuple, Union
 
 from flipjump.utils.exceptions import FlipJumpAssemblerException, FlipJumpExprException, FlipJumpPreprocessorException
 from flipjump.utils.functions import readable_int
 from flipjump.assembler.inner_classes.expr import Expr
 from flipjump.assembler.inner_classes.op_stream import linear_parts
+from flipjump.assembler.inner_classes.table_pool import PoolReason
 
 LabelsDict = Dict[str, int]
 
@@ -38,12 +39,26 @@ class MovedTable(NamedTuple):
         return self.plain_start - self.start
 
 
+CUT_TABLE, CUT_PAD, CUT_SEGMENT = 'table', 'pad', 'segment'  # the kinds of a Cut
+
+
 class Cut(NamedTuple):
     """What happens at an anchor."""
 
-    description: str  # how a refusal describes it
+    kind: str  # a table moved out (CUT_TABLE), a `pad` pads other ops (CUT_PAD), or a segment starts (CUT_SEGMENT)
+    subject: Union[str, int]  # a moved table's start label, a pad's alignment in ops; '' for a segment
+    anchor: int
     shift: int  # the shift of the piece that starts there
     pad_end: int  # where its padding ops end, if it is a `pad`; else the anchor itself
+
+    def describe(self) -> str:
+        """Return how a refusal names it. (Built only for a refusal: a big program has ~10^5 cuts.)"""
+        if self.kind == CUT_TABLE:
+            return f'the place of the table {self.subject}, which moved out of {hex(self.anchor)}'
+        if self.kind == CUT_PAD:
+            pad = f'`pad {readable_int(int(self.subject), separators=False)}`'
+            return f'the {pad} at {hex(self.anchor)}, which pads to another op once a table before it moved out'
+        return f'the start of the segment at {hex(self.anchor)}, which stays where it is'
 
 
 class Stranded(NamedTuple):
@@ -93,12 +108,15 @@ class OffsetGuard:
     program, so it must be the same number as in the plain program (validate_number).
     `$` counts as a label at the next op, and an op that falls through (`a;`) reaches the next op.
 
-    Not checked - a program that depends on these is not kept the same:
+    By design, these are not checked (the README lists them too). A program that depends on one of them may run
+    differently with the pool:
     - an address used as a number: what an operand computes from an address beyond its sums (`2 * L`, `(L >> 6) & 15`,
       `a ^ b`). The stl stores pointers and retargets jumps this way, and those stay right: every use of the address
       is of the pooled one.
     - a number used as an address (`;0x280` names no label);
-    - what the padding ops of a `pad` hold.
+    - what the padding ops of a `pad` hold;
+    - an index past a table's last op: without the pool it lands on the code after the table, with it in an empty
+      place of the table's slot.
 
     The preprocessor checks the operands whose labels it knows; labels-resolve checks the rest. An operand that lands
     on code not emitted yet is pending. Until that code is emitted, a table about to move out of a place below it
@@ -129,7 +147,8 @@ class OffsetGuard:
         self._closed: List[Tuple[int, int]] = []  # the inline segments emitted in full: (start, end), by start
         self._segment_start = 0  # where the inline segment being emitted starts
         self._segment_limit = inline_end  # the start of the next emitted segment above it (the pool, if none)
-        self.moved_tables: List[Tuple[str, int]] = []  # (start label, plain start) of the moved tables, as they moved
+        # (start label, plain start) of the moved and copied tables (table_copied), as they moved or were copied
+        self.moved_tables: List[Tuple[str, int]] = []
         self.tables: List[MovedTable] = []  # the placed tables, by start
         self.where = where
         self.emitting = emitting
@@ -162,40 +181,73 @@ class OffsetGuard:
         if address:
             self.pads[address] = max(self.pads.get(address, 0), bits)
 
-    def why_stay_inline(self, anchor: int) -> Optional[str]:
+    def why_stay_inline(self, anchor: int) -> Optional[PoolReason]:
         """Return why the table about to move out of `anchor` must stay inline, or None if it may move."""
         if self.falls_to == anchor:
-            return 'the op before it falls through to it'
+            return PoolReason.FALLEN_INTO
         if any(pending.target >= anchor and not self._emitted(pending.target) for pending in self._pending):
-            return 'an operand reaches over its place'
+            return PoolReason.REACHED_OVER
+        if anchor == self._segment_start and self._an_earlier_segment_ends_at_a_label(anchor):
+            return PoolReason.EARLIER_SEGMENTS_LABEL
         return None
+
+    def _an_earlier_segment_ends_at_a_label(self, address: int) -> bool:
+        """Does an earlier segment end at `address`, with a label there? That label belongs to the earlier segment,
+        and an operand may already name it as a number. (Slow: only for a table at the start of a segment.)"""
+        return any(end == address for _, end in self._closed) and address in self.labels.values()
 
     def table_moved(self, anchor: int, table: str, shift: int, plain_start: int) -> None:
         """Record that a table moved out of `anchor`. `table` is its start label, `plain_start` its plain address;
         the code after it is now `shift` bits below its plain place."""
-        self._cut(anchor, Cut(f'the place of the table {table}, which moved out of {hex(anchor)}', shift, anchor))
+        self._cut(anchor, Cut(CUT_TABLE, table, anchor, shift, anchor))
         self.moved_tables.append((table, plain_start))
 
-    def tables_placed(self, extents: Iterable[Tuple[int, int]], inline_end: int) -> None:
-        """Record where the moved tables went: `extents` are their (start, end), in the order they moved.
-        `inline_end` is where the pool starts, now that it is placed."""
+    def table_copied(self, table: str, plain_start: int) -> None:
+        """Record that a table stays at its place, `plain_start` (its address without the pool too), and that the
+        pool may place a copy of it: its labels then name the copy. `table` is its start label."""
+        self.moved_tables.append((table, plain_start))
+
+    def tables_placed(self, extents: Iterable[Optional[Tuple[int, int]]], inline_end: int) -> None:
+        """Record where the moved and copied tables went: `extents` are their (start, end), in the order they moved
+        or were copied; None for a copy the pool had no room for. `inline_end` is where the pool starts, now that it
+        is placed. The expansion is done: every segment is known, so the operands still pending are checked now."""
         self.inline_end = inline_end
-        self.tables = sorted(
-            MovedTable(start, end, label, plain) for (start, end), (label, plain) in zip(extents, self.moved_tables)
-        )
+        placed = [
+            MovedTable(*extent, label, plain)
+            for extent, (label, plain) in zip(extents, self.moved_tables)
+            if extent is not None
+        ]
+        self.tables = sorted(placed)
+        self._close_the_expansion()
+
+    def _close_the_expansion(self) -> None:
+        """Close the last inline segment, and check the operands still pending, now that every segment is known."""
+        if self.emitting is None:
+            return
+        bisect.insort(self._closed, (self._segment_start, self.emitting()))
+        self.emitting = None
+        for pending in self._pending:
+            if self._shift_at(pending.target) != pending.shift:
+                self.refuse(pending.operand, self._why_pending_misses(pending), pending.where)
+        self._pending = []
+
+    def _why_pending_misses(self, pending: Pending) -> str:
+        target, shift = pending.target, pending.shift
+        if self._shift_at(target) is None:
+            return self._lands_past_its_segment(target, shift)
+        return f'lands at {hex(target)}, where other code lies than without the pool'
 
     def pad_realigned(self, address: int, ops_alignment: int, shift: int, pad_end: int) -> None:
         """Record that the `pad` at `address` pads another number of ops than without the pool: its padding ends at
         `pad_end`, and the code after it is `shift` bits below its plain place. A pending operand above it is
         refused."""
-        pad = f'`pad {readable_int(ops_alignment, separators=False)}`'
-        cut = f'the {pad} at {hex(address)}, which pads to another op once a table before it moved out'
+        cut = Cut(CUT_PAD, ops_alignment, address, shift, pad_end)
         if self.falls_to == address:
-            self.refuse('$', f'falls through to {cut}')
+            self.refuse('$', f'falls through to {cut.describe()}')
         for pending in self._pending:
             if pending.target >= address and not self._emitted(pending.target):
-                self.refuse(pending.operand, f'reaches across {cut}', pending.where)
-        self._cut(address, Cut(cut, shift, pad_end))
+                self.refuse(pending.operand, f'reaches across {cut.describe()}', pending.where)
+        self._cut(address, cut)
 
     def segment_started(self, address: int, previous_end: int) -> None:
         """Record that the inline segment that was being emitted ended at `previous_end`, and the next starts at
@@ -204,11 +256,11 @@ class OffsetGuard:
         above = bisect.bisect_right(self._closed, address, key=_start)
         self._segment_start = address
         self._segment_limit = self._closed[above][0] if above < len(self._closed) else self.inline_end
-        cut = f'the start of the segment at {hex(address)}, which stays where it is'
+        cut = Cut(CUT_SEGMENT, '', address, 0, address)
         for pending in self._pending:
             if pending.shift and pending.target >= address and not self._emitted(pending.target):
-                self.refuse(pending.operand, f'reaches across {cut}', pending.where)
-        self._cut(address, Cut(cut, 0, address))
+                self.refuse(pending.operand, f'reaches across {cut.describe()}', pending.where)
+        self._cut(address, cut)
 
     def _cut(self, anchor: int, cut: Cut) -> None:
         """Cut the inline code at `anchor`: the labels declared right at it stay with the piece before it, and the
@@ -262,7 +314,8 @@ class OffsetGuard:
 
     def _shift_at(self, address: int) -> Optional[int]:
         """Return the shift of the op at `address`. None if no op of the plain program is there: a place in the pool
-        outside its tables, or the padding of a `pad` that pads another number of ops."""
+        outside its tables, the padding of a `pad` that pads another number of ops, or a place past the end of a
+        segment whose plain place is in the next segment (once every segment is known)."""
         if address >= self.inline_end:
             table = self.table_at(address)
             return None if table is None else table.shift
@@ -270,7 +323,26 @@ class OffsetGuard:
         if piece == 0:
             return 0
         cut = self.cuts[piece - 1]
-        return None if address < cut.pad_end else cut.shift
+        if address < cut.pad_end or self._past_its_segment(address, cut.shift):
+            return None
+        return cut.shift
+
+    def _past_its_segment(self, address: int, shift: int) -> bool:
+        """Is `address` past the end of the segment below it, where its plain place, `address + shift`, reaches the
+        next segment? Known only once the expansion is done."""
+        if self.emitting is not None:
+            return False
+        index = bisect.bisect_right(self._closed, address, key=_start) - 1
+        if index < 0 or address < self._closed[index][1]:
+            return False
+        next_start = self._closed[index + 1][0] if index + 1 < len(self._closed) else self.inline_end
+        return address + shift >= next_start
+
+    def _lands_past_its_segment(self, target: int, shift: int) -> str:
+        return (
+            f'lands at {hex(target)}, past the end of its segment, where the program without the pool lands at '
+            f'{hex(target + shift)}'
+        )
 
     def _label_shift(self, label: str, address: int) -> int:
         """Return the shift of `label`, which is at `address`."""
@@ -331,10 +403,13 @@ class OffsetGuard:
             )
         if target >= self.inline_end:
             return self._lands_in_the_pool(target)
+        shift = self._label_shift(label, address)
+        if self._past_its_segment(target, shift):
+            return self._lands_past_its_segment(target, shift)
         piece, aim = self._piece(label, address), bisect.bisect_right(self.anchors, target)
         if aim and target < self.cuts[aim - 1].pad_end:
-            return f'lands in the padding of {self.cuts[aim - 1].description}'
-        cut = self.cuts[piece if aim > piece else piece - 1].description
+            return f'lands in the padding of {self.cuts[aim - 1].describe()}'
+        cut = self.cuts[piece if aim > piece else piece - 1].describe()
         return f'reaches across {cut}' if offset else f'names {label}, declared before {cut}'
 
     def _lands_in_the_pool(self, target: int) -> str:
@@ -441,7 +516,7 @@ class OffsetGuard:
         pieces = sorted({self._piece(label, address) for label, address in addresses.items()})
         if len(pieces) == 1:
             return 'does not land where the place it names moved to'
-        return f'takes the distance across {self.cuts[pieces[0]].description}'
+        return f'takes the distance across {self.cuts[pieces[0]].describe()}'
 
     def refuse(self, operand: str, why: str, where: Optional[str] = None) -> NoReturn:
         """Refuse the program: moving the tables would change what `operand` means. `where` says where its op is: it

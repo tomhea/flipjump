@@ -1,7 +1,8 @@
 """
-the table pool's differential fuzzer (tests/unit/pool_fuzzer.py): a few random programs in every run, the full
-run with --slow, and its two controls - a pool that moves a table one op below its labels, and one that rewrites
-no arm of a pinned word - which it must report.
+the table pool's differential fuzzers: tests/unit/pool_fuzzer.py (stl programs in one segment) and
+tests/unit/pool_segments_fuzzer.py (programs of several segments, without the stl). A few random programs in every
+run, the full runs with --slow, and their controls - a pool that moves a table one op below its labels, one that
+rewrites no arm of a pinned word, and a guard that refuses nothing - which they must report.
 """
 
 from pathlib import Path
@@ -11,7 +12,8 @@ import pytest
 
 from flipjump.assembler import assembler
 from tests.unit.pool_fuzzer import fuzz_case
-from tests.unit.unit_utils import labels_off_their_ops
+from tests.unit.pool_segments_fuzzer import segments_fuzz_case
+from tests.unit.unit_utils import labels_off_their_ops, no_refusals
 
 WIDTHS = (16, 32, 64)
 
@@ -52,3 +54,23 @@ def test_the_fuzzer_reports_a_pin_whose_arms_are_not_rewritten(tmp_path: Path, m
     monkeypatch.setattr(assembler.BinaryData, 'pinned_value', lambda self, word, value, kind: value)
     findings = _findings(tmp_path)
     assert CONTROL_FINDING in findings, findings
+
+
+@pytest.mark.parametrize('case', range(3))
+def test_random_segment_programs_run_the_same_with_every_pool(tmp_path: Path, case: int) -> None:
+    assert segments_fuzz_case(200 + case, WIDTHS[case % 3], tmp_path) == []
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize('case', range(60))
+def test_random_segment_programs_run_the_same_with_every_pool_full(tmp_path: Path, case: int) -> None:
+    assert segments_fuzz_case(200000 + case, WIDTHS[case % 3], tmp_path) == []
+
+
+def test_the_segments_fuzzer_reports_a_guard_that_refuses_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert segments_fuzz_case(18, 64, tmp_path) == []
+    no_refusals(monkeypatch)
+    findings = segments_fuzz_case(18, 64, tmp_path)
+    assert '18 w=64 cli: the pooled run differs from the plain one' in findings, findings

@@ -48,6 +48,7 @@
  "hexlib-or_n": 400,
  "hexlib-pointer_setters": 315,
  "hexlib-ptr_index_n": 2174,
+ "hexlib-ptr_index_n_w32": 1576,
  "hexlib-read_entry": 5252,
  "hexlib-read_write_back": 1737,
  "hexlib-scmp": 29,

@@ -14,19 +14,23 @@ expr.exact_eval(labels).
 An operand is folded into a literal only when its value is final: an int, or one declared label plus integer
 constants. So a folded value is always the one its Expr would evaluate to. An op with a deferred (not yet literal)
 operand keeps its CodePosition, for labels-resolve's error messages.
+
+Only this module reads the slots: OpStream.walk hands each op over with its operands' values, and iter_ops rebuilds
+the ops as objects.
 """
 
 from __future__ import annotations
 
 from array import array
 from dataclasses import dataclass, field
+from operator import length_hint
 from typing import TYPE_CHECKING, Any, Callable, Dict, Iterator, List, Optional, Tuple, Union
 
 from flipjump.assembler.inner_classes.expr import Expr
 from flipjump.assembler.inner_classes.ops import CodePosition, FlipJump, NewSegment, Padding, ReserveBits, WordFlip
 
-if TYPE_CHECKING:
-    from flipjump.assembler.inner_classes.offset_guard import OffsetGuard  # for types only: it imports us
+if TYPE_CHECKING:  # only for type hints: offset_guard.py imports this module, so a real import would be circular
+    from flipjump.assembler.inner_classes.offset_guard import OffsetGuard
 
 # op kinds. Slots per kind:
 FJ = 0  # flip, jump - both literal
@@ -161,6 +165,34 @@ def _linear_memo(expr: Expr) -> Optional[Tuple[Optional[str], int]]:
             _LINEAR_MEMO.clear()
         linear = _LINEAR_MEMO[expr] = linear_sum(expr)
     return linear  # type: ignore[no-any-return]
+
+
+# OpStream.walk reports its progress once per this many ops
+PROGRESS_CHUNK = 1 << 16
+
+
+@dataclass(slots=True, eq=False)
+class OpHandlers:
+    """What OpStream.walk hands each op to, with its operands' values."""
+
+    flip_jump: Callable[[int, int], None]  # (flip, jump)
+    # (word_address, flip_value, value_ref, return_address). value_ref is None if the value was a literal, else what
+    # OpStream.value_kind, label_address and computed_value read the value's kind and parts from.
+    word_flip: Callable[[int, int, Optional[int], int], None]
+    padding: Callable[[int], None]  # (ops_count)
+    segment: Callable[[Union[NewSegment, ReserveBits]], None]  # a NewSegment or a ReserveBits
+    progress: Optional[Callable[[float], None]] = None  # called every PROGRESS_CHUNK ops, with the share walked
+    # Called with an op's exception and the op's index, when the op fails. It may raise an exception of its own
+    # instead; otherwise the walk raises the op's exception.
+    failed: Optional[Callable[[Exception, int], None]] = None
+
+
+def _ignore(*_: Any) -> None:
+    pass
+
+
+# the handlers of the ops that OpStream.walk reads but does not hand over (the ops before its start_op)
+_SKIPPED = OpHandlers(_ignore, _ignore, _ignore, _ignore)
 
 
 @dataclass(slots=True, eq=False)
@@ -391,11 +423,92 @@ class OpStream:
             return None
         return self.refs[self.vals[0]]
 
-    def read_value(self, next_slot: Callable[[], int], labels: Dict[str, int]) -> int:
-        """Read an operand from `next_slot` and return its value. (The loops that read every op write these two
-        lines out in place, for speed.)"""
-        slot = next_slot()
-        return slot if slot >= 0 else self.deferred_value(~slot, next_slot, labels)
+    def walk(
+        self, handlers: OpHandlers, labels: Dict[str, int], guard: Optional[OffsetGuard] = None, start_op: int = 0
+    ) -> None:
+        """Hand every op from `start_op` on to `handlers`, in order, with its operands' values (now that every label
+        is in `labels`). A table pool's `guard`, if given, checks the deferred operands (see deferred_value). The ops
+        before `start_op` are read, but not handed over."""
+        next_slot = iter(self.vals).__next__
+        self._walk_ops(iter(self.kinds[:start_op]), next_slot, labels, _SKIPPED, None)
+        for chunk_start in range(start_op, len(self.kinds), PROGRESS_CHUNK):
+            chunk_end = min(chunk_start + PROGRESS_CHUNK, len(self.kinds))
+            self._walk_chunk(chunk_start, chunk_end, next_slot, labels, handlers, guard)
+            if handlers.progress is not None:
+                handlers.progress(chunk_end / len(self.kinds))
+
+    def _walk_chunk(
+        self,
+        start: int,
+        end: int,
+        next_slot: Callable[[], int],
+        labels: Dict[str, int],
+        handlers: OpHandlers,
+        guard: Optional[OffsetGuard],
+    ) -> None:
+        """Walk the ops [start, end). If one fails, tell handlers.failed which op it is."""
+        kinds = iter(self.kinds[start:end])
+        try:
+            self._walk_ops(kinds, next_slot, labels, handlers, guard)
+        except Exception as error:
+            if handlers.failed is not None:
+                # The failed op is the last one `kinds` gave: its index is read off the iterator, so the hot loop
+                # counts no ops.
+                handlers.failed(error, end - length_hint(kinds) - 1)
+            raise
+
+    def _walk_ops(
+        self,
+        kinds: Iterator[int],
+        next_slot: Callable[[], int],
+        labels: Dict[str, int],
+        handlers: OpHandlers,
+        guard: Optional[OffsetGuard],
+    ) -> None:
+        """Read each op of `kinds` from `next_slot`, and hand it to `handlers`.
+        The hot loop of labels-resolve: it runs for every op (twice with a table pool's pins). So it decodes each
+        kind right here, in place: a literal operand costs no call, and an op costs one call (its handler) plus one
+        per deferred operand (deferred_value)."""
+        flip_jump, word_flip = handlers.flip_jump, handlers.word_flip
+        padding, segment = handlers.padding, handlers.segment
+        value_of, refs = self.deferred_value, self.refs
+        for kind in kinds:
+            if kind == FJ_POS:
+                flip = next_slot()
+                if flip < 0:
+                    flip = value_of(~flip, next_slot, labels, guard)
+                jump = next_slot()
+                if jump < 0:
+                    jump = value_of(~jump, next_slot, labels, guard)
+                next_slot()  # the position
+                flip_jump(flip, jump)
+            elif kind == FJ_PACKED:
+                packed = next_slot()
+                flip_jump(packed >> PACKED_JUMP_BITS, packed & PACKED_JUMP_MASK)
+            elif kind == WFLIP:
+                word_address = next_slot()
+                if word_address < 0:
+                    word_address = value_of(~word_address, next_slot, labels, guard)
+                flip_value = next_slot()
+                value_ref = None
+                if flip_value < 0:
+                    value_ref = ~flip_value
+                    flip_value = value_of(value_ref, next_slot, labels, guard, False)
+                return_address = next_slot()
+                if return_address < 0:
+                    return_address = value_of(~return_address, next_slot, labels, guard)
+                next_slot()  # the position
+                word_flip(word_address, flip_value, value_ref, return_address)
+            elif kind == PAD:
+                padding(next_slot())
+            elif kind == FJ:
+                flip_jump(next_slot(), next_slot())
+            else:
+                segment(refs[next_slot()])
+
+    def keeps_position(self, op_index: int) -> bool:
+        """Does the op at `op_index` keep its CodePosition (it has a deferred operand, or it is a wflip)?"""
+        return self.kinds[op_index] in (FJ_POS, WFLIP)
 
     def deferred_value(
         self,
@@ -431,7 +544,7 @@ class OpStream:
         return value  # type: ignore[no-any-return]
 
     def value_kind(self, encoded: int) -> int:
-        """Return the kind (a VALUE_*) of a wflip's deferred value (its slot holds ~encoded)."""
+        """Return the kind (a VALUE_*) of a wflip's deferred value (its slot holds ~encoded: walk's value_ref)."""
         if encoded & 3 != TAG_EXPR:
             return VALUE_ADDRESS
         value: Expr = self.refs[encoded >> 2]
@@ -451,6 +564,10 @@ class OpStream:
         if address is None:
             return Expr(label).exact_eval(labels)  # raises the Expr's own "Can't evaluate label"
         return address
+
+    def computed_value(self, encoded: int) -> Expr:
+        """Return the expression of a VALUE_COMPUTED operand (its slot holds ~encoded)."""
+        return self.refs[encoded >> 2]  # type: ignore[no-any-return]
 
     def rebuild_operand(self, slots: Iterator[int]) -> Expr:
         """Read the next operand's slots from `slots` and return its Expr (for messages and iteration)."""

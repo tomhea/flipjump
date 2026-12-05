@@ -18,7 +18,7 @@ from flipjump.assembler.inner_classes.expr import Expr
 from flipjump.assembler.inner_classes.ops import FlipJump, Macro, MacroName, NewSegment
 from tests.unit import relocation_proof
 from tests.unit.relocation_proof import prove_relocation
-from flipjump.assembler.inner_classes.table_pool import BlockPool
+from flipjump.assembler.inner_classes.table_pool import TablePool
 from flipjump.utils.exceptions import FlipJumpException, FlipJumpPreprocessorException
 from flipjump.utils.functions import get_file_tuples
 from tests.unit.unit_utils import PROGRAMS_DIR, build_and_run, every_table_moves, no_refusals, relocatable
@@ -46,7 +46,8 @@ def _test_table_programs() -> List[Tuple[str, List[str], int, bool]]:
 TEST_TABLE_PROGRAMS = _test_table_programs()
 # the programs whose proof takes 9 - 165 s (the stl's pointer and fixed-point tests): run with --slow
 SLOW_PROOFS = {
-    f'hexlib-{name}' for name in ('fixed_point', 'seq_pointers', 'read_entry', 'ptr_index_n', 'read_write_back')
+    f'hexlib-{name}'
+    for name in ('fixed_point', 'seq_pointers', 'read_entry', 'ptr_index_n', 'ptr_index_n_w32', 'read_write_back')
 }
 PROOF_PARAMS = [
     pytest.param(program, id=program[0], marks=[pytest.mark.slow] if program[0] in SLOW_PROOFS else [])
@@ -58,8 +59,8 @@ def _macros(files: List[str], memory_width: int, use_stl: bool = True) -> Dict[M
     return parse_macro_tree(get_file_tuples(files, no_stl=not use_stl), memory_width, True)
 
 
-def _cli_pool(memory_width: int) -> BlockPool:
-    return BlockPool(memory_width)  # the pool of fj --pool-tables
+def _cli_pool(memory_width: int) -> TablePool:
+    return TablePool(memory_width)  # the pool of fj --pool-tables
 
 
 @pytest.mark.parametrize('program', PROOF_PARAMS)
@@ -110,14 +111,14 @@ def _write(tmp_path: Path, source: str) -> List[str]:
 def test_an_offset_from_outside_into_a_moved_table_fails_the_proof(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    proof = prove_relocation(W, _macros(_write(tmp_path, OUTSIDE_OFFSET_PROGRAM), W), BlockPool(W, POOL_BASE))
+    proof = prove_relocation(W, _macros(_write(tmp_path, OUTSIDE_OFFSET_PROGRAM), W), TablePool(W, POOL_BASE))
     assert any('(before + 128)' in mismatch for mismatch in proof.mismatches), proof.mismatches
     # assemble() refuses it (OffsetGuard); without that, the moved program prints nothing where the plain one prints B
     assert build_and_run(OUTSIDE_OFFSET_PROGRAM, tmp_path, None, name='plain')[0] == b'B'
     with pytest.raises(FlipJumpException, match='reaches across the place of the table tbl_start'):
-        build_and_run(OUTSIDE_OFFSET_PROGRAM, tmp_path, BlockPool(W, POOL_BASE), name='pooled')
+        build_and_run(OUTSIDE_OFFSET_PROGRAM, tmp_path, TablePool(W, POOL_BASE), name='pooled')
     no_refusals(monkeypatch)
-    assert build_and_run(OUTSIDE_OFFSET_PROGRAM, tmp_path, BlockPool(W, POOL_BASE), name='unguarded')[0] != b'B'
+    assert build_and_run(OUTSIDE_OFFSET_PROGRAM, tmp_path, TablePool(W, POOL_BASE), name='unguarded')[0] != b'B'
 
 
 @pytest.mark.parametrize('name', ['c07a_reach_in_plus', 'c07d_reach_in_plus_labelled'])
@@ -137,19 +138,19 @@ def test_a_label_before_a_moved_tables_pad_fails_the_proof(monkeypatch: pytest.M
 def test_an_operand_computed_from_a_moved_label_fails_the_proof(name: str) -> None:
     # the `T + dw` of `(T + dw) | 0` is an address: mapped, it is the op after the table, which the pool moved apart
     mismatches = prove_relocation(W, _macros(_gap(name), W), _cli_pool(W)).mismatches
-    assert any('((T + 64) | 0) should be' in mismatch for mismatch in mismatches), mismatches
+    assert any('((T + 128) | 0) should be' in mismatch for mismatch in mismatches), mismatches
 
 
 def test_an_operand_computed_from_unmoved_labels_is_counted_unchecked(tmp_path: Path) -> None:
     # `(print_a | 0)` moves with print_a: an address, compared; `(print_a >> 6) & 15` is print_a's address
     # used as a number: unchecked
     base = OUTSIDE_OFFSET_PROGRAM.replace('    ;before + 2*dw\n', '    ;tbl_start + 2*dw\n')
-    unchecked = prove_relocation(W, _macros(_write(tmp_path, base), W), BlockPool(W, POOL_BASE)).unchecked
+    unchecked = prove_relocation(W, _macros(_write(tmp_path, base), W), TablePool(W, POOL_BASE)).unchecked
     source = base.replace('    ;tbl_start + 2*dw\n', '    ;tbl_start + 2*dw\n    ;(print_a | 0)\n')
-    proof = prove_relocation(W, _macros(_write(tmp_path, source), W), BlockPool(W, POOL_BASE))
+    proof = prove_relocation(W, _macros(_write(tmp_path, source), W), TablePool(W, POOL_BASE))
     assert proof.mismatches == [] and len(proof.unchecked) == len(unchecked)
     source = base.replace('    ;tbl_start + 2*dw\n', '    ;tbl_start + 2*dw\n    ;(print_a >> 6) & 15\n')
-    proof = prove_relocation(W, _macros(_write(tmp_path, source), W), BlockPool(W, POOL_BASE))
+    proof = prove_relocation(W, _macros(_write(tmp_path, source), W), TablePool(W, POOL_BASE))
     assert proof.mismatches == [] and len(proof.unchecked) == len(unchecked) + 1
     assert '((print_a >> 6) & 15)' in proof.unchecked[-1]
 
@@ -159,8 +160,9 @@ def test_an_address_computed_on_from_one_label_is_compared(monkeypatch: pytest.M
     # (the guard keeps it inline) it fails the proof
     assert prove_relocation(W, _macros(_gap('c36_opaque_label_plus_offset'), W), _cli_pool(W)).mismatches == []
     every_table_moves(monkeypatch)
+    no_refusals(monkeypatch)
     mismatches = prove_relocation(W, _macros(_gap('c36_opaque_label_plus_offset'), W), _cli_pool(W)).mismatches
-    assert any('((L | 0) + 960) should be' in mismatch for mismatch in mismatches), mismatches
+    assert any('((L | 0) + 1024) should be' in mismatch for mismatch in mismatches), mismatches
 
 
 CORRECT_CRAFTED = [
@@ -183,7 +185,7 @@ CORRECT_CRAFTED = [
 @pytest.mark.parametrize('pool', ['cli', 'half'])
 @pytest.mark.parametrize('name', CORRECT_CRAFTED)
 def test_the_correct_crafted_programs_pass_the_proof(name: str, pool: str) -> None:
-    table_pool = _cli_pool(W) if pool == 'cli' else BlockPool(W, 1 << (W - 1))
+    table_pool = _cli_pool(W) if pool == 'cli' else TablePool(W, 1 << (W - 1))
     assert prove_relocation(W, _macros(_gap(name), W), table_pool).mismatches == []
 
 
@@ -206,24 +208,25 @@ def test_the_proof_fails_a_pin_that_cannot_hold(monkeypatch: pytest.MonkeyPatch,
     monkeypatch.setattr(relocation_proof, 'unpin', lambda *args, **kwargs: None)
     pool = _cli_pool(W)
     if mismatch == 'pointer runtime':  # a raw program's pool places its tables in no block - forced into blocks,
-        monkeypatch.setattr(BlockPool, 'pins_no_word', lambda self: False)  # its words are pinned
+        monkeypatch.setattr(TablePool, 'pins_no_word', lambda self: False)  # its words are pinned
     mismatches = prove_relocation(W, _macros(_gap(name), W), pool).mismatches
     assert any(mismatch in found for found in mismatches), mismatches
 
 
 def test_the_proof_compares_a_number_where_an_address_goes(monkeypatch: pytest.MonkeyPatch) -> None:
-    # the control: the table moves under `;$ + 15*dw`
+    # the control: the table moves under `;$ + 16*dw`
     every_table_moves(monkeypatch)
+    no_refusals(monkeypatch)
     mismatches = prove_relocation(W, _macros(_gap('c20_dollar_across_table'), W), _cli_pool(W)).mismatches
-    assert any('1152 should be' in mismatch for mismatch in mismatches), mismatches
+    assert any('1216 should be' in mismatch for mismatch in mismatches), mismatches
 
 
 def test_the_proof_compares_the_sums_of_a_computed_operand(monkeypatch: pytest.MonkeyPatch) -> None:
-    # the control: the table moves under `(L + 15*dw) | 0`, and `b - a` spans a moved table
+    # the control: the table moves under `(L + 16*dw) | 0`, and `b - a` spans a moved table
     every_table_moves(monkeypatch)
     no_refusals(monkeypatch)
     for name, operand in [
-        ('c21_inline_compound_across_table', '((L + 960) | 0) should be'),
+        ('c21_inline_compound_across_table', '((L + 1024) | 0) should be'),
         ('c29_label_difference_value', '((((b - a) >> 6) & 15) * 64) should be'),
     ]:
         mismatches = prove_relocation(W, _macros(_gap(name), W), _cli_pool(W)).mismatches
@@ -239,7 +242,7 @@ def test_the_proof_compares_the_sums_of_a_computed_operand(monkeypatch: pytest.M
     ],
 )
 def test_correct_programs_pass_the_proof(name: str, memory_width: int, pool: str) -> None:
-    table_pool = _cli_pool(memory_width) if pool == 'cli' else BlockPool(memory_width, 1 << (memory_width - 1))
+    table_pool = _cli_pool(memory_width) if pool == 'cli' else TablePool(memory_width, 1 << (memory_width - 1))
     assert prove_relocation(memory_width, _macros(_gap(name), memory_width), table_pool).mismatches == []
 
 
