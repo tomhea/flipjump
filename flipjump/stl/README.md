@@ -18,7 +18,6 @@ This file contains constants and initialization macros.
 
 Offers outputting constant chars/strings.
 
-Macros: `startup`, `startup_and_init_pointers`, `startup_and_init_all`, `fj`, `wflip_macro`, `comp_if` / `comp_if0` / `comp_if1`, `comp_flip_if`, `skip`, `loop`, `output_bit`, `output_char`, `output`.
 
 **@note**: It should be the first file in the compilation order.
 
