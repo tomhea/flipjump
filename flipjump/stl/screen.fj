@@ -122,10 +122,9 @@ ns stl {
         }
 
         // Complexity: C + 8
-        //   end_frame: END_CMD, zero bits up to the byte, then present (0x1F). END_CMD is C one-bits, where C is the
-        //   column field's width: the smallest of 4, 8, 12, 16 with width < 2^C - 1.
-        // width is init_screen's. used_bits is how many bits of the current output byte the column records already
-        //   wrote (0 when they ended on a byte boundary). Both are constants.
+        //   end_frame: END_CMD (C one-bits), zero bits up to the byte, then present.
+        // C is the column field's width (4, 8, 12 or 16, by the screen's width).
+        // width (init_screen's) and used_bits (the bits of the current output byte already written) are constants.
         def end_frame width, used_bits {
             .end_command (width < 15) ? 4 : (width < 255) ? 8 : (width < 4095) ? 12 : 16, used_bits
             .present
