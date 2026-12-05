@@ -135,7 +135,7 @@ fj hello_world.fj
   - The --no-stl flag tells the assembler not to include the standard library. for example: `fj programs/print_tests/hello_no-stl.fj --no-stl`.
   - The `-w [WIDTH]` flag allows compiling the .fj files to a WIDTH-bits memory width. WIDTH is 64 by default, and can be any power of two from 8 (8, 16, 32, 64, 128, ... 32768). The native engine runs the widths up to 64; a wider program runs on the much slower pure-Python engine.
   - You can use the `-o` flag to save the assembled file for later use too.
-  - The `--pool-tables` flag makes the program run fewer ops, by moving the stl's lookup tables ([the table pool](flipjump/README.md#the-table-pool)).
+  - The `--pool-tables` flag compiles the program into fewer ops, by moving the stl's lookup tables into cheaper addresses ([the table pool](flipjump/README.md#the-table-pool)).
   - You can find all the different flags with `fj -h`.
 
 You can also **[Test the project](tests/README.md#run-the-tests)** with the project's tests, and with your own tests.
@@ -295,4 +295,3 @@ If you want to contribute to this project, read the [CONTRIBUTING.md](CONTRIBUTI
 
 Actually, just writing your own flipjump programs and sharing them with the world is a great contribution to the community :)  
 Take a look at what the [standard library](flipjump/stl/README.md) offers ([stl docs](https://fjdocs.tomhe.app/stl/index.html)), and see some [example programs](programs) to get you inspired!
-
