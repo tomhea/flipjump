@@ -84,7 +84,7 @@ def test_pointer_program_is_correct_at_every_cell_width(
     tmp_path: Path, name: str, program: str, expected: str, cell_bits: int
 ) -> None:
     # a wider cell changes how many bits one dereference carries, not what a program prints:
-    # read_byte / read_hex keep taking the low 2 / 1 hexes of a wider read_byte register
+    # read_byte / read_hex keep taking the low 2 / 1 hexes of a wider read_cell register
     fjm = _assemble_at(tmp_path, program, cell_bits)
     assert run_test_output(fjm, b'', (REPO / expected).read_bytes(), show_progress=False, print_termination=False)
 
@@ -141,7 +141,7 @@ def _expected_wide_cells(cell_bits: int, wide_bits: int) -> bytes:
 @pytest.mark.parametrize('cell_bits, wide_bits', WIDTH_CONFIGS)
 def test_a_whole_cell_round_trips_at_every_width(tmp_path: Path, cell_bits: int, wide_bits: int) -> None:
     # every other pointer program stores values that fit in a byte, so it never lands on a table entry above 255,
-    # never sets a high hex of read_byte, and cannot tell a wide table from a narrow one. the wide_bits>0 rows run
+    # never sets a high hex of read_cell, and cannot tell a wide table from a narrow one. the wide_bits>0 rows run
     # narrow and wide dereferences against BOTH tables in one program, and walk adjacent cells with the _and_inc
     # pair; zero_byte covering less than the whole narrow cell fails the (16, 0) row
     fjm = _assemble_at(tmp_path, 'programs/hexlib_tests/basics2/wide_cells.fj', cell_bits, wide_bits)

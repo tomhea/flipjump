@@ -4,10 +4,10 @@ ns hex {
     //   like:  dst ^= *ptr
     // dst is a hex. ptr is a hex[:w/4] that holds an address, which we assume is dw-aligned.
     // @requires stl.ptr_init (or stl.startup_and_init_all).
-    def xor_hex_from_ptr dst, ptr < hex.pointers.read_byte {
+    def xor_hex_from_ptr dst, ptr < hex.pointers.read_cell {
         .pointers.set_flip_and_jump_pointers ptr
         .pointers.read_narrow_from_inners_ptrs
-        .xor dst, hex.pointers.read_byte
+        .xor dst, hex.pointers.read_cell
     }
 
     //  Time Complexity: w( 0.5@+ 4) + 5@+25
@@ -15,10 +15,10 @@ ns hex {
     //   like:  dst[:2] ^= *ptr
     // dst is a hex[:2]. ptr is a hex[:w/4] that holds an address, which we assume is dw-aligned.
     // @requires stl.ptr_init (or stl.startup_and_init_all).
-    def xor_byte_from_ptr dst, ptr < hex.pointers.read_byte {
+    def xor_byte_from_ptr dst, ptr < hex.pointers.read_cell {
         .pointers.set_flip_and_jump_pointers ptr
         .pointers.read_narrow_from_inners_ptrs
-        .xor 2, dst, hex.pointers.read_byte
+        .xor 2, dst, hex.pointers.read_cell
     }
 
     //  Time Complexity: w(0.5@+4)  + (0.5B+1)@ + 0.5B+21      // B = PTR_WIDE
@@ -27,11 +27,11 @@ ns hex {
     //   Reads a whole cell (all B bits) in one dereference.
     // dst is a hex[:B/4]. ptr is a hex[:w/4] holding a dw-aligned address.
     // @requires stl.ptr_init (or stl.startup_and_init_all).
-    def xor_cell_from_ptr dst, ptr < hex.pointers.read_byte {
+    def xor_cell_from_ptr dst, ptr < hex.pointers.read_cell {
         .pointers.set_flip_and_jump_pointers ptr
         rep(.pointers.PTR_WIDE_BITS > 0, i) .pointers.read_wide_from_inners_ptrs
         rep(.pointers.PTR_WIDE_BITS == 0, i) .pointers.read_narrow_from_inners_ptrs
-        .xor .pointers.PTR_WIDE/4, dst, hex.pointers.read_byte
+        .xor .pointers.PTR_WIDE/4, dst, hex.pointers.read_cell
     }
 
     ns pointers {
@@ -43,36 +43,36 @@ ns hex {
         // The armed fields end at ptr+(n-1)*2w.
         // dst is a hex[:n*h]; h (1 or 2) is the hexes taken from each cell.
         // @requires stl.ptr_init (or stl.startup_and_init_all).
-        def xor_cells_from_inners_ptrs n, h, dst @ last < .read_byte, .ret_after_read_byte, .to_flip {
-            ..zero h, .read_byte
+        def xor_cells_from_inners_ptrs n, h, dst @ last < .read_cell, .ret_after_read_narrow, .to_flip {
+            ..zero h, .read_cell
             wflip .to_flip, dbit+.PTR_CELL_BITS
-            wflip .ret_after_read_byte+w, .to_flip
+            wflip .ret_after_read_narrow+w, .to_flip
             .read_cell_chained 0
             rep(n-1, i) .read_cell_step h, dst+i*h*dw
           last:
-            wflip .ret_after_read_byte+w, .to_flip
+            wflip .ret_after_read_narrow+w, .to_flip
             wflip .to_flip, dbit+.PTR_CELL_BITS
             wflip .to_flip+w, last
-            ..xor h, dst+(n-1)*h*dw, .read_byte
+            ..xor h, dst+(n-1)*h*dw, .read_cell
         }
 
         //  Time Complexity: (h+2)@ + 4h+24
         // Space Complexity: (w-#w)(@+18) + h(@+28) + 9
-        //   prev_dst[:h] ^= read_byte[:h];  read_byte[:h] = 0
+        //   prev_dst[:h] ^= read_cell[:h];  read_cell[:h] = 0
         //   the armed fields += 2w;  then read_cell_chained, the chain's next read.
         // @Assumes: the previous read of the chain ends where this macro starts.
         // @requires stl.ptr_init (or stl.startup_and_init_all).
-        def read_cell_step h, prev_dst @ start < .read_byte {
+        def read_cell_step h, prev_dst @ start < .read_cell {
           start:
-            ..xor_zero h, prev_dst, .read_byte
+            ..xor_zero h, prev_dst, .read_cell
             .advance
             .read_cell_chained start
         }
 
         //  Time Complexity: 0.5C+14   (on average)      // C = PTR_CELL_BITS
         // Space Complexity: 9         (on average)
-        //   hex.pointers.read_byte[:C/4] ^= *armed    (one read of a chain of reads)
-        // @Assumes: to_flip+w holds prev_return (0 if it's clear), and .ret_after_read_byte jumps to to_flip.
+        //   hex.pointers.read_cell[:C/4] ^= *armed    (one read of a chain of reads)
+        // @Assumes: to_flip+w holds prev_return (0 if it's clear), and .ret_after_read_narrow jumps to to_flip.
         // @requires stl.ptr_init (or stl.startup_and_init_all).
         def read_cell_chained prev_return @ read, cleanup < .to_flip, .to_jump {
             wflip .to_flip+w, prev_return ^ read, .to_flip
@@ -86,18 +86,18 @@ ns hex {
         //  Time Complexity: (0.25C+1)@ + 0.5C+21      // C = PTR_CELL_BITS
         // Space Complexity: (0.25C+1)@ + 3C+16
         //   use after:  hex.pointers.set_flip_and_jump_pointers ptr
-        //   does:       hex.pointers.read_byte[:C/4] = *ptr
+        //   does:       hex.pointers.read_cell[:C/4] = *ptr
         //
         // ptr is a hex[:w/4] that holds an address, which we assume is dw-aligned.
         // @requires stl.ptr_init (or stl.startup_and_init_all).
-        def read_narrow_from_inners_ptrs < .ret_after_read_byte {
-            .read_cell_from_inners_ptrs .PTR_CELL_BITS, .ret_after_read_byte
+        def read_narrow_from_inners_ptrs < .ret_after_read_narrow {
+            .read_cell_from_inners_ptrs .PTR_CELL_BITS, .ret_after_read_narrow
         }
 
         //  Time Complexity: (0.25B+1)@ + 0.5B+21      // B = PTR_WIDE_BITS
         // Space Complexity: (0.25B+1)@ + 3B+16
         //   use after:  hex.pointers.set_flip_and_jump_pointers ptr
-        //   does:       hex.pointers.read_byte[:B/4] = *ptr     (through the wide table)
+        //   does:       hex.pointers.read_cell[:B/4] = *ptr     (through the wide table)
         //
         // ptr is a hex[:w/4] that holds an address, which we assume is dw-aligned.
         // @Assumes: PTR_WIDE_BITS > 0.
@@ -109,17 +109,17 @@ ns hex {
         //  Time Complexity: (bits/4+1)@ + bits/2 + 21
         // Space Complexity: (bits/4+1)@ + 3bits + 16
         //   use after:  hex.pointers.set_flip_and_jump_pointers ptr
-        //   does:       hex.pointers.read_byte[:bits/4] = *ptr
+        //   does:       hex.pointers.read_cell[:bits/4] = *ptr
         // bits picks the decoder table (PTR_CELL_BITS or PTR_WIDE_BITS), and ret is that table's return opcode.
         // ptr is a hex[:w/4] that holds an address, which we assume is dw-aligned.
         // @requires stl.ptr_init (or stl.startup_and_init_all).
         def read_cell_from_inners_ptrs bits, ret @ read_ptr_and_flip_back, cleanup \
-                < hex.pointers.read_byte, hex.pointers.to_jump, hex.pointers.to_flip {
+                < hex.pointers.read_cell, hex.pointers.to_jump, hex.pointers.to_flip {
             // 1.  setup:
-            //       zero read_byte.
+            //       zero read_cell.
             //       to_flip   = ptr + dbit+bits.
             //       to_jump+w = ptr.
-            hex.zero bits/4, hex.pointers.read_byte
+            hex.zero bits/4, hex.pointers.read_cell
             wflip hex.pointers.to_flip, dbit+bits
 
             // 2.  *(ptr+w) ^= 2^bits, so the pointed op now jumps into the table at op 2^bits, to the entry
@@ -128,7 +128,7 @@ ns hex {
 
             pad 4
           read_ptr_and_flip_back:
-            // 3.  Jump to *(ptr+w). It xors the pointed value into hex.pointers.read_byte.
+            // 3.  Jump to *(ptr+w). It xors the pointed value into hex.pointers.read_cell.
             // 4.  Then jump to hex.pointers.to_flip, to flip *(ptr+w) back.
             // 5.  Then return to cleanup.
             wflip hex.pointers.to_flip+w, read_ptr_and_flip_back^cleanup

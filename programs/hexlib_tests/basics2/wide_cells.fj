@@ -2,7 +2,7 @@
 // point of a wider decoder table: one dereference carries PTR_WIDE bits instead of eight.
 //
 // Everything else in the pointer suite stores values that fit in a byte, so at 12 or 16 bit
-// cells it never lands on a table entry above 255, never sets a high hex of read_byte, and
+// cells it never lands on a table entry above 255, never sets a high hex of read_cell, and
 // therefore cannot tell a wide table from a narrow one. This program is the one that can.
 //
 // It runs in every legal width configuration: PTR_CELL_BITS alone (every cell wider), and

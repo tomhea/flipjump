@@ -59,7 +59,7 @@ ns stl {
     //                 Jumps to the given code_start.
     def startup_and_init_pointers code_start {
         stl.startup code_start
-        // NOTE: must be placed just after the startup, so that the read_ptr_byte_table will be in address 256.
+        // NOTE: must be placed just after the startup, so that the read_ptr_narrow_table will be in address 256.
         stl.ptr_init
     }
 

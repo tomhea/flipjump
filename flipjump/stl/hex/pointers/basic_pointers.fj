@@ -1,6 +1,6 @@
 ns hex {
     ns pointers {
-        // NOTE: must be placed just after the startup, so that the read_ptr_byte_table will be at op
+        // NOTE: must be placed just after the startup, so that the read_ptr_narrow_table will be at op
         //       exactly 2^C (256 by default).
         //
         //  Time Complexity: C       (a read's walk through the read table, at most)
@@ -11,31 +11,31 @@ ns hex {
         // A pointed cell must hold a value below 2^C (2^B for a wide read), and a pointer must be
         //   dw-aligned: anything else is a wild jump.
         //
-        // @output-param read_byte:  hex[:B/4] variable. After jumping into ptr_jump, it's xored with the read byte.
-        // @output-param ret_after_read_byte:  The return address. Jumps to it after finishing reading a byte.
+        // @output-param read_cell:  hex[:B/4] variable. After jumping into ptr_jump, it's xored with the read cell.
+        // @output-param ret_after_read_narrow:  The return address. Jumps to it after finishing a narrow read.
         //
         // @output-param to_flip:  address of opcode that holds a flipping address in its first word. jumping into it will flip wanted bit.
         // @output-param to_jump:  address of opcode that holds a jumping address in its second word. jumping into it will jump to the wanted address.
         // @output-param to_ptr_var:  the hex-vector (pointer) that shadows both to_flip and to_jump (they hold the same address).
-        def ptr_init @ read_ptr_byte_table > to_flip, to_jump, to_ptr_var, \
-                                             read_byte, ret_after_read_byte, nth_ptr {
+        def ptr_init @ read_ptr_narrow_table > to_flip, to_jump, to_ptr_var, \
+                                             read_cell, ret_after_read_narrow, nth_ptr {
             // (a bad -D PTR_CELL_BITS would read wrong values silently)
             assert .PTR_CELL_BITS % 4 == 0, "hex.pointers.PTR_CELL_BITS must be a multiple of 4"
             assert .PTR_CELL_BITS >= 8, "hex.pointers.PTR_CELL_BITS must be at least 8 (the byte api needs two hexes)"
             assert dbit + .PTR_CELL_BITS < dw, "hex.pointers.PTR_CELL_BITS: dbit + PTR_CELL_BITS must be below dw"
 
             pad 1<<.PTR_CELL_BITS
-          // Entry d flips d's top set bit into read_byte and jumps to entry d-without-it.
-          read_ptr_byte_table:
+          // Entry d flips d's top set bit into read_cell and jumps to entry d-without-it.
+          read_ptr_narrow_table:
             rep(1<<.PTR_CELL_BITS, d) stl.fj \
-                d==0 ? 0 : (.read_byte + (((#d)-1)/4)*dw + dbit + ((#d)-1)%4), \
-                (d==((1<<(#d))>>1)) ? .ret_after_read_byte : read_ptr_byte_table+(d^((1<<(#d))>>1))*dw
+                d==0 ? 0 : (.read_cell + (((#d)-1)/4)*dw + dbit + ((#d)-1)%4), \
+                (d==((1<<(#d))>>1)) ? .ret_after_read_narrow : read_ptr_narrow_table+(d^((1<<(#d))>>1))*dw
 
             rep(.PTR_WIDE_BITS > 0, i) .wide_table_init
 
-          read_byte:
+          read_cell:
             hex.vec .PTR_WIDE/4
-          ret_after_read_byte:
+          ret_after_read_narrow:
             ;0
 
           to_flip:
@@ -56,7 +56,7 @@ ns hex {
         //   Lays the wide read table at op 2^B: 2^B entries, one per wide-cell value, and its return op.
         // B = PTR_WIDE_BITS.
         // @requires hex.pointers.ptr_init (stl.ptr_init lays it, when PTR_WIDE_BITS > 0)
-        def wide_table_init @ read_ptr_wide_table < .read_byte > ret_after_read_wide {
+        def wide_table_init @ read_ptr_wide_table < .read_cell > ret_after_read_wide {
             assert .PTR_WIDE_BITS % 4 == 0, "hex.pointers.PTR_WIDE_BITS must be a multiple of 4"
             assert .PTR_WIDE_BITS >= 8, "hex.pointers.PTR_WIDE_BITS must be at least 8"
             assert dbit + .PTR_WIDE_BITS < dw, "hex.pointers.PTR_WIDE_BITS: dbit + PTR_WIDE_BITS must be below dw"
@@ -65,7 +65,7 @@ ns hex {
             pad 1<<.PTR_WIDE_BITS
           read_ptr_wide_table:
             rep(1<<.PTR_WIDE_BITS, d) stl.fj \
-                d==0 ? 0 : (.read_byte + (((#d)-1)/4)*dw + dbit + ((#d)-1)%4), \
+                d==0 ? 0 : (.read_cell + (((#d)-1)/4)*dw + dbit + ((#d)-1)%4), \
                 (d==((1<<(#d))>>1)) ? .ret_after_read_wide : read_ptr_wide_table+(d^((1<<(#d))>>1))*dw
           ret_after_read_wide:
             ;0
