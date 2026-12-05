@@ -29,7 +29,7 @@ ns stl {
             stl.output_char format
         }
 
-        // Complexity: 24(last-first+1)  (+ the padding to the byte)
+        // Complexity: 24(last-first+1)
         //   define_palette: [0x02] [slot:8] [first:B] [last:B]  then (last-first+1) x [R:8] [G:8] [B:8]
         // format is init_screen's: B, the bits per colour of an indexed format. slot, first, last, rgb are constants.
         // rgb's bytes 3i, 3i+1, 3i+2 are entry first+i's R, G, B (R the least-significant); missing bytes are 0
@@ -121,7 +121,7 @@ ns stl {
             stl.output_char 0x11
         }
 
-        // Complexity: C + (zero bits to the byte) + 8
+        // Complexity: C + 8
         //   end_frame: END_CMD, zero bits up to the byte, then present (0x1F). END_CMD is C one-bits, where C is the
         //   column field's width: the smallest of 4, 8, 12, 16 with width < 2^C - 1.
         // width is init_screen's. used_bits is how many bits of the current output byte the column records already
@@ -131,7 +131,7 @@ ns stl {
             .present
         }
 
-        // Complexity: c + (zero bits to the byte)
+        // Complexity: c
         //   END_CMD (c one-bits), then zero bits to the byte.
         // c (the column field's width) and used_bits (the bits of the current output byte already written) are
         //   constants.

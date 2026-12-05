@@ -493,7 +493,7 @@ ns hex {
 
 
     //  Time Complexity: @
-    // Space Complexity: @+12  (the table aligned to PAD ops)
+    // Space Complexity: @+12
     //   dst ^= src
     //
     // dst,src are hexes.
@@ -501,7 +501,7 @@ ns hex {
         .sparse_exact_xor PAD, dst+dbit+3, dst+dbit+2, dst+dbit+1, dst+dbit+0, src
     }
     //  Time Complexity: n@
-    // Space Complexity: n(@+12)  (each table aligned to PAD ops)
+    // Space Complexity: n(@+12)
     //   dst[:n] ^= src[:n]
     //
     // dst,src are hex[:n]. Unsafe if dst and src overlap! but safe if they are the exact same address.
@@ -510,7 +510,7 @@ ns hex {
     }
 
     //  Time Complexity: @
-    // Space Complexity: @+12  (the table aligned to PAD ops)
+    // Space Complexity: @+12
     //   {d3,d2,d1,d0} ^= src, the switch table aligned to PAD ops.
     //
     // d3,d2,d1,d0 are bit-addresses; src is hex.
@@ -523,7 +523,7 @@ ns hex {
     }
 
     //  Time Complexity: @
-    // Space Complexity: @+12  (the table aligned to PAD ops)
+    // Space Complexity: @+12
     //   x = 0
     //
     // x is hex.
@@ -532,7 +532,7 @@ ns hex {
     }
 
     //  Time Complexity: n@
-    // Space Complexity: n(@+12)  (each table aligned to PAD ops)
+    // Space Complexity: n(@+12)
     //   x[:n] = 0
     //
     // x is hex[:n].
@@ -541,7 +541,7 @@ ns hex {
     }
 
     //  Time Complexity: 2@+1
-    // Space Complexity: 2@+25  (both tables aligned to PAD ops)
+    // Space Complexity: 2@+25
     //   dst = src
     //
     // dst,src are hexes.
@@ -552,7 +552,7 @@ ns hex {
       end:
     }
     //  Time Complexity: n(2@)
-    // Space Complexity: n(2@+24)  (each table aligned to PAD ops)
+    // Space Complexity: n(2@+24)
     //   dst[:n] = src[:n]
     //
     // dst,src are hex[:n]. Unsafe if dst and src overlap! but safe if they are the exact same address.
