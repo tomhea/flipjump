@@ -1,0 +1,31 @@
+// D23: D20 with its two segments in the other order. The segment that starts with the moved table is emitted first;
+// the segment emitted after it ends right at the table's place, and declares L there. Without the pool, `;L` lands on
+// the table's first op and prints A.; with the table moved, L would land on the op after it. The table has moved by
+// the time L is declared, so the program is refused.
+startup
+    ;main
+segment 0x2000
+    pad 4
+    my.__relocatable__.table T, a, b, c, d
+  end:
+    wflip x+w, T, fin
+  a:
+    outc 65
+    ;fin
+  b:
+    outc 66
+    ;fin
+  c:
+    outc 67
+    ;fin
+  d:
+    outc 68
+  fin:
+    outc 46
+    halt
+x:  ;2*dw
+segment 0x2000 - 2*dw
+main:
+    ;L
+    ;0
+L:

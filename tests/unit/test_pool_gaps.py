@@ -622,6 +622,7 @@ D_SCAFFOLD_USERS = {
     'd20_label_at_a_segment_end',
     'd21_code_ends_at_a_power_of_two',
     'd22_assert_distance_across_table',
+    'd23_label_at_an_emitted_segments_start',
 }
 D_CASES: Dict[str, Tuple[int, bool, Optional[str]]] = {
     # operands across segments that are not emitted in rising address order
@@ -677,6 +678,12 @@ D_CASES: Dict[str, Tuple[int, bool, Optional[str]]] = {
     ),
     'd20_label_at_a_segment_end': (32, False, SAME),  # kept inline
     'd21_code_ends_at_a_power_of_two': (32, False, SAME),
+    'd23_label_at_an_emitted_segments_start': (
+        32,
+        False,
+        r'the operand `L` of the op at 0x1f80 \(after the label main\) names L, declared before the start of the '
+        r'segment at 0x2000',
+    ),
     # an assert's condition is a number the expansion evaluates too
     'd22_assert_distance_across_table': (
         32,
@@ -707,6 +714,7 @@ D_CONTROLS: Dict[str, Callable[[pytest.MonkeyPatch], None]] = {
     'd18_indirect_jump_to_unarmed_word': _keep_every_pin,
     'd19_offset_into_a_segment_gap': no_refusals,
     'd20_label_at_a_segment_end': _moved_unrefused,
+    'd23_label_at_an_emitted_segments_start': no_refusals,
 }
 # d15's and d16's miscompiles never halt: they run into the 30 s timeout (with --slow)
 D_CONTROL_PARAMS = [

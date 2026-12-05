@@ -14,6 +14,7 @@ Words used here (the pool's own words are in table_pool.py):
 from __future__ import annotations
 
 import bisect
+from itertools import islice
 from operator import itemgetter
 from typing import Callable, Dict, Iterable, List, NamedTuple, NoReturn, Optional, Set, Tuple, Union
 
@@ -147,6 +148,7 @@ class OffsetGuard:
         self._closed: List[Tuple[int, int]] = []  # the inline segments emitted in full: (start, end), by start
         self._segment_start = 0  # where the inline segment being emitted starts
         self._segment_limit = inline_end  # the start of the next emitted segment above it (the pool, if none)
+        self._segment_labels = len(labels)  # how many labels were declared before the segment being emitted
         # (start label, plain start) of the moved and copied tables (table_copied), as they moved or were copied
         self.moved_tables: List[Tuple[str, int]] = []
         self.tables: List[MovedTable] = []  # the placed tables, by start
@@ -224,6 +226,7 @@ class OffsetGuard:
         """Close the last inline segment, and check the operands still pending, now that every segment is known."""
         if self.emitting is None:
             return
+        self._strand_end_labels(self.emitting())
         bisect.insort(self._closed, (self._segment_start, self.emitting()))
         self.emitting = None
         for pending in self._pending:
@@ -252,6 +255,8 @@ class OffsetGuard:
     def segment_started(self, address: int, previous_end: int) -> None:
         """Record that the inline segment that was being emitted ended at `previous_end`, and the next starts at
         `address`: the same place as without the pool. A pending operand that needs moved code there is refused."""
+        self._strand_end_labels(previous_end)
+        self._segment_labels = len(self.labels)
         bisect.insort(self._closed, (self._segment_start, previous_end))
         above = bisect.bisect_right(self._closed, address, key=_start)
         self._segment_start = address
@@ -270,6 +275,17 @@ class OffsetGuard:
         self.anchors.insert(index, anchor)
         self.cuts.insert(index, cut)
         self._pending = [pending for pending in self._pending if not self._emitted(pending.target)]
+
+    def _strand_end_labels(self, end: int) -> None:
+        """Strand the labels that the segment ending at `end` declared there, if an emitted segment starts at `end`:
+        they belong to the segment that ends, not to the code (or the moved table's place) that starts there."""
+        if end != self._segment_limit:
+            return
+        for name in islice(reversed(self.labels), len(self.labels) - self._segment_labels):
+            if self.labels[name] != end:
+                break
+            self.stranded[name] = Stranded(end, 0)
+            self.watched.add(name)
 
     def _strand_labels_at(self, anchor: int, cuts_before: int) -> None:
         """Strand the labels at `anchor` that are not stranded yet: they were declared before the cut being made
